@@ -16,6 +16,8 @@ export function confirmLabel(name: EffectName): string {
 
 export interface EffectClock {
   attempt: { name: EffectName; at: number } | null;
+  /** When the participant performed the confirm gesture while this attempt was armed. */
+  selfAt: number | null;
   partnerGesture: { gesture: GestureName; at: number } | null;
   matchedUntil: number;
 }
@@ -23,7 +25,7 @@ export interface EffectClock {
 export type EffectLog = 'effect_attempt' | 'effect_partner_match' | 'effect_triggered';
 
 export function freshEffectClock(): EffectClock {
-  return { attempt: null, partnerGesture: null, matchedUntil: 0 };
+  return { attempt: null, selfAt: null, partnerGesture: null, matchedUntil: 0 };
 }
 
 export interface EffectStep {
@@ -35,10 +37,10 @@ export interface EffectStep {
 }
 
 /**
- * A pinch on an effect option only records an attempt.
+ * Pinching an effect option only arms it.
  * Individual: the participant then performs that effect's confirm gesture within the window.
- * Joint: the partner performs that same gesture within the window.
- * One pinch by itself never triggers.
+ * Joint: the participant and the partner both perform that same gesture within the window.
+ * A pinch by itself never triggers. While an attempt is armed, a raise is only a confirm.
  */
 export function stepEffect(
   clock: EffectClock,
@@ -46,6 +48,8 @@ export function stepEffect(
     participation: Participation;
     now: number;
     windowMs: number;
+    /** Tutorial lets the participant finish alone so practice does not wait for a partner. */
+    tutorial?: boolean;
     sameSelectionPinch?: boolean;
     input:
       | { type: 'select'; name: EffectName }
@@ -54,11 +58,13 @@ export function stepEffect(
 ): EffectStep {
   const windowMs = args.windowMs;
   let attempt = clock.attempt && args.now - clock.attempt.at <= windowMs ? clock.attempt : null;
+  let selfAt = attempt && clock.selfAt != null && args.now - clock.selfAt <= windowMs ? clock.selfAt : null;
   let partnerGesture = clock.partnerGesture && args.now - clock.partnerGesture.at <= windowMs ? clock.partnerGesture : null;
   const logs: EffectStep['logs'] = [];
   let trigger: EffectName | null = null;
   let source: EffectStep['source'] = null;
   let matchedUntil = clock.matchedUntil;
+  const solo = args.participation === 'individual' || args.tutorial;
 
   const finish = (name: EffectName, kind: 'joint' | 'two_step') => {
     if (kind === 'joint') logs.push({ type: 'effect_partner_match', name });
@@ -66,31 +72,36 @@ export function stepEffect(
     trigger = name;
     source = kind;
     attempt = null;
+    selfAt = null;
     partnerGesture = null;
     matchedUntil = args.now + 1600;
   };
 
   if (args.input.type === 'select') {
-    const name = args.input.name;
-    logs.push({ type: 'effect_attempt', name });
-    const partnerHit = args.participation !== 'individual'
-      && partnerGesture
-      && partnerGesture.gesture === confirmGesture(name);
-    if (partnerHit) finish(name, 'joint');
-    else attempt = { name, at: args.now };
-  } else if (!args.sameSelectionPinch) {
+    logs.push({ type: 'effect_attempt', name: args.input.name });
+    attempt = { name: args.input.name, at: args.now };
+    selfAt = null;
+    matchedUntil = 0;
+  } else if (!args.sameSelectionPinch && attempt) {
     const { gesture, actor } = args.input;
+    const needed = confirmGesture(attempt.name);
     if (actor === 'partner') {
       partnerGesture = { gesture, at: args.now };
-      if (args.participation !== 'individual' && attempt && gesture === confirmGesture(attempt.name)) {
-        finish(attempt.name, 'joint');
+      if (!solo && gesture === needed && selfAt != null && args.now - selfAt <= windowMs) finish(attempt.name, 'joint');
+    } else if (gesture === needed) {
+      if (solo) finish(attempt.name, 'two_step');
+      else {
+        selfAt = args.now;
+        if (partnerGesture && partnerGesture.gesture === needed && args.now - partnerGesture.at <= windowMs) {
+          finish(attempt.name, 'joint');
+        }
       }
-    } else if (args.participation === 'individual' && attempt && gesture === confirmGesture(attempt.name)) {
-      finish(attempt.name, 'two_step');
     }
+  } else if (!args.sameSelectionPinch && args.input.type === 'gesture' && args.input.actor === 'partner') {
+    partnerGesture = { gesture: args.input.gesture, at: args.now };
   }
 
-  const next = { attempt, partnerGesture, matchedUntil };
+  const next = { attempt, selfAt, partnerGesture, matchedUntil };
   const status: EffectStep['status'] = matchedUntil > args.now ? 'matched' : attempt ? 'waiting' : 'idle';
   return { clock: next, logs, trigger, source, status };
 }

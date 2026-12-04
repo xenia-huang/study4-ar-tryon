@@ -268,6 +268,27 @@ describe('try-on placement', () => {
   });
 });
 
+describe('effect activation', () => {
+  const windowMs = 1000;
+  it('does not trigger on a pinch alone, and joint needs both people', () => {
+    let clock = freshEffectClock();
+    let step = stepEffect(clock, { participation: 'joint', now: 0, windowMs, input: { type: 'select', name: 'spotlight' } });
+    expect(step.trigger).toBeNull();
+    expect(step.logs.map((entry) => entry.type)).toEqual(['effect_attempt']);
+    step = stepEffect(step.clock, { participation: 'joint', now: 200, windowMs, input: { type: 'gesture', gesture: 'one_hand', actor: 'participant' } });
+    expect(step.trigger).toBeNull();
+    step = stepEffect(step.clock, { participation: 'joint', now: 500, windowMs, input: { type: 'gesture', gesture: 'one_hand', actor: 'partner' } });
+    expect(step.trigger).toBe('spotlight');
+    expect(step.source).toBe('joint');
+    expect(step.logs.map((entry) => entry.type)).toEqual(['effect_partner_match', 'effect_triggered']);
+    clock = freshEffectClock();
+    step = stepEffect(clock, { participation: 'individual', now: 0, windowMs, input: { type: 'select', name: 'spotlight' } });
+    step = stepEffect(step.clock, { participation: 'individual', now: 300, windowMs, input: { type: 'gesture', gesture: 'one_hand', actor: 'participant' } });
+    expect(step.trigger).toBe('spotlight');
+    expect(step.source).toBe('two_step');
+  });
+});
+
 describe('grab and wear', () => {
   it('maps a camera-left hand onto the right-hand hats shelf', () => {
     const point = mirroredPinch([

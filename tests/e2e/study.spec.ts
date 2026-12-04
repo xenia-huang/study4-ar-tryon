@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 
 declare global {
   interface Window {
-    __study4: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void };
+    __study4: {
+      setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void;
+      partnerGesture: (gesture: 'swipe' | 'pinch' | 'one_hand' | 'two_hands') => void;
+    };
   }
 }
 import { mkdir } from 'node:fs/promises';
@@ -21,9 +24,7 @@ async function practice(page: Page): Promise<void> {
   await expect(page.locator('#webcam-next')).toBeEnabled();
   await page.locator('#webcam-next').click();
   await expect(page.locator('[data-phase="tutorial"]')).toBeVisible();
-  for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) {
-    await page.keyboard.press(code);
-  }
+  await finishGestureTutorial(page);
   await expect(page.locator('#tutorial-next')).toBeEnabled();
   await page.locator('#tutorial-next').click();
   await page.locator('#enter-store').click();
@@ -51,7 +52,7 @@ test('tutorial, joint store, individual store, effects, and handoff', async ({ p
   await expect(page.locator('.emoji')).toHaveCount(4);
   await expect(page.locator('.mirror')).toBeVisible();
   await page.screenshot({ path: `${shots}/02-tutorial.png` });
-  for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
+  await finishGestureTutorial(page);
   await expect(page.locator('.item.is-worn')).toHaveCount(1);
   await expect(page.locator('[data-look]')).not.toContainText('Nothing yet');
   await page.locator('#tutorial-next').click();
@@ -210,7 +211,7 @@ test('store chrome stays inside laptop viewports', async ({ page }) => {
         await expect(page.locator('.item.is-worn')).toHaveCount(1);
         await page.screenshot({ path: `${shots}/tutorial-joint-${size.screen}-chrome.png` });
       }
-      for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
+      await finishGestureTutorial(page);
       await expect(page.locator('#tutorial-next')).toBeEnabled();
       await page.locator('#tutorial-next').click();
       await page.locator('#enter-store').click();
@@ -282,6 +283,21 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await expect(page.locator('[data-effect="window_display"]')).toContainText('Window display');
   await expect(page.locator('[data-effect="light_show"]')).toContainText('Light show');
   await page.screenshot({ path: `${shots}/store-joint-1366x640.png` });
+  const firstHat = await page.locator('[data-rail="hats"] .item span').first().innerText();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-rail="hats"] .item span').first()).not.toHaveText(firstHat);
+  await page.screenshot({ path: `${shots}/gesture-swipe-joint.png` });
+  await pinchControl(page, '[data-effect="spotlight"]');
+  await expect(page.locator('[data-arm]')).toBeVisible();
+  await expect(page.locator('[data-effect="spotlight"]')).not.toHaveClass(/is-active/);
+  await page.screenshot({ path: `${shots}/effect-armed-joint.png` });
+  await releaseHand(page);
+  await page.keyboard.press('KeyU');
+  await expect(page.locator('[data-effect="spotlight"]')).not.toHaveClass(/is-active/);
+  await page.evaluate(() => window.__study4.partnerGesture('one_hand'));
+  await expect(page.locator('[data-effect="spotlight"]')).toHaveClass(/is-active/);
+  await expect(page.locator('[data-match]')).toHaveText('Matched');
+  await page.screenshot({ path: `${shots}/effect-matched-joint.png` });
   await pinchControl(page, '[data-emoji="👍"]');
   await expect(page.locator('[data-self-emoji]')).toHaveText('👍');
   await page.screenshot({ path: `${shots}/pinch-emoji.png` });
@@ -292,6 +308,10 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await expect(page.locator('.emoji-bar')).toHaveCount(0);
   await expect(page.locator('.partner')).toHaveCount(0);
   await page.screenshot({ path: `${shots}/store-individual-1366x640.png` });
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('.store')).toHaveAttribute('data-light', 'neutral');
+  await expect(page.locator('[data-lighting]')).toHaveText('Room: Neutral');
+  await page.screenshot({ path: `${shots}/gesture-light-individual.png` });
 
   await pinchShelf(page, 'hat-cap', 0.02);
   await expect(page.locator('[data-ghost]')).toBeVisible();
@@ -328,6 +348,13 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await expect(page.locator('[data-effect="spotlight"]')).toHaveClass(/is-active/);
   await page.screenshot({ path: `${shots}/effect-spotlight-active.png` });
 });
+
+async function finishGestureTutorial(page: Page): Promise<void> {
+  for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
+  await pinchControl(page, '[data-effect="spotlight"]');
+  await releaseHand(page);
+  await page.keyboard.press('KeyU');
+}
 
 async function pinchControl(page: Page, selector: string): Promise<void> {
   await page.evaluate((selector) => {
@@ -473,6 +500,8 @@ test('posts the full log when embedded', async ({ page }) => {
   await frame.locator('#webcam-next').click();
   await frame.locator('.mirror').click();
   for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
+  await frame.locator('[data-effect="spotlight"]').click();
+  await page.keyboard.press('KeyU');
   await frame.locator('#tutorial-next').click();
   await frame.locator('#enter-store').click();
   await frame.locator('.mirror').click();
