@@ -20,15 +20,62 @@ export function paintItem(ctx: CanvasRenderingContext2D, id: string, hex: string
   ctx.restore();
 }
 
+const tintCache = new Map<string, HTMLCanvasElement>();
+
 export function paintCatalogItem(ctx: CanvasRenderingContext2D, item: CatalogItem, hex: string, size: number): void {
   if (item.asset && !item.asset.toLowerCase().endsWith('.glb')) {
     const img = imageFor(item.asset);
     if (img.complete && img.naturalWidth > 0) {
-      ctx.drawImage(img, -size / 2, -size * 0.38, size, size * 0.7);
+      drawProduct(ctx, img, item, hex, size);
       return;
     }
   }
   paintItem(ctx, item.id, hex, size);
+}
+
+function drawProduct(ctx: CanvasRenderingContext2D, img: HTMLImageElement, item: CatalogItem, hex: string, size: number): void {
+  const source = sourceForColor(img, item, hex);
+  const aspect = source.height / source.width;
+  const dw = size;
+  const dh = size * aspect;
+  const [ax, ay] = item.anchor ?? [0.5, item.category === 'hats' ? 0.72 : 0.5];
+  ctx.drawImage(source, -ax * dw, -ay * dh, dw, dh);
+}
+
+function sourceForColor(img: HTMLImageElement, item: CatalogItem, hex: string): HTMLImageElement | HTMLCanvasElement {
+  const photographed = (item.assetColor ?? '').toLowerCase();
+  if (!photographed || photographed === hex.toLowerCase()) return img;
+  const key = `${img.src}|${hex}|${item.category}`;
+  const cached = tintCache.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return img;
+  context.drawImage(img, 0, 0);
+  const image = context.getImageData(0, 0, canvas.width, canvas.height);
+  const [tr, tg, tb] = hexRgb(hex);
+  const data = image.data;
+  const protectLenses = item.category === 'sunglasses';
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 8) continue;
+    const luma = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+    if (protectLenses && luma < 0.28) continue;
+    const shade = 0.28 + luma * 0.85;
+    data[i] = Math.min(255, Math.round(tr * shade));
+    data[i + 1] = Math.min(255, Math.round(tg * shade));
+    data[i + 2] = Math.min(255, Math.round(tb * shade));
+  }
+  context.putImageData(image, 0, 0);
+  tintCache.set(key, canvas);
+  return canvas;
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const raw = hex.replace('#', '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
 }
 
 function imageFor(path: string): HTMLImageElement {
@@ -37,6 +84,7 @@ function imageFor(path: string): HTMLImageElement {
   if (cached) return cached;
   const img = new Image();
   img.decoding = 'async';
+  img.addEventListener('load', () => window.dispatchEvent(new Event('study4-product-load')), { once: true });
   img.src = src;
   images.set(src, img);
   return img;

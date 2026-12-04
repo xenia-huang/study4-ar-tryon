@@ -39,7 +39,12 @@ export interface CatalogItem {
   id: string;
   name: string;
   category: Rail;
+  /** Site-relative PNG. Null falls back to the built-in drawing. */
   asset: string | null;
+  /** Hex of the photographed color. Other colorways are tinted from this image. */
+  assetColor?: string;
+  /** Point in the PNG, 0–1, that sits on the eyes or the top of the head. */
+  anchor?: [number, number];
   colors: Colorway[];
 }
 

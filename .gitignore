@@ -1,6 +1,7 @@
 node_modules
 dist
 config/local.json
+scripts/.product-src
 .DS_Store
 test-results
 playwright-report

@@ -8,7 +8,7 @@ import { createPartner, partnerActionTouchesStore, type PartnerAdapter } from '.
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
 import { effectPoint, findMatch, reactiveDelayMs, type PendingEffect } from '../effects/match';
 import { simLandmarks } from '../sim/face';
-import { paintItem } from '../store/drawItems';
+import { paintCatalogItem } from '../store/drawItems';
 import { MirrorView } from '../store/mirror';
 import {
   anyWorn,
@@ -614,6 +614,9 @@ export class Session {
       </div>`;
     this.attachPreview();
     this.paintIcons();
+    window.addEventListener('study4-product-load', () => {
+      if (this.phase === 'store') this.paintIcons();
+    });
   }
 
   private updatePrompts(tMs: number): void {
@@ -1325,7 +1328,7 @@ export class Session {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.save();
       ctx.translate(canvas.width / 2, canvas.height / 2 + 6);
-      paintItem(ctx, item.id, color.hex, canvas.width * 0.86);
+      paintCatalogItem(ctx, item, color.hex, canvas.width * 0.9);
       ctx.restore();
     });
   }
