@@ -32,7 +32,10 @@ export type PoseName = 'idle' | 'wave' | 'swipe' | 'pinch' | 'one_up' | 'both_up
 export interface Colorway {
   id: string;
   label: string;
+  /** Frame color. The swatch and the worn frame use this. */
   hex: string;
+  /** Lens tint for sunglasses. The photo is shown unchanged when hex matches assetColor. */
+  lens?: string;
 }
 
 export interface CatalogItem {

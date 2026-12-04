@@ -333,8 +333,11 @@ describe('grab and wear', () => {
       expect(item.colors[0].hex.toLowerCase()).toBe(item.assetColor?.toLowerCase());
     }
     expect(catalog.sunglasses.find((item) => item.id === 'sunglass-aviator')?.colors.map((color) => color.label)).toEqual(['Gold', 'Silver', 'Black metal']);
+    for (const item of catalog.sunglasses) {
+      expect(item.colors.every((color) => /^#[0-9a-f]{6}$/i.test(color.lens ?? ''))).toBe(true);
+    }
     expect(catalog.sunglasses.find((item) => item.id === 'sunglass-sport')?.colors.map((color) => color.label)).toEqual(['Blue mirror', 'Black', 'Silver mirror']);
-    expect(catalog.hats.find((item) => item.id === 'hat-beret')?.colors.map((color) => color.label)).toEqual(['Black', 'Brown', 'Burgundy']);
+    expect(catalog.hats.find((item) => item.id === 'hat-beret')?.colors.map((color) => color.label)).toEqual(['Brown', 'Black', 'Burgundy']);
     expect(catalog.hats.find((item) => item.id === 'hat-beanie')?.colors.map((color) => color.label)).toEqual(['Green', 'Grey', 'Black']);
     expect(catalog.hats.find((item) => item.id === 'hat-western')?.colors.map((color) => color.label)).toEqual(['Brown', 'Tan', 'Black']);
     const state = createStoreState();

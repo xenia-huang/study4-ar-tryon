@@ -45,7 +45,9 @@ function drawProduct(ctx: CanvasRenderingContext2D, img: HTMLImageElement, item:
 function sourceForColor(img: HTMLImageElement, item: CatalogItem, hex: string): HTMLImageElement | HTMLCanvasElement {
   const photographed = (item.assetColor ?? '').toLowerCase();
   if (!photographed || photographed === hex.toLowerCase()) return img;
-  const key = `${img.src}|${hex}|${item.category}`;
+  const color = item.colors.find((entry) => entry.hex.toLowerCase() === hex.toLowerCase());
+  const lens = (item.category === 'sunglasses' ? color?.lens : undefined) ?? hex;
+  const key = `${img.src}|${hex}|${lens}|${item.category}`;
   const cached = tintCache.get(key);
   if (cached) return cached;
   const canvas = document.createElement('canvas');
@@ -55,22 +57,80 @@ function sourceForColor(img: HTMLImageElement, item: CatalogItem, hex: string): 
   if (!context) return img;
   context.drawImage(img, 0, 0);
   const image = context.getImageData(0, 0, canvas.width, canvas.height);
-  const [tr, tg, tb] = hexRgb(hex);
-  const data = image.data;
-  const recolorLenses = item.id === 'sunglass-sport';
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] < 8) continue;
-    const luma = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
-    if (!recolorLenses && item.category === 'sunglasses' && luma < 0.22) continue;
-    const gain = 0.18 + luma * 1.2;
-    const keep = 0.08;
-    data[i] = Math.min(255, Math.round(tr * gain * (1 - keep) + data[i] * keep));
-    data[i + 1] = Math.min(255, Math.round(tg * gain * (1 - keep) + data[i + 1] * keep));
-    data[i + 2] = Math.min(255, Math.round(tb * gain * (1 - keep) + data[i + 2] * keep));
-  }
+  if (item.category === 'sunglasses') tintGlasses(image, hex, lens);
+  else tintFabric(image, hex);
   context.putImageData(image, 0, 0);
   tintCache.set(key, canvas);
   return canvas;
+}
+
+/** Recolor every opaque pixel, including dark fabric, while keeping the shading. */
+function tintFabric(image: ImageData, hex: string): void {
+  const [tr, tg, tb] = hexRgb(hex);
+  const data = image.data;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 8) continue;
+    const luma = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+    writeTint(data, i, tr, tg, tb, 0.42 + luma * 0.9, 0.12);
+  }
+}
+
+/**
+ * Sunglasses variants have a frame color and a lens tint.
+ * Pixels near the silhouette are the frame. Interior pixels are the lenses.
+ * Dark plastic is included, so a black frame does not stay black except on the photographed swatch.
+ */
+function tintGlasses(image: ImageData, frameHex: string, lensHex: string): void {
+  const { width, height, data } = image;
+  const dist = distanceToClear(data, width, height);
+  const edge = Math.max(8, width * 0.045);
+  const [fr, fg, fb] = hexRgb(frameHex);
+  const [lr, lg, lb] = hexRgb(lensHex);
+  for (let p = 0, i = 0; p < width * height; p += 1, i += 4) {
+    if (data[i + 3] < 8) continue;
+    const luma = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+    let lensWeight = Math.min(1, dist[p] / edge);
+    lensWeight *= lensWeight;
+    if (luma > 0.72) lensWeight *= Math.max(0, (0.95 - luma) / 0.23);
+    const tr = fr * (1 - lensWeight) + lr * lensWeight;
+    const tg = fg * (1 - lensWeight) + lg * lensWeight;
+    const tb = fb * (1 - lensWeight) + lb * lensWeight;
+    const shade = (lensWeight > 0.45 ? 0.72 : 0.58) + luma * 0.7;
+    writeTint(data, i, tr, tg, tb, shade, 0.1);
+  }
+}
+
+function writeTint(data: Uint8ClampedArray, i: number, tr: number, tg: number, tb: number, shade: number, keep: number): void {
+  data[i] = Math.min(255, Math.round(tr * shade * (1 - keep) + data[i] * keep));
+  data[i + 1] = Math.min(255, Math.round(tg * shade * (1 - keep) + data[i + 1] * keep));
+  data[i + 2] = Math.min(255, Math.round(tb * shade * (1 - keep) + data[i + 2] * keep));
+}
+
+/** How many pixels of opaque material sit between this pixel and the cutout edge. */
+function distanceToClear(data: Uint8ClampedArray, width: number, height: number): Float32Array {
+  const dist = new Float32Array(width * height);
+  dist.fill(1e6);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = y * width + x;
+      if (data[p * 4 + 3] < 20) dist[p] = 0;
+    }
+  }
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = y * width + x;
+      if (x > 0) dist[p] = Math.min(dist[p], dist[p - 1] + 1);
+      if (y > 0) dist[p] = Math.min(dist[p], dist[p - width] + 1);
+    }
+  }
+  for (let y = height - 1; y >= 0; y -= 1) {
+    for (let x = width - 1; x >= 0; x -= 1) {
+      const p = y * width + x;
+      if (x + 1 < width) dist[p] = Math.min(dist[p], dist[p + 1] + 1);
+      if (y + 1 < height) dist[p] = Math.min(dist[p], dist[p + width] + 1);
+    }
+  }
+  return dist;
 }
 
 function hexRgb(hex: string): [number, number, number] {

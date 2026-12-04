@@ -1794,8 +1794,13 @@ export class Session {
     }
     swatches.innerHTML = worn.map((item) => {
       const index = state.colorIndex[item.id] ?? 0;
-      const buttons = item.colors.map((color, colorIndex) => `
-        <button type="button" class="swatch${colorIndex === index ? ' is-on' : ''}" data-swatch="${esc(item.id)}|${colorIndex}" style="background:${esc(color.hex)}" aria-label="${esc(item.name)} ${esc(color.label)}"></button>`).join('');
+      const buttons = item.colors.map((color, colorIndex) => {
+        const background = color.lens
+          ? `linear-gradient(135deg, ${color.hex} 50%, ${color.lens} 50%)`
+          : color.hex;
+        return `
+        <button type="button" class="swatch${colorIndex === index ? ' is-on' : ''}" data-swatch="${esc(item.id)}|${colorIndex}" style="background:${esc(background)}" aria-label="${esc(item.name)} ${esc(color.label)}"></button>`;
+      }).join('');
       const name = item.colors[index]?.label ?? '';
       return `<div class="swatch-row">${buttons}<span>${esc(item.name)} · ${esc(name)}</span></div>`;
     }).join('');
