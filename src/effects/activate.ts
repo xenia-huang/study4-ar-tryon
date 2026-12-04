@@ -14,6 +14,19 @@ export function confirmLabel(name: EffectName): string {
   return 'Pinch to confirm';
 }
 
+export function effectTitle(name: EffectName): string {
+  if (name === 'spotlight') return 'Spotlight';
+  if (name === 'light_show') return 'Light show';
+  return 'Window display';
+}
+
+/** Individual step 2. It names only the participant's own confirm gesture. */
+export function soloStepPrompt(name: EffectName): string {
+  if (name === 'window_display') return 'Step 2 of 2: pinch again to start Window display';
+  if (name === 'spotlight') return 'Step 2 of 2: raise one hand to start Spotlight';
+  return 'Step 2 of 2: raise both hands to start Light show';
+}
+
 export interface EffectClock {
   attempt: { name: EffectName; at: number } | null;
   /** When the participant performed the confirm gesture while this attempt was armed. */

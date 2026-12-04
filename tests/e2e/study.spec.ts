@@ -5,6 +5,7 @@ declare global {
     __study4: {
       setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void;
       partnerGesture: (gesture: 'swipe' | 'pinch' | 'one_hand' | 'two_hands') => void;
+      events: () => { type: string; name?: string; source?: string }[];
     };
   }
 }
@@ -344,7 +345,10 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await pinchControl(page, '[data-effect="spotlight"]');
   await expect(page.locator('[data-effect="spotlight"]')).toHaveClass(/is-armed/);
   await expect(page.locator('[data-effect="spotlight"]')).not.toHaveClass(/is-active/);
-  await expect(page.locator('[data-effect="spotlight"] [data-effect-state]')).toHaveText('Raise one hand');
+  await expect(page.locator('[data-effect="spotlight"] [data-effect-state]')).toHaveText('Step 2 of 2');
+  await expect(page.locator('[data-arm]')).toHaveText('Step 2 of 2: raise one hand to start Spotlight');
+  await expect(page.locator('[data-arm]')).not.toContainText('partner');
+  await expect(page.locator('[data-arm]')).not.toContainText('armed');
   await page.screenshot({ path: `${shots}/pinch-effect.png` });
   await releaseHand(page);
   await page.keyboard.press('KeyU');
@@ -557,6 +561,27 @@ test('hats sit on the crown and a worn item can be removed', async ({ page }) =>
   await frames(page);
   await expect(page.locator('[data-item-id="hat-fedora"]')).not.toHaveClass(/is-worn/);
   await page.screenshot({ path: `${shots}/remove-after-drag.png` });
+});
+
+test('individual window display is a two-step pinch with no partner language', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'ih-effect', cond: 'IH', storeMs: '300000' }));
+  await practice(page);
+  await page.screenshot({ path: `${shots}/ih-effect-before.png` });
+  await pinchControl(page, '[data-effect="window_display"]');
+  await expect(page.locator('[data-arm]')).toHaveText('Step 2 of 2: pinch again to start Window display');
+  await expect(page.locator('[data-effect="window_display"] [data-step-ring]')).toBeVisible();
+  await expect(page.locator('.store')).not.toContainText('Waiting for partner');
+  await expect(page.locator('.store')).not.toContainText('armed');
+  await expect(page.locator('[data-effect="window_display"]')).not.toHaveClass(/is-active/);
+  await page.screenshot({ path: `${shots}/ih-effect-step2.png` });
+  await releaseHand(page);
+  await pinchControl(page, '[data-effect="window_display"]');
+  await frames(page);
+  await expect(page.locator('.store')).toHaveClass(/is-window/);
+  const triggered = await page.evaluate(() => window.__study4.events().filter((event) => event.type === 'effect_triggered' && event.name === 'window_display'));
+  expect(triggered.at(-1)?.source).toBe('two_step');
+  await page.screenshot({ path: `${shots}/ih-effect-after.png` });
 });
 
 test('joint partner panel shows a readable feed', async ({ page }) => {

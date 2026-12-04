@@ -16,7 +16,7 @@ import { faceRoll, hatOrigin, tryOnPlacement } from '../../src/store/mirror';
 import { hitShelf, mirroredPinch, stepCarry } from '../../src/store/grab';
 import { chooseFace } from '../../src/tracking/tracker';
 import { advanceWebcamGate, freshWebcamGate } from '../../src/session/webcamGate';
-import { freshEffectClock, stepEffect } from '../../src/effects/activate';
+import { freshEffectClock, soloStepPrompt, stepEffect } from '../../src/effects/activate';
 import { formatRemaining, joinPublicUrl, keyMatches, sha256Hex } from '../../src/util';
 import {
   applyIntent,
@@ -304,6 +304,12 @@ describe('effect activation', () => {
     step = stepEffect(step.clock, { participation: 'individual', now: 300, windowMs, input: { type: 'gesture', gesture: 'one_hand', actor: 'participant' } });
     expect(step.trigger).toBe('spotlight');
     expect(step.source).toBe('two_step');
+  });
+
+  it('gives individual mode its own step-two sentence and a two second window', () => {
+    expect(soloStepPrompt('window_display')).toBe('Step 2 of 2: pinch again to start Window display');
+    expect(soloStepPrompt('spotlight')).not.toMatch(/partner|armed/i);
+    expect(gestures.effectWindowMs).toBe(2000);
   });
 });
 
