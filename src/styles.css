@@ -205,14 +205,27 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .hud-bar .prompt, .hud-bar .step-body, .hud-bar .joint { background: transparent; padding: 0; font-size: 13px; }
 .partner.pip {
   position: absolute;
-  top: 4%;
-  right: 7%;
-  width: 118px;
+  top: 3%;
+  right: 1.5%;
+  width: 248px;
   z-index: 4;
-  background: rgba(255, 248, 240, 0.78);
-  padding: 6px 8px 8px;
+  background: rgba(255, 248, 240, 0.9);
+  padding: 8px;
 }
-.partner.pip .avatar { width: 64px; height: 52px; }
+.is-together .float-side.right { top: 46%; }
+.partner-stage {
+  position: relative;
+  width: 100%;
+  height: 176px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #d7c7b2;
+}
+.partner-stage canvas,
+.partner-stage video { width: 100%; height: 100%; display: block; object-fit: cover; }
+.partner.pip .toast,
+.partner.pip .match,
+.partner.pip .float-emoji { position: static; margin-top: 4px; }
 .item.is-hover, .effect-control.is-hover, .emoji.is-hover { outline: 3px solid var(--select); }
 .effect-control.is-armed {
   border-color: #a85b24;

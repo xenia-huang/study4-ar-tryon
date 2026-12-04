@@ -73,7 +73,13 @@ export class NullPartner implements PartnerAdapter {
  */
 export class LivePartner implements PartnerAdapter {
   readonly kind = 'live' as const;
+  /** Remote camera. The joint panel shows this instead of the scripted feed. */
+  stream: MediaStream | null = null;
   private remote: ((message: unknown) => void) | null = null;
+
+  attachStream(stream: MediaStream | null): void {
+    this.stream = stream;
+  }
 
   connect(): Promise<void> {
     return Promise.reject(new Error('LivePartner is not implemented in v1.'));

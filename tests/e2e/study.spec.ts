@@ -559,6 +559,24 @@ test('hats sit on the crown and a worn item can be removed', async ({ page }) =>
   await page.screenshot({ path: `${shots}/remove-after-drag.png` });
 });
 
+test('joint partner panel shows a readable feed', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'partner', cond: 'JH', storeMs: '300000' }));
+  await practice(page);
+  const box = await page.locator('.partner.pip').boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(220);
+  expect(box?.width ?? 0).toBeLessThanOrEqual(280);
+  await expect(page.locator('[data-partner-canvas]')).toBeVisible();
+  await expect(page.locator('[data-partner-video]')).toBeHidden();
+  await pinchShelf(page, 'hat-cap', 0.02);
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand(null));
+  await page.evaluate(() => window.__study4.partnerGesture('one_hand'));
+  await frames(page);
+  await expect(page.locator('[data-partner-stage]')).toHaveAttribute('data-pose', 'one_up');
+  await page.screenshot({ path: `${shots}/partner-feed.png` });
+});
+
 test('posts the full log when embedded', async ({ page }) => {
   await page.goto('/');
   await page.setContent(`<iframe id="frame" style="width:1440px;height:900px" src="${url({ pid: 'frame1', cond: 'IH', storeMs: '2000' }).replace(/^\//, 'http://127.0.0.1:4173/')}"></iframe>`);
