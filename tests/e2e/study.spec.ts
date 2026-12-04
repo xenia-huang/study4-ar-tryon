@@ -507,14 +507,14 @@ test('new product photos show on the rails and on the face', async ({ page }) =>
   await expect(page.locator('[data-look]')).toContainText('Brown');
   await page.screenshot({ path: `${shots}/photos-worn.png` });
 
-  await pinchShelf(page, 'sunglass-oversized', 0.02);
+  await pinchShelf(page, 'sunglass-square', 0.02);
   await releaseHand(page);
   await page.evaluate(() => window.__study4.setHand(null));
   await frames(page);
   await expect(page.locator('[data-look]')).toContainText('Black');
   const black = await sampleMirror(page, 0.3, 0.34, 0.4, 0.18);
   await page.screenshot({ path: `${shots}/photos-oversized-before.png` });
-  await pinchControl(page, '[data-swatch="sunglass-oversized|1"]');
+  await pinchControl(page, '[data-swatch="sunglass-square|1"]');
   await page.evaluate(() => window.__study4.setHand(null));
   await frames(page);
   await expect(page.locator('[data-look]')).toContainText('Tortoise');
@@ -930,4 +930,52 @@ test('sunglasses and the hat follow the mirrored eye line', async ({ page }) => 
   await expect(page.locator('[data-phase="store"]')).toBeVisible();
   await expect(page.locator('[data-item-id="sunglass-rectangle"]')).toBeVisible();
   await page.locator('.store').screenshot({ path: `${shots}/glasses-shelf.png` });
+});
+
+async function enterStore(page: Page, pid: string, cond: string): Promise<void> {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid, cond, storeMs: '300000' }));
+  await page.locator('#allow').click();
+  await expect(page.locator('#webcam-next')).toBeEnabled();
+  await page.locator('#webcam-next').click();
+  await page.locator('[data-tutorial-video]').evaluate((node) => {
+    if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+  });
+  await page.locator('#tutorial-video-next').click();
+  await page.locator('#enter-store').click();
+  await expect(page.locator('[data-phase="store"]')).toBeVisible();
+}
+
+test('popular sunglasses are on the shelf and can be worn', async ({ page }) => {
+  await enterStore(page, 'popular-ih', 'IH');
+  for (const [id, name] of [
+    ['sunglass-aviator', 'Aviator'],
+    ['sunglass-wayfarer', 'Wayfarer'],
+    ['sunglass-rectangle', 'Rectangle'],
+    ['sunglass-round', 'Round'],
+    ['sunglass-cateye', 'Cat-eye'],
+    ['sunglass-square', 'Square'],
+  ] as const) {
+    await expect(page.locator(`[data-item-id="${id}"]`)).toContainText(name);
+  }
+  const rail = page.locator('section[data-rail="sunglasses"]');
+  await expect(rail).not.toContainText('Sport shield');
+  await expect(rail).not.toContainText('Oversized');
+  await page.locator('.store').screenshot({ path: `${shots}/popular-shelf.png` });
+  for (const [id, name, file] of [
+    ['sunglass-aviator', 'Aviator', 'popular-worn-aviator.png'],
+    ['sunglass-wayfarer', 'Wayfarer', 'popular-worn-wayfarer.png'],
+    ['sunglass-cateye', 'Cat-eye', 'popular-worn-cateye.png'],
+  ] as const) {
+    await pinchShelf(page, id, 0.02);
+    await releaseHand(page);
+    await page.evaluate(() => window.__study4.setHand(null));
+    await frames(page);
+    await expect(page.locator(`[data-item-id="${id}"]`)).toHaveClass(/is-worn/);
+    await expect(page.locator('[data-look]')).toContainText(name);
+    await page.locator('.store').screenshot({ path: `${shots}/${file}` });
+  }
+  await enterStore(page, 'popular-jh', 'JH');
+  await expect(page.locator('[data-item-id="sunglass-wayfarer"]')).toContainText('Wayfarer');
+  await expect(page.locator('[data-item-id="sunglass-square"]')).toContainText('Square');
 });

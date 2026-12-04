@@ -9,8 +9,8 @@
         {
           "id": "gold",
           "label": "Gold",
-          "hex": "#c9a45c",
-          "lens": "#7a4a2c"
+          "hex": "#d4ad76",
+          "lens": "#464648"
         },
         {
           "id": "silver",
@@ -25,23 +25,20 @@
           "lens": "#1c2420"
         }
       ],
-      "anchor": [
-        0.5,
-        0.48
-      ],
-      "assetColor": "#c9a45c"
+      "anchor": [0.5, 0.5],
+      "assetColor": "#d4ad76"
     },
     {
-      "id": "sunglass-rectangle",
-      "name": "Rectangle",
+      "id": "sunglass-wayfarer",
+      "name": "Wayfarer",
       "category": "sunglasses",
-      "asset": "assets/products/sunglass-rectangle.png",
+      "asset": "assets/products/sunglass-wayfarer.png",
       "colors": [
         {
           "id": "black",
           "label": "Black",
-          "hex": "#1a1a1a",
-          "lens": "#2c2f33"
+          "hex": "#0a0a09",
+          "lens": "#3e3b40"
         },
         {
           "id": "tortoise",
@@ -56,122 +53,26 @@
           "lens": "#4a4e54"
         }
       ],
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "assetColor": "#1a1a1a"
+      "anchor": [0.5, 0.5],
+      "assetColor": "#0a0a09"
     },
     {
-      "id": "sunglass-round",
-      "name": "Round",
+      "id": "sunglass-rectangle",
+      "name": "Rectangle",
       "category": "sunglasses",
-      "asset": "assets/products/sunglass-round.png",
+      "asset": "assets/products/sunglass-rectangle.png",
       "colors": [
-        {
-          "id": "silver",
-          "label": "Silver",
-          "hex": "#c8cacc",
-          "lens": "#3a3c3e"
-        },
-        {
-          "id": "gold",
-          "label": "Gold",
-          "hex": "#c6a15b",
-          "lens": "#3e6b45"
-        },
         {
           "id": "black",
           "label": "Black",
-          "hex": "#2a2a2a",
-          "lens": "#2c343c"
-        }
-      ],
-      "anchor": [
-        0.5,
-        0.5
-      ],
-      "assetColor": "#c8cacc"
-    },
-    {
-      "id": "sunglass-cateye",
-      "name": "Cat-eye",
-      "category": "sunglasses",
-      "asset": "assets/products/sunglass-cateye.png",
-      "colors": [
+          "hex": "#141414",
+          "lens": "#484750"
+        },
         {
           "id": "tortoise",
           "label": "Tortoise",
-          "hex": "#7a4524",
-          "lens": "#6b4428"
-        },
-        {
-          "id": "black",
-          "label": "Black",
-          "hex": "#1c1c1c",
-          "lens": "#2c343c"
-        },
-        {
-          "id": "burgundy",
-          "label": "Burgundy",
-          "hex": "#6b2235",
-          "lens": "#4a2a30"
-        }
-      ],
-      "anchor": [
-        0.5,
-        0.52
-      ],
-      "assetColor": "#7a4524"
-    },
-    {
-      "id": "sunglass-sport",
-      "name": "Sport shield",
-      "category": "sunglasses",
-      "asset": "assets/products/sunglass-sport.png",
-      "colors": [
-        {
-          "id": "silver",
-          "label": "Silver mirror",
-          "hex": "#1c1c1c",
-          "lens": "#a8adb3"
-        },
-        {
-          "id": "blue",
-          "label": "Blue mirror",
-          "hex": "#1d1d22",
-          "lens": "#0186ee"
-        },
-        {
-          "id": "red",
-          "label": "Red mirror",
-          "hex": "#221c1c",
-          "lens": "#c8402e"
-        }
-      ],
-      "anchor": [
-        0.5,
-        0.42
-      ],
-      "assetColor": "#1c1c1c"
-    },
-    {
-      "id": "sunglass-oversized",
-      "name": "Oversized square",
-      "category": "sunglasses",
-      "asset": "assets/products/sunglass-oversized.png",
-      "colors": [
-        {
-          "id": "tortoise",
-          "label": "Tortoise",
-          "hex": "#7a4524",
-          "lens": "#5a3a22"
-        },
-        {
-          "id": "black",
-          "label": "Black",
-          "hex": "#1a1a1a",
-          "lens": "#2c343c"
+          "hex": "#8a5a32",
+          "lens": "#5b3a22"
         },
         {
           "id": "grey",
@@ -180,11 +81,92 @@
           "lens": "#4a4e54"
         }
       ],
-      "anchor": [
-        0.5,
-        0.5
+      "anchor": [0.5, 0.5],
+      "assetColor": "#141414"
+    },
+    {
+      "id": "sunglass-round",
+      "name": "Round",
+      "category": "sunglasses",
+      "asset": "assets/products/sunglass-round.png",
+      "colors": [
+        {
+          "id": "black",
+          "label": "Black",
+          "hex": "#151515",
+          "lens": "#434045"
+        },
+        {
+          "id": "tortoise",
+          "label": "Tortoise",
+          "hex": "#8a5a32",
+          "lens": "#5b3a22"
+        },
+        {
+          "id": "grey",
+          "label": "Grey",
+          "hex": "#8d9096",
+          "lens": "#4a4e54"
+        }
       ],
-      "assetColor": "#7a4524"
+      "anchor": [0.5, 0.5],
+      "assetColor": "#151515"
+    },
+    {
+      "id": "sunglass-cateye",
+      "name": "Cat-eye",
+      "category": "sunglasses",
+      "asset": "assets/products/sunglass-cateye.png",
+      "colors": [
+        {
+          "id": "black",
+          "label": "Black",
+          "hex": "#10100f",
+          "lens": "#47444c"
+        },
+        {
+          "id": "tortoise",
+          "label": "Tortoise",
+          "hex": "#8a5a32",
+          "lens": "#5b3a22"
+        },
+        {
+          "id": "grey",
+          "label": "Grey",
+          "hex": "#8d9096",
+          "lens": "#4a4e54"
+        }
+      ],
+      "anchor": [0.5, 0.5],
+      "assetColor": "#10100f"
+    },
+    {
+      "id": "sunglass-square",
+      "name": "Square",
+      "category": "sunglasses",
+      "asset": "assets/products/sunglass-square.png",
+      "colors": [
+        {
+          "id": "black",
+          "label": "Black",
+          "hex": "#111111",
+          "lens": "#434046"
+        },
+        {
+          "id": "tortoise",
+          "label": "Tortoise",
+          "hex": "#8a5a32",
+          "lens": "#5b3a22"
+        },
+        {
+          "id": "grey",
+          "label": "Grey",
+          "hex": "#8d9096",
+          "lens": "#4a4e54"
+        }
+      ],
+      "anchor": [0.5, 0.5],
+      "assetColor": "#111111"
     }
   ],
   "hats": [
