@@ -52,6 +52,8 @@ export class LiveLink {
   private partnerId = '';
   private bus: Bus | null = null;
   private localStream: MediaStream | null = null;
+  /** True once our own camera has been sent to the partner (as caller or in an answer). */
+  private sentLocal = false;
   private pingTimer = 0;
   private pingId = 0;
   private lastLatencyLog = 0;
@@ -225,6 +227,7 @@ export class LiveLink {
       this.notePartner(call.peer);
       this.hookMedia(call, false);
       call.answer(this.localStream ?? undefined);
+      if (this.localStream) this.sentLocal = true;
       if (!this.dataReady) this.ensureData();
     });
     peer.on('disconnected', () => {
@@ -288,8 +291,10 @@ export class LiveLink {
   }
 
   private placeCall(peer: import('peerjs').Peer, target: string): void {
-    if (!this.localStream || this.mediaReady || this.placing) return;
+    // Receiving the partner's video is not enough: if our camera came on after we answered without it, call again.
+    if (!this.localStream || this.sentLocal || this.placing) return;
     this.placing = true;
+    this.sentLocal = true;
     const call = peer.call(target, this.localStream);
     this.hookMedia(call, true);
   }
@@ -318,6 +323,7 @@ export class LiveLink {
     });
     call.on('close', () => {
       this.placing = false;
+      this.sentLocal = false;
       this.mediaReady = false;
       this.diagnostics.media = false;
       this.remoteStream = null;
@@ -483,6 +489,8 @@ export class LiveLink {
     this.connected = false;
     this.dataReady = false;
     this.mediaReady = false;
+    this.sentLocal = false;
+    this.placing = false;
     this.diagnostics.data = false;
     this.diagnostics.media = false;
     this.partnerId = '';

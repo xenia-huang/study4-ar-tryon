@@ -2234,8 +2234,8 @@ export class Session {
   private paintLiveStatus(): void {
     const text = this.liveStatusText();
     // Show the partner link until the room is full or connected.
-    const open = this.liveStatus.state !== 'connected' && this.liveStatus.state !== 'full' && this.liveStatus.state !== 'error';
-    const link = open ? this.shareLink : '';
+    // Only the person waiting alone sees the partner link; it disappears once the partner joins.
+    const link = this.liveStatus.state === 'waiting' ? this.shareLink : '';
     this.shell.stage.querySelectorAll<HTMLElement>('[data-live-share]').forEach((node) => {
       node.hidden = !link;
     });
