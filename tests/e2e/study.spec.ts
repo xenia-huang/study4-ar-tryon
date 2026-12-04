@@ -294,8 +294,6 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await page.screenshot({ path: `${shots}/effect-armed-joint.png` });
   await releaseHand(page);
   await page.keyboard.press('KeyU');
-  await expect(page.locator('[data-effect="spotlight"]')).not.toHaveClass(/is-active/);
-  await page.evaluate(() => window.__study4.partnerGesture('one_hand'));
   await expect(page.locator('[data-effect="spotlight"]')).toHaveClass(/is-active/);
   await expect(page.locator('[data-match]')).toHaveText('Matched');
   await page.screenshot({ path: `${shots}/effect-matched-joint.png` });
@@ -337,7 +335,7 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await expect(page.locator('[data-look]')).toContainText('Black');
   await page.screenshot({ path: `${shots}/color-swatch.png` });
   await releaseHand(page);
-  await page.keyboard.press('KeyU');
+  await page.keyboard.press('KeyI');
   await expect(page.locator('[data-look]')).toContainText('Khaki');
   await page.screenshot({ path: `${shots}/color-raise-hand.png` });
   await page.screenshot({ path: `${shots}/hat-swapped.png` });
@@ -436,7 +434,7 @@ test('worn overlay matches the chosen color and keeps it after a swap', async ({
   const gray = await sampleMirror(page, 0.34, 0.0, 0.32, 0.16);
   await page.screenshot({ path: `${shots}/worn-fedora-before.png` });
 
-  await page.keyboard.press('KeyU');
+  await page.keyboard.press('KeyI');
   await frames(page);
   await expect(page.locator('[data-look]')).toContainText('Black');
   const black = await sampleMirror(page, 0.34, 0.0, 0.32, 0.16);
@@ -602,8 +600,67 @@ test('joint partner panel shows a readable feed', async ({ page }) => {
   await page.screenshot({ path: `${shots}/partner-feed.png` });
 });
 
+async function waitEffectsClear(page: Page): Promise<void> {
+  await expect.poll(async () => (await page.locator('.store').getAttribute('class')) ?? '', { timeout: 12000 }).not.toMatch(/is-spotlight|is-window|is-lightshow/);
+}
+
+async function expectTriggered(page: Page, name: string, source: string): Promise<void> {
+  await expect.poll(async () => page.evaluate((effect) => {
+    const hit = window.__study4.events().filter((event) => event.type === 'effect_triggered' && event.name === effect);
+    return hit.at(-1)?.source ?? '';
+  }, name)).toBe(source);
+  await expect(page.locator('[data-debug-attempt]')).toContainText(`Triggered ${name} (${source})`);
+}
+
+/** Each effect is shot at its peak, after the previous 6.5s effect has left the mirror. */
+async function playThreeEffects(page: Page, prefix: 'ih' | 'jh', source: string): Promise<void> {
+  await pinchControl(page, '[data-effect="spotlight"]');
+  await releaseHand(page);
+  await page.keyboard.press('KeyU');
+  await expect(page.locator('.store')).toHaveClass(/is-spotlight/);
+  await expect(page.locator('.fx-spot')).toHaveCSS('opacity', '1');
+  await expectTriggered(page, 'spotlight', source);
+  await page.screenshot({ path: `${shots}/${prefix}-spotlight-playing.png` });
+  await waitEffectsClear(page);
+
+  await pinchControl(page, '[data-effect="window_display"]');
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand({ rawX: 0.5, rawY: 0.45, pinch: 0.02 }));
+  await expect(page.locator('.store')).toHaveClass(/is-window/);
+  await expect(page.locator('.store')).not.toHaveClass(/is-spotlight/);
+  await expect(page.locator('.fx-window')).toHaveCSS('opacity', '1');
+  await expectTriggered(page, 'window_display', source);
+  await page.screenshot({ path: `${shots}/${prefix}-window-playing.png` });
+  await page.evaluate(() => window.__study4.setHand(null));
+  await waitEffectsClear(page);
+
+  await pinchControl(page, '[data-effect="light_show"]');
+  await releaseHand(page);
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('.store')).toHaveClass(/is-lightshow/);
+  await expect(page.locator('.store')).not.toHaveClass(/is-window/);
+  await expect(page.locator('.fx-lights')).toHaveCSS('opacity', '1');
+  await page.waitForTimeout(500);
+  await expectTriggered(page, 'light_show', source);
+  await page.screenshot({ path: `${shots}/${prefix}-lightshow-playing.png` });
+}
+
+test('individual and scripted joint play all three effects', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'fx-ih', cond: 'IH', debug: '1', storeMs: '300000' }));
+  await expect(page.locator('[data-debug-status]')).toContainText('Mode individual');
+  await practice(page);
+  await playThreeEffects(page, 'ih', 'two_step');
+
+  await page.goto(url({ pid: 'fx-jh', cond: 'JH', debug: '1', storeMs: '300000' }));
+  await practice(page);
+  await playThreeEffects(page, 'jh', 'joint');
+  await expect(page.locator('[data-partner-stage]')).toHaveAttribute('data-show', 'light_show');
+});
+
 test('two live pages match an effect and both play it', async ({ browser }) => {
-  test.setTimeout(120000);
+  test.setTimeout(180000);
   const room = 'ciroom7';
   const context = await browser.newContext();
   const left = await context.newPage();
@@ -615,7 +672,32 @@ test('two live pages match an effect and both play it', async ({ browser }) => {
   await Promise.all([practice(left), practice(right)]);
   await expect(left.locator('[data-live-status]').first()).toHaveText('Connected');
   await expect(right.locator('[data-live-status]').first()).toHaveText('Connected');
-  await expect(left.locator('[data-debug-status]')).toContainText('Link connected');
+  await expect(left.locator('[data-debug-status]')).toContainText('live connected');
+  await expect(left.locator('[data-debug-status]')).toContainText('data up');
+  await pinchControl(left, '[data-effect="spotlight"]');
+  await left.evaluate(() => window.__study4.setHand(null));
+  await expect(right.locator('[data-arm]')).toContainText('Partner chose Spotlight');
+  await left.keyboard.press('KeyU');
+  await right.keyboard.press('KeyU');
+  await expect(left.locator('.store')).toHaveClass(/is-spotlight/);
+  await expect(right.locator('.store')).toHaveClass(/is-spotlight/);
+  await expectTriggered(left, 'spotlight', 'joint');
+  await left.screenshot({ path: `${shots}/live-spotlight-playing.png` });
+  await Promise.all([waitEffectsClear(left), waitEffectsClear(right)]);
+
+  await pinchControl(left, '[data-effect="window_display"]');
+  await left.evaluate(() => window.__study4.setHand(null));
+  await expect(right.locator('[data-arm]')).toContainText('Partner chose Window display');
+  await expect(right.locator('[data-arm]')).toContainText('pinch within 1 s');
+  await right.keyboard.press('KeyP');
+  await left.evaluate(() => window.__study4.setHand({ rawX: 0.5, rawY: 0.45, pinch: 0.02 }));
+  await expect(left.locator('.store')).toHaveClass(/is-window/);
+  await expect(right.locator('.store')).toHaveClass(/is-window/);
+  await expectTriggered(left, 'window_display', 'joint');
+  await left.screenshot({ path: `${shots}/live-window-playing.png` });
+  await left.evaluate(() => window.__study4.setHand(null));
+  await Promise.all([waitEffectsClear(left), waitEffectsClear(right)]);
+
   await pinchControl(left, '[data-effect="light_show"]');
   await left.evaluate(() => window.__study4.setHand(null));
   await expect(right.locator('[data-arm]')).toContainText('Partner chose Light show');
@@ -628,8 +710,10 @@ test('two live pages match an effect and both play it', async ({ browser }) => {
   await expect(right.locator('.store')).toHaveClass(/is-lightshow/);
   await expect(left.locator('[data-partner-stage]')).toHaveAttribute('data-show', 'light_show');
   await expect(right.locator('[data-partner-stage]')).toHaveAttribute('data-show', 'light_show');
+  await left.waitForTimeout(500);
+  await left.screenshot({ path: `${shots}/live-lightshow-playing.png` });
   await left.screenshot({ path: `${shots}/effect-lightshow-peak.png` });
-  const matched = await left.evaluate(() => window.__study4.events().some((event) => event.type === 'effect_partner_match' && event.partner_mode === 'live'));
+  const matched = await left.evaluate(() => window.__study4.events().some((event) => event.type === 'effect_partner_match' && event.partner_mode === 'live' && event.name === 'light_show'));
   expect(matched).toBe(true);
   await context.close();
 });
