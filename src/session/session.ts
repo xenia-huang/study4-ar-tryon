@@ -17,10 +17,10 @@ import { paintCatalogIcon, paintCatalogItem } from '../store/drawItems';
 import { faceReleaseZone, hitShelf, mirroredPinch, overFace, stepCarry, type ShelfRect } from '../store/grab';
 import { MirrorView } from '../store/mirror';
 import {
-  anyWorn,
   applyIntent,
   browseIntent,
   colorIntent,
+  colorIntentForRail,
   setColorIntent,
   createStoreState,
   effectIntent,
@@ -339,7 +339,8 @@ export class Session {
       ArrowLeft: () => this.inject({ gesture: 'swipe', direction: 'prev' }),
       ArrowRight: () => this.inject({ gesture: 'swipe', direction: 'next' }),
       KeyP: () => this.inject({ gesture: 'pinch' }),
-      KeyU: () => this.inject({ gesture: 'one_hand' }),
+      KeyU: () => this.inject({ gesture: 'one_hand', hand: 'left' }),
+      KeyI: () => this.inject({ gesture: 'one_hand', hand: 'right' }),
       KeyB: () => this.inject({ gesture: 'two_hands' }),
       KeyS: () => this.inject({ gesture: 'pinch', target: { kind: 'stage' } }),
       KeyM: () => this.markClip(),
@@ -402,7 +403,7 @@ export class Session {
     const gesture: GestureEvent = {
       gesture: partial.gesture,
       actor: 'participant',
-      hand: partial.gesture === 'two_hands' ? 'both' : 'right',
+      hand: partial.hand ?? (partial.gesture === 'two_hands' ? 'both' : 'right'),
       x: partial.x ?? 0.55,
       y: partial.y ?? 0.42,
       direction: partial.direction,
@@ -413,7 +414,7 @@ export class Session {
       if (this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture === 'effect') {
         this.applyEffectInput({ type: 'gesture', gesture: gesture.gesture, actor: 'participant' });
       }
-      this.noteTutorial(gesture.gesture);
+      this.noteTutorial(gesture.gesture, gesture.hand);
     } else this.handleGesture(gesture);
   }
 
@@ -607,7 +608,7 @@ export class Session {
     if (skip) skip.hidden = !(this.skipVisible && !done);
   }
 
-  private noteTutorial(gesture: GestureName | 'effect'): void {
+  private noteTutorial(gesture: GestureName | 'effect', hand?: GestureEvent['hand']): void {
     const step = this.config.copy.tutorialSteps[this.tutorialIndex];
     if (!step || step.gesture !== gesture) return;
     const catalog = this.config.catalog;
@@ -622,11 +623,13 @@ export class Session {
       this.suppressPinchFallback = false;
     }
     if (gesture === 'one_hand') {
-      if (!anyWorn(this.practiceState)) {
-        const id = selectedId(this.practiceState, catalog, this.practiceState.focus);
+      // Left hand colors the sunglasses, right hand colors the hat. Practice puts one on if that rail is empty.
+      const rail = railForHand(hand);
+      if (!this.practiceState.worn[rail]) {
+        const id = selectedId(this.practiceState, catalog, rail);
         applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
       }
-      const color = colorIntent(this.practiceState, catalog);
+      const color = colorIntentForRail(this.practiceState, catalog, rail);
       if (!color.noop) {
         applyIntent(this.practiceState, color, catalog);
         this.logColor(color.itemId ?? '', color.from ?? '', color.to ?? '', 'raise_hand');
@@ -747,7 +750,7 @@ export class Session {
       <p class="prompt" data-prompt></p>
       <p class="joint" data-joint hidden></p>`;
     this.shell.stage.innerHTML = `
-      <div class="store mirror-stage ${this.plan.participation === 'individual' ? 'is-individual' : 'is-together'}">
+      <div class="store mirror-stage${practice ? ' is-practice' : ''} ${this.plan.participation === 'individual' ? 'is-individual' : 'is-together'}">
         <div class="mirror">${this.mirrorHtml()}${debugHud}</div>
         <section class="rail float-side left" data-rail="sunglasses"><div class="grid">${items('sunglasses')}</div></section>
         <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div></section>
@@ -768,7 +771,7 @@ export class Session {
           ${task}
           <p class="your-look" data-target="look"><span data-look></span></p>
           <p class="lighting" data-lighting></p>
-          <p class="gesture-legend">Swipe browses · Pinch tries on · Drag a worn item off, or tap ×, to remove it · One hand color · Both hands light</p>
+          <p class="gesture-legend">Swipe browses · Pinch tries on · Drag a worn item off, or tap ×, to remove it · Left hand: glasses color · Right hand: hat color · Both hands light</p>
           ${practice ? '' : `<button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>`}
           <p data-clip-msg></p>
           <div data-discards></div>
@@ -921,9 +924,13 @@ export class Session {
     if (armed && (gesture.gesture === 'one_hand' || gesture.gesture === 'two_hands')) return;
     if (this.cooldownOk(gesture.actor, gesture.gesture, tMs)) {
       if (gesture.gesture === 'one_hand') {
-        const intent = colorIntent(this.storeState, this.config.catalog);
+        // Participant: left hand colors the sunglasses, right hand colors the hat. Scripted partner keeps the active item.
+        const rail = railForHand(gesture.hand);
+        const intent = gesture.actor === 'participant'
+          ? colorIntentForRail(this.storeState, this.config.catalog, rail)
+          : colorIntent(this.storeState, this.config.catalog);
         if (intent.noop) {
-          if (gesture.actor === 'participant') this.hint(this.config.copy.nothingToColor);
+          if (gesture.actor === 'participant') this.hint(rail === 'sunglasses' ? this.config.copy.nothingToColorGlasses : this.config.copy.nothingToColorHat);
         } else {
           this.logColor(intent.itemId ?? '', intent.from ?? '', intent.to ?? '', 'raise_hand');
           this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: 'Color' });
@@ -1669,7 +1676,7 @@ export class Session {
       if (this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture === 'effect') {
         this.applyEffectInput({ type: 'gesture', gesture: gesture.gesture, actor: 'participant' });
       }
-      this.noteTutorial(gesture.gesture);
+      this.noteTutorial(gesture.gesture, gesture.hand);
       return;
     }
     this.handleGesture({ ...gesture, actor: 'participant' });
@@ -2433,4 +2440,9 @@ function downloadBlob(blob: Blob, filename: string): void {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+/** Left hand (screen left, sunglasses rail side) colors the sunglasses; right hand colors the hat. */
+function railForHand(hand: GestureEvent['hand'] | undefined): 'sunglasses' | 'hats' {
+  return hand === 'left' ? 'sunglasses' : 'hats';
 }

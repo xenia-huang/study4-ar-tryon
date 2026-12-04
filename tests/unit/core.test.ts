@@ -33,6 +33,7 @@ import {
 import type { AppConfig, GestureThresholds, PscConfig } from '../../src/types';
 
 const gestures = JSON.parse(readFileSync('config/gestures.json', 'utf8')) as GestureThresholds;
+const baseGestures = gestures;
 const psc = JSON.parse(readFileSync('config/psc.json', 'utf8')) as PscConfig;
 const catalog = JSON.parse(readFileSync('config/catalog.json', 'utf8')) as AppConfig['catalog'];
 const session = JSON.parse(readFileSync('config/session.json', 'utf8')) as AppConfig['session'];
@@ -209,7 +210,8 @@ describe('gestures', () => {
     expect(found?.direction).toBe('prev');
   });
 
-  it('fires one hand only after the hold, and both hands take priority', () => {
+  it('fires one hand only after the hold when a hold is set, and both hands take priority', () => {
+    const gestures = { ...baseGestures, raiseHoldMs: 300 };
     const recognizer = new GestureRecognizer();
     const face = { nose: { x: 0.5, y: 0.45 }, chin: { x: 0.5, y: 0.7 } };
     const raised = makeHand({ handedness: 'Right', 0: { x: 0.7, y: 0.2 }, 4: { x: 0.74, y: 0.28 }, 8: { x: 0.66, y: 0.28 } });
@@ -222,6 +224,21 @@ describe('gestures', () => {
     both.update({ now: 0, hands: [raised, other], face, thresholds: gestures });
     const two = both.update({ now: 320, hands: [raised, other], face, thresholds: gestures });
     expect(two.map((event) => event.gesture)).toEqual(['two_hands']);
+  });
+
+  it('fires one hand when the other hand is out of frame, and reports the screen side', () => {
+    const face = { nose: { x: 0.5, y: 0.45 }, chin: { x: 0.5, y: 0.7 } };
+    // Raw camera x 0.7 shows on the mirrored screen's left (sunglasses side).
+    const left = makeHand({ 0: { x: 0.7, y: 0.2 }, 4: { x: 0.74, y: 0.28 }, 8: { x: 0.66, y: 0.28 } });
+    // Default config: no hold, fires on the first frame the hand is above the nose, once per raise.
+    const a = new GestureRecognizer();
+    const leftFired = a.update({ now: 0, hands: [left], face, thresholds: gestures });
+    expect(leftFired.map((event) => [event.gesture, event.hand])).toEqual([['one_hand', 'left']]);
+    expect(a.update({ now: 33, hands: [left], face, thresholds: gestures })).toEqual([]);
+    const right = makeHand({ 0: { x: 0.3, y: 0.2 }, 4: { x: 0.34, y: 0.28 }, 8: { x: 0.26, y: 0.28 } });
+    const b = new GestureRecognizer();
+    const rightFired = b.update({ now: 0, hands: [right], face, thresholds: gestures });
+    expect(rightFired.map((event) => [event.gesture, event.hand])).toEqual([['one_hand', 'right']]);
   });
 });
 

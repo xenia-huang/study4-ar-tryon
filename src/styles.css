@@ -160,13 +160,22 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   gap: 12px;
   z-index: 4;
 }
+/* Emoji reactions: compact pill in the bottom-right corner, under the hat rail, clear of the tutorial card. */
 .emoji-bar.float-emoji {
   position: absolute;
-  left: 50%;
-  bottom: 5%;
-  transform: translateX(-50%);
+  left: auto;
+  right: 1.5%;
+  bottom: 3%;
+  transform: none;
   z-index: 4;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(255, 248, 240, 0.85);
+  font-size: inherit;
 }
+.emoji-bar.float-emoji .emoji { width: 46px; height: 42px; font-size: 22px; border-radius: 12px; }
 .emoji-stream { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
 .emoji-rise {
   position: absolute;
@@ -201,6 +210,11 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   pointer-events: none;
 }
 .hud-bar button, .hud-bar .practice-actions { pointer-events: auto; }
+/* Tutorial card: never clip the Continue button; keep it compact and clear of the color picker. */
+.is-practice .hud-bar { max-height: none; overflow: visible; width: 300px; }
+.is-practice .hud-bar :is(.your-look, .lighting, .gesture-legend) { display: none; }
+.is-practice .color-picker { bottom: calc(4.5% + 190px); }
+.is-practice .remove-chips { bottom: calc(4.5% + 290px); }
 .hud-bar .brand { font-size: 16px; }
 .hud-bar .prompt, .hud-bar .step-body, .hud-bar .joint { background: transparent; padding: 0; font-size: 13px; }
 .partner.pip {

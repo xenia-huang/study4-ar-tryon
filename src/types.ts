@@ -174,6 +174,8 @@ export interface CopyConfig {
   yourLookEmpty: string;
   widen: string;
   nothingToColor: string;
+  nothingToColorGlasses: string;
+  nothingToColorHat: string;
   stageEmpty: string;
   clipFull: string;
   partnerJoined: string;
