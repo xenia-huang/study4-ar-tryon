@@ -79,8 +79,6 @@ export class MirrorView {
       ctx.fillStyle = '#8d8274';
       ctx.fillRect(0, 0, w, h);
     }
-    ctx.fillStyle = frame.grade;
-    ctx.fillRect(0, 0, w, h);
 
     const anchors = frame.landmarks ? readAnchors(frame.landmarks, w, h, frame.matrix) : null;
     if (!anchors) {
@@ -143,28 +141,42 @@ export class MirrorView {
   private drawEffects(ctx: CanvasRenderingContext2D, frame: MirrorFrame, w: number, h: number): void {
     for (const effect of frame.state.effects) {
       if (effect.name === 'spotlight') {
-        const x = effect.x * w;
-        const y = effect.y * h;
-        const radius = Math.min(w, h) * 0.48;
-        const gradient = ctx.createRadialGradient(x, y, 16, x, y, radius);
-        gradient.addColorStop(0, 'rgba(255, 236, 196, 0.95)');
-        gradient.addColorStop(0.4, 'rgba(255, 206, 110, 0.55)');
-        gradient.addColorStop(1, 'rgba(255, 206, 110, 0)');
+        const gradient = ctx.createRadialGradient(w * 0.5, h * 0.42, h * 0.16, w * 0.5, h * 0.42, h * 0.78);
+        gradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        gradient.addColorStop(0.42, 'rgba(0, 0, 0, 0.05)');
+        gradient.addColorStop(1, 'rgba(0, 0, 0, 0.82)');
         ctx.fillStyle = gradient;
         ctx.fillRect(0, 0, w, h);
+      } else if (effect.name === 'window_display') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = Math.max(10, w * 0.035);
+        ctx.strokeRect(18, 18, w - 36, h - 36);
+        ctx.strokeStyle = 'rgba(42, 38, 34, 0.9)';
+        ctx.lineWidth = Math.max(4, w * 0.012);
+        ctx.strokeRect(28, 28, w - 56, h - 56);
+        const sheen = ctx.createLinearGradient(0, 0, w, h);
+        sheen.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+        sheen.addColorStop(0.35, 'rgba(255, 255, 255, 0)');
+        sheen.addColorStop(0.7, 'rgba(255, 255, 255, 0.12)');
+        sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
       } else if (effect.name === 'light_show') {
         const colors = ['#ff4d6d', '#ffd166', '#4cc9f0', '#c77dff', '#80ed99'];
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         colors.forEach((color, index) => {
-          const shift = reduced ? index * 90 : (frame.now / 7 + index * 110) % (w + 220);
-          ctx.globalAlpha = 0.55;
+          const travel = reduced ? index / colors.length : ((frame.now / 900) + index / colors.length) % 1;
+          const edge = index % 4;
+          const along = travel;
+          const inset = 18 + (index % 3) * 14;
+          const x = edge === 0 ? inset : edge === 2 ? w - inset : along * w;
+          const y = edge === 1 ? inset : edge === 3 ? h - inset : along * h;
+          ctx.globalAlpha = 0.9;
           ctx.fillStyle = color;
           ctx.beginPath();
-          ctx.moveTo(shift, 0);
-          ctx.lineTo(shift + 64, 0);
-          ctx.lineTo(shift - 30, h);
-          ctx.lineTo(shift - 94, h);
-          ctx.closePath();
+          ctx.arc(x, y, 16 + (index % 3) * 8, 0, Math.PI * 2);
           ctx.fill();
         });
         ctx.globalAlpha = 1;

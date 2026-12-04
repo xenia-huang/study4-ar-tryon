@@ -13,8 +13,10 @@ import { LossClock } from '../../src/tracking/loss';
 import { buildHandoffUrl, parseInbound, summarySearchParams } from '../../src/survey/url';
 import { createHash } from 'node:crypto';
 import { faceRoll, tryOnPlacement } from '../../src/store/mirror';
+import { hitShelf, mirroredPinch, stepCarry } from '../../src/store/grab';
 import { chooseFace } from '../../src/tracking/tracker';
 import { advanceWebcamGate, freshWebcamGate } from '../../src/session/webcamGate';
+import { freshEffectClock, stepEffect } from '../../src/effects/activate';
 import { formatRemaining, joinPublicUrl, keyMatches, sha256Hex } from '../../src/util';
 import {
   applyIntent,
@@ -23,6 +25,8 @@ import {
   createStoreState,
   lightingIntent,
   pinchIntent,
+  setColorIntent,
+  wearSlot,
 } from '../../src/store/state';
 import type { AppConfig, GestureThresholds, PscConfig } from '../../src/types';
 
@@ -261,6 +265,67 @@ describe('try-on placement', () => {
     const roll = faceRoll(tilted, 640, 480) ?? 0;
     expect(roll).toBeGreaterThan(0.2);
     expect(roll).toBeLessThan(Math.PI / 2);
+  });
+});
+
+describe('grab and wear', () => {
+  it('maps a camera-left hand onto the right-hand hats shelf', () => {
+    const point = mirroredPinch([
+      { x: 0.5, y: 0.4 },
+      { x: 0.5, y: 0.4 },
+      { x: 0.5, y: 0.4 },
+      { x: 0.5, y: 0.4 },
+      { x: 0.05, y: 0.45 },
+      { x: 0.5, y: 0.4 },
+      { x: 0.5, y: 0.4 },
+      { x: 0.5, y: 0.4 },
+      { x: 0.11, y: 0.45 },
+    ]);
+    expect(point).not.toBeNull();
+    expect(point!.x).toBeGreaterThan(0.85);
+    const hats = { id: 'hat-fedora', x: 0.8, y: 0.3, w: 0.16, h: 0.2 };
+    const glasses = { id: 'sunglass-aviator', x: 0.04, y: 0.3, w: 0.16, h: 0.2 };
+    expect(hitShelf(point!.x, point!.y, [glasses, hats], 0.04)).toBe('hat-fedora');
+    expect(hitShelf(0.08, point!.y, [glasses, hats], 0.04)).toBe('sunglass-aviator');
+  });
+
+  it('wears on release over the face and swaps the slot', () => {
+    const close = { x: 0.9, y: 0.4, dist: 0.02 };
+    const grabbed = stepCarry({ carrying: null, point: close, hit: 'hat-cap', onFace: false, closeDist: 0.045, openDist: 0.07 });
+    expect(grabbed).toMatchObject({ carrying: 'hat-cap', event: 'grab' });
+    const worn = stepCarry({ carrying: grabbed.carrying, point: { x: 0.5, y: 0.4, dist: 0.12 }, hit: null, onFace: true, closeDist: 0.045, openDist: 0.07 });
+    expect(worn).toMatchObject({ carrying: null, event: 'wear', itemId: 'hat-cap' });
+    const dropped = stepCarry({ carrying: 'hat-cap', point: { x: 0.1, y: 0.8, dist: 0.12 }, hit: null, onFace: false, closeDist: 0.045, openDist: 0.07 });
+    expect(dropped.event).toBe('drop');
+    const state = createStoreState();
+    wearSlot(state, catalog, 'hat-cap');
+    wearSlot(state, catalog, 'sunglass-aviator');
+    wearSlot(state, catalog, 'hat-fedora');
+    expect(state.worn).toEqual({ sunglasses: 'sunglass-aviator', hats: 'hat-fedora' });
+  });
+
+  it('gives every item three colors and keeps the photo as the first swatch', () => {
+    const items = [...catalog.sunglasses, ...catalog.hats];
+    expect(items).toHaveLength(12);
+    for (const item of items) {
+      expect(item.colors).toHaveLength(3);
+      expect(item.colors[0].hex.toLowerCase()).toBe(item.assetColor?.toLowerCase());
+    }
+    expect(catalog.sunglasses.find((item) => item.id === 'sunglass-aviator')?.colors.map((color) => color.label)).toEqual(['Gold', 'Silver', 'Black metal']);
+    expect(catalog.sunglasses.find((item) => item.id === 'sunglass-sport')?.colors.map((color) => color.label)).toEqual(['Blue mirror', 'Black', 'Silver mirror']);
+    expect(catalog.hats.find((item) => item.id === 'hat-beret')?.colors.map((color) => color.label)).toEqual(['Black', 'Brown', 'Burgundy']);
+    expect(catalog.hats.find((item) => item.id === 'hat-beanie')?.colors.map((color) => color.label)).toEqual(['Green', 'Grey', 'Black']);
+    expect(catalog.hats.find((item) => item.id === 'hat-western')?.colors.map((color) => color.label)).toEqual(['Brown', 'Tan', 'Black']);
+    const state = createStoreState();
+    wearSlot(state, catalog, 'hat-fedora');
+    const next = setColorIntent(state, catalog, 'hat-fedora', 1);
+    expect(next).toMatchObject({ action: 'color', to: 'black', colorIndex: 1 });
+    expect(setColorIntent(state, catalog, 'hat-fedora', 0).noop).toBe(true);
+    applyIntent(state, setColorIntent(state, catalog, 'hat-fedora', 2), catalog);
+    wearSlot(state, catalog, 'hat-cap');
+    wearSlot(state, catalog, 'hat-fedora');
+    expect(state.colorIndex['hat-fedora']).toBe(2);
+    expect(state.worn.hats).toBe('hat-fedora');
   });
 });
 

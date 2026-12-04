@@ -6,15 +6,18 @@ import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognize
 import { buildSummary, Logger, slimLog, type SummaryNumbers } from '../log/logger';
 import { createPartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
-import { effectPoint, findMatch, reactiveDelayMs, type PendingEffect } from '../effects/match';
+import { confirmLabel, freshEffectClock, stepEffect, type EffectClock } from '../effects/activate';
+import { reactiveDelayMs, type PendingEffect } from '../effects/match';
 import { simLandmarks } from '../sim/face';
 import { paintCatalogItem } from '../store/drawItems';
+import { faceReleaseZone, hitShelf, mirroredPinch, overFace, stepCarry, type ShelfRect } from '../store/grab';
 import { MirrorView } from '../store/mirror';
 import {
   anyWorn,
   applyIntent,
   browseIntent,
   colorIntent,
+  setColorIntent,
   createStoreState,
   effectIntent,
   itemById,
@@ -22,6 +25,7 @@ import {
   lookText,
   pinchIntent,
   selectedId,
+  wearSlot,
   type StoreState,
 } from '../store/state';
 import { buildHandoffUrl, isValidPid, postMessageTarget, type SummaryParams } from '../survey/url';
@@ -35,6 +39,7 @@ import type {
   AppConfig,
   BlockReason,
   GestureEvent,
+  EffectName,
   GestureName,
   Inbound,
   Phase,
@@ -91,6 +96,13 @@ export class Session {
   private webcamStarted = 0;
   private webcamTimer = 0;
   private webcamPassed = false;
+  private carrying: string | null = null;
+  private handPoint: { x: number; y: number; closed: boolean } | null = null;
+  private suppressPinchFallback = false;
+  private pinchHeld = false;
+  private swallowPinch = false;
+  private effectClock: EffectClock = freshEffectClock();
+  private swatchSig = '';
   private pending: PendingEffect[] = [];
   private lastBasic = new Map<string, number>();
   private reactiveTimers = new Map<string, number>();
@@ -157,6 +169,12 @@ export class Session {
     viewport.append(slot);
     root.append(viewport);
     this.shell = { viewport, slot, stage };
+    if (this.inbound.sim) {
+      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void } }).__study4 = {
+        setHand: (hand) => this.setSimHand(hand),
+        partnerGesture: (gesture) => this.handleGesture({ gesture, actor: 'partner', hand: 'both', x: 0.7, y: 0.3 }),
+      };
+    }
     this.fit();
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKey);
@@ -484,8 +502,11 @@ export class Session {
       applyIntent(this.practiceState, browseIntent(this.practiceState, catalog, this.practiceState.focus, 'next'), catalog);
     }
     if (gesture === 'pinch') {
-      const id = selectedId(this.practiceState, catalog, this.practiceState.focus);
-      applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
+      if (!this.suppressPinchFallback) {
+        const id = selectedId(this.practiceState, catalog, this.practiceState.focus);
+        applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
+      }
+      this.suppressPinchFallback = false;
     }
     if (gesture === 'one_hand') {
       if (!anyWorn(this.practiceState)) {
@@ -493,7 +514,10 @@ export class Session {
         applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
       }
       const color = colorIntent(this.practiceState, catalog);
-      if (!color.noop) applyIntent(this.practiceState, color, catalog);
+      if (!color.noop) {
+        applyIntent(this.practiceState, color, catalog);
+        this.logColor(color.itemId ?? '', color.from ?? '', color.to ?? '', 'raise_hand');
+      }
     }
     if (gesture === 'two_hands') applyIntent(this.practiceState, lightingIntent(this.practiceState, this.config.session), catalog);
     this.tutorialOk[this.tutorialIndex] = true;
@@ -569,7 +593,7 @@ export class Session {
         <span>${esc(item.name)}</span>
       </button>`).join('');
     const partner = this.plan.participation === 'individual' ? '' : `
-      <aside class="partner">
+      <aside class="partner pip">
         <div class="partner-top"><span>${esc(session.partnerLabel)}</span><i class="dot"></i></div>
         <div class="avatar pose-idle" data-avatar>
           <svg viewBox="0 0 120 150" aria-hidden="true">
@@ -580,14 +604,16 @@ export class Session {
           </svg>
         </div>
         <p class="toast" data-toast hidden></p>
+        <p class="match" data-match hidden></p>
         <p class="float-emoji" data-partner-emoji hidden></p>
       </aside>`;
     const emoji = this.plan.participation === 'individual' ? '' : `
-      <div class="emoji-bar">
+      <div class="emoji-bar float-emoji">
         ${session.emoji.map((code) => `<button type="button" class="emoji" data-emoji="${esc(code)}">${esc(code)}</button>`).join('')}
       </div>`;
-    const cues = `<div class="effect-cues" data-effect-cues>${(copy.effectCues ?? ['Spotlight', 'Window display', 'Light show']).map((label) => `<span>${esc(label)}</span>`).join('')}</div>`;
-    const hud = !practice && this.inbound.hud ? `
+    const effectChip = (name: string, label: string) => `
+      <div class="effect-control" data-effect="${name}"><b>${esc(label)}</b><span data-effect-state>Pinch</span></div>`;
+    const debugHud = !practice && this.inbound.hud ? `
       <aside class="hud">
         <span>FPS <b data-fps>0</b></span>
         <span>Face <b data-hud-face>no</b></span>
@@ -596,49 +622,49 @@ export class Session {
         <label>Landmarks <input type="checkbox" data-landmarks-toggle /></label>
         <button type="button" id="end-store">End store now</button>
       </aside>` : '';
-    const center = practice ? `
-      <div class="prompts practice-copy">
-        <p class="prompt" data-step-title></p>
-        <p class="step-body" data-step-body></p>
-        <div class="dots" data-dots></div>
-        <p class="check" data-check hidden>${esc(copy.tutorialDone)}</p>
-        <div class="help" data-help hidden><p>${esc(copy.tutorialHelp)}</p>${helpSvg()}</div>
-      </div>` : `
-      <span class="timer" data-timer>5:00</span>
-      <div class="prompts">
-        <p class="prompt" data-prompt></p>
-        <p class="joint" data-joint hidden></p>
-      </div>`;
-    const actions = practice ? `
+    const task = practice ? `
+      <p class="prompt" data-step-title></p>
+      <p class="step-body" data-step-body></p>
+      <div class="dots" data-dots></div>
+      <p class="check" data-check hidden>${esc(copy.tutorialDone)}</p>
+      <div class="help" data-help hidden><p>${esc(copy.tutorialHelp)}</p></div>
       <div class="practice-actions">
-        <div class="lighting" data-lighting></div>
         <button type="button" class="primary" id="tutorial-next" disabled>${esc(copy.continue)}</button>
         <button type="button" class="ghost" id="tutorial-skip" hidden>${esc(copy.continueAnyway)}</button>
-      </div>` : `<div class="lighting" data-lighting></div>`;
+      </div>` : `
+      <span class="timer" data-timer>5:00</span>
+      <p class="prompt" data-prompt></p>
+      <p class="joint" data-joint hidden></p>`;
     this.shell.stage.innerHTML = `
-      <div class="store ${this.plan.participation === 'individual' ? 'is-individual' : 'is-together'}">
-        <header class="topbar">
-          <div class="brand">${esc(this.config.brand.name)}</div>
-          <div class="top-center">${center}</div>
-          ${actions}
-        </header>
-        ${cues}
-        <div class="body">
-          <section class="rail" data-rail="sunglasses"><h2>Sunglasses</h2><div class="grid">${items('sunglasses')}</div></section>
-          <div class="mirror">${this.mirrorHtml()}${hud}${practice ? '' : `
-            <div class="clip-row">
-              <button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>
-              <p data-clip-msg></p>
-              <div data-discards></div>
-            </div>`}</div>
-          <section class="rail" data-rail="hats"><h2>Hats</h2><div class="grid">${items('hats')}</div></section>
+      <div class="store mirror-stage ${this.plan.participation === 'individual' ? 'is-individual' : 'is-together'}">
+        <div class="mirror">${this.mirrorHtml()}${debugHud}</div>
+        <section class="rail float-side left" data-rail="sunglasses"><div class="grid">${items('sunglasses')}</div></section>
+        <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div></section>
+        <div class="effect-controls float-effects" data-effect-cues>
+          ${effectChip('spotlight', 'Spotlight')}
+          ${effectChip('window_display', 'Window display')}
+          ${effectChip('light_show', 'Light show')}
         </div>
-        <footer class="bottom">
-          <div class="your-look" data-target="look"><h2>Your look</h2><p data-look></p><p class="self-emoji" data-self-emoji hidden></p></div>
-          <div class="stage-wrap" data-target="stage"><div class="stage-oval"><img alt="" data-stage-img hidden /></div>${emoji}</div>
-          ${partner}
-        </footer>
+        ${emoji}
+        <div class="color-picker" data-colors hidden>
+          <p data-color-caption>Color</p>
+          <div data-swatches></div>
+        </div>
+        <div class="hud-bar">
+          <p class="brand">${esc(this.config.brand.name)}</p>
+          ${task}
+          <p class="your-look" data-target="look"><span data-look></span></p>
+          <p class="lighting" data-lighting></p>
+          <p class="gesture-legend">Swipe browses · Pinch tries on · One hand color · Both hands light</p>
+          ${practice ? '' : `<button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>`}
+          <p data-clip-msg></p>
+          <div data-discards></div>
+          <p class="self-emoji" data-self-emoji hidden></p>
+        </div>
+        ${partner}
         <div class="blocker" data-blocker hidden><p>${esc(copy.widen)}</p></div>
+        <div class="hand-cursor" data-hand hidden></div>
+        <div class="grab-ghost" data-ghost hidden><canvas data-ghost-icon width="160" height="100"></canvas></div>
       </div>`;
     this.attachPreview();
     this.paintIcons();
@@ -753,20 +779,14 @@ export class Session {
       return;
     }
     if (gesture.gesture === 'pinch') {
+      const fromSelection = this.swallowPinch;
+      this.swallowPinch = false;
+      this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: gesture.actor === 'partner' ? 'partner' : 'participant' }, fromSelection);
+      if (this.suppressPinchFallback || fromSelection) {
+        this.suppressPinchFallback = false;
+        return;
+      }
       const target = this.resolveTarget(gesture);
-      if (target?.kind === 'stage' || target?.kind === 'look') {
-        if (anyWorn(this.storeState)) {
-          this.commit(effectIntent('window_display'), { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: 'Window display' });
-        } else if (gesture.actor === 'participant') this.hint(this.config.copy.stageEmpty);
-        return;
-      }
-      const matched = this.consumeMatch(gesture, tMs);
-      if (matched) {
-        if (anyWorn(this.storeState)) {
-          this.commit(effectIntent('window_display'), { actor: gesture.actor, source: matched.source, x: matched.x, y: matched.y, label: 'Window display' });
-        }
-        return;
-      }
       if (this.cooldownOk(gesture.actor, 'pinch', tMs) && target && 'itemId' in target) {
         this.commit(pinchIntent(this.storeState, this.config.catalog, target.itemId), {
           actor: gesture.actor,
@@ -780,24 +800,16 @@ export class Session {
       this.maybeReactive(gesture, false);
       return;
     }
-    const matched = this.consumeMatch(gesture, tMs);
-    if (matched) {
-      const name = gesture.gesture === 'one_hand' ? 'spotlight' : 'light_show';
-      this.commit(effectIntent(name), {
-        actor: gesture.actor,
-        source: matched.source,
-        x: matched.x,
-        y: matched.y,
-        label: name === 'spotlight' ? 'Spotlight' : 'Light show',
-      });
-      return;
-    }
+    this.applyEffectInput({ type: 'gesture', gesture: gesture.gesture, actor: gesture.actor === 'partner' ? 'partner' : 'participant' });
     if (this.cooldownOk(gesture.actor, gesture.gesture, tMs)) {
       if (gesture.gesture === 'one_hand') {
         const intent = colorIntent(this.storeState, this.config.catalog);
         if (intent.noop) {
           if (gesture.actor === 'participant') this.hint(this.config.copy.nothingToColor);
-        } else this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: 'Color' });
+        } else {
+          this.logColor(intent.itemId ?? '', intent.from ?? '', intent.to ?? '', 'raise_hand');
+          this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: 'Color' });
+        }
       } else {
         const intent = lightingIntent(this.storeState, this.config.session);
         this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: intent.to });
@@ -805,15 +817,6 @@ export class Session {
     }
     this.remember(gesture, tMs);
     this.maybeReactive(gesture, false);
-  }
-
-  private consumeMatch(gesture: GestureEvent, tMs: number): { source: 'joint' | 'two_step'; x: number; y: number } | null {
-    if (gesture.gesture === 'pinch' && !anyWorn(this.storeState)) return null;
-    const previous = findMatch(this.plan.participation, this.pending, gesture.gesture, gesture.actor, tMs, this.config.gestures.effectWindowMs);
-    if (!previous) return null;
-    this.pending = this.pending.filter((item) => item.gesture !== gesture.gesture);
-    const point = effectPoint(gesture.actor, { x: gesture.x, y: gesture.y }, previous);
-    return { source: this.plan.participation === 'joint' ? 'joint' : 'two_step', x: point.x, y: point.y };
   }
 
   private remember(gesture: GestureEvent, tMs: number): void {
@@ -903,7 +906,7 @@ export class Session {
   private playEffect(name: 'spotlight' | 'window_display' | 'light_show', x: number, y: number, label?: string): void {
     const now = performance.now();
     if (this.firstEffectPerf == null) this.firstEffectPerf = now;
-    const duration = name === 'window_display' ? 1400 : this.config.session.effectDurationMs[name];
+    const duration = this.config.session.effectDurationMs[name];
     this.storeState.effects.push({ name, x, y, startedAt: now, durationMs: duration });
     if (name === 'window_display') {
       this.storeState.stageToken += 1;
@@ -1251,7 +1254,8 @@ export class Session {
   }
 
   private sendEmoji(code: string | undefined): void {
-    if (!code || this.phase !== 'store' || this.viewportBlocked || this.plan.participation === 'individual') return;
+    if (!code || (this.phase !== 'store' && this.phase !== 'tutorial') || this.plan.participation === 'individual') return;
+    if (this.phase === 'store' && this.viewportBlocked) return;
     this.selfEmoji = { code, until: performance.now() + 1600 };
     this.log.push(performance.now(), { type: 'emoji', actor: 'participant', code });
     this.syncStore();
@@ -1276,7 +1280,11 @@ export class Session {
       joint.textContent = show ? this.jointPrompt?.text ?? '' : '';
     }
     const lighting = this.q('[data-lighting]');
-    if (lighting) lighting.textContent = `Lighting: ${light.label}`;
+    if (lighting) lighting.textContent = `Room: ${light.label}`;
+    const store = this.q('.store');
+    if (store) store.dataset.light = light.id;
+    this.markEffects(this.storeState.effects);
+    this.refreshEffectArms(now);
     const look = this.q('[data-look]');
     const hint = this.storeState.hint && this.storeState.hintUntil > now ? this.storeState.hint : '';
     if (look) look.textContent = hint || lookText(this.storeState, this.config.catalog, this.config.copy.yourLookEmpty);
@@ -1312,6 +1320,7 @@ export class Session {
     const faceOk = this.inbound.sim ? true : !!this.latest?.faceLandmarks;
     if (lost) lost.hidden = faceOk;
     this.markShelf(this.storeState);
+    this.paintSwatches(this.storeState);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     const sig = JSON.stringify(this.storeState.colorIndex);
@@ -1340,6 +1349,14 @@ export class Session {
       node.classList.toggle('is-selected', state.focus === rail && selectedId(state, this.config.catalog, rail) === id);
       node.classList.toggle('is-worn', state.worn[rail] === id);
     });
+    for (const rail of ['sunglasses', 'hats'] as const) {
+      const grid = this.shell.stage.querySelector(`[data-rail="${rail}"] .grid`);
+      if (!grid) continue;
+      const selected = selectedId(state, this.config.catalog, rail);
+      const nodes = [...grid.children] as HTMLElement[];
+      const at = nodes.findIndex((node) => node.dataset.itemId === selected);
+      if (at > 0) nodes.slice(at).concat(nodes.slice(0, at)).forEach((node) => grid.appendChild(node));
+    }
   }
 
   private syncPractice(): void {
@@ -1347,9 +1364,14 @@ export class Session {
     const light = this.config.session.lighting[state.lightingIndex % this.config.session.lighting.length];
     this.shell.stage.style.background = light.bg;
     const lighting = this.q('[data-lighting]');
-    if (lighting) lighting.textContent = `Lighting: ${light.label}`;
+    if (lighting) lighting.textContent = `Room: ${light.label}`;
+    const store = this.q('.store');
+    if (store) store.dataset.light = light.id;
+    this.markEffects(state.effects);
+    this.refreshEffectArms(performance.now());
     const look = this.q('[data-look]');
     if (look) look.textContent = lookText(state, this.config.catalog, this.config.copy.yourLookEmpty);
+    this.paintSwatches(state);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     this.markShelf(state);
@@ -1452,14 +1474,24 @@ export class Session {
       }
     }
     if (this.phase === 'tutorial' || this.phase === 'store') {
+      if (!this.inbound.sim) this.applyHands(frame.hands, frame.faceLandmarks);
       const face = frame.faceLandmarks ? { nose: frame.faceLandmarks[1], chin: frame.faceLandmarks[152] } : null;
       const gestures = this.recognizer.update({ now, hands: frame.hands, face, thresholds: this.config.gestures });
       for (const gesture of gestures) this.routeRecognized(gesture);
+      this.suppressPinchFallback = false;
     }
   }
 
   private routeRecognized(gesture: RecognizedGesture): void {
     if (this.phase === 'tutorial') {
+      this.log.push(performance.now(), {
+        type: 'gesture',
+        actor: 'participant',
+        gesture: gesture.gesture,
+        hand: gesture.hand,
+        x: Math.round(gesture.x * 1000) / 1000,
+        y: Math.round(gesture.y * 1000) / 1000,
+      });
       this.noteTutorial(gesture.gesture);
       return;
     }
@@ -1478,6 +1510,305 @@ export class Session {
     if (local < 0.33) return 'sunglasses';
     if (local > 0.67) return 'hats';
     return this.storeState.focus;
+  }
+
+  private hitData(point: { x: number; y: number }, selector: string, attr: string): string | null {
+    const stage = this.shell.stage.getBoundingClientRect();
+    const px = stage.left + point.x * stage.width;
+    const py = stage.top + point.y * stage.height;
+    const pad = 22;
+    let bestId: string | null = null;
+    let bestD = Number.POSITIVE_INFINITY;
+    this.shell.stage.querySelectorAll<HTMLElement>(selector).forEach((node) => {
+      const rect = node.getBoundingClientRect();
+      if (px < rect.left - pad || px > rect.right + pad || py < rect.top - pad || py > rect.bottom + pad) return;
+      const id = node.dataset[attr] ?? '';
+      if (!id) return;
+      const d = Math.hypot(px - (rect.left + rect.width / 2), py - (rect.top + rect.height / 2));
+      if (d < bestD) {
+        bestD = d;
+        bestId = id;
+      }
+    });
+    return bestId;
+  }
+
+  private paintHover(point: { x: number; y: number }): void {
+    const stage = this.shell.stage.getBoundingClientRect();
+    const px = stage.left + point.x * stage.width;
+    const py = stage.top + point.y * stage.height;
+    const pad = 16;
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-item-id], [data-effect], [data-emoji]').forEach((node) => {
+      const rect = node.getBoundingClientRect();
+      const on = px >= rect.left - pad && px <= rect.right + pad && py >= rect.top - pad && py <= rect.bottom + pad;
+      node.classList.toggle('is-hover', on);
+    });
+  }
+
+  private selectEffect(name: EffectName): void {
+    this.swallowPinch = true;
+    this.applyEffectInput({ type: 'select', name });
+  }
+
+  private applyEffectInput(
+    input: { type: 'select'; name: EffectName } | { type: 'gesture'; gesture: GestureName; actor: 'participant' | 'partner' },
+    sameSelectionPinch = false,
+  ): void {
+    const now = performance.now();
+    const step = stepEffect(this.effectClock, {
+      participation: this.plan.participation,
+      now,
+      windowMs: this.config.gestures.effectWindowMs,
+      sameSelectionPinch,
+      input,
+    });
+    this.effectClock = step.clock;
+    for (const entry of step.logs) {
+      this.log.push(now, {
+        type: entry.type,
+        actor: input.type === 'gesture' ? input.actor : 'participant',
+        name: entry.name,
+        gesture: confirmLabel(entry.name),
+      });
+    }
+    if (step.trigger && step.source) this.fireSelected(step.trigger, step.source);
+    this.paintEffectArms();
+  }
+
+  private fireSelected(name: EffectName, source: 'joint' | 'two_step'): void {
+    const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
+    if (this.phase === 'store') {
+      this.commit(effectIntent(name), { actor: 'participant', source, x: 0.5, y: 0.42, label });
+      return;
+    }
+    const now = performance.now();
+    const duration = this.config.session.effectDurationMs[name];
+    this.practiceState.effects.push({ name, x: 0.5, y: 0.42, startedAt: now, durationMs: duration });
+    this.syncPractice();
+  }
+
+  private refreshEffectArms(now: number): void {
+    const step = stepEffect(this.effectClock, {
+      participation: this.plan.participation,
+      now,
+      windowMs: this.config.gestures.effectWindowMs,
+      input: { type: 'gesture', gesture: 'swipe', actor: 'participant' },
+    });
+    this.effectClock = step.clock;
+    this.paintEffectArms();
+  }
+
+  private paintEffectArms(): void {
+    const waiting = this.effectClock.matchedUntil > performance.now();
+    const attempt = this.effectClock.attempt;
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-effect]').forEach((node) => {
+      const armed = attempt?.name === node.dataset.effect;
+      node.classList.toggle('is-armed', armed);
+      node.classList.toggle('is-matched', waiting && armed);
+      const state = node.querySelector('[data-effect-state]');
+      if (!state || !node.dataset.effect) return;
+      const name = node.dataset.effect as EffectName;
+      if (waiting && armed) state.textContent = 'Matched';
+      else if (armed) state.textContent = this.plan.participation === 'individual' ? confirmLabel(name) : 'Waiting for partner';
+      else state.textContent = 'Pinch';
+    });
+    const match = this.q('[data-match]');
+    if (!match) return;
+    if (this.plan.participation === 'individual') {
+      match.hidden = true;
+      return;
+    }
+    if (waiting) {
+      match.hidden = false;
+      match.textContent = 'Matched';
+    } else if (attempt) {
+      match.hidden = false;
+      match.textContent = `Waiting for partner · ${confirmLabel(attempt.name)}`;
+    } else {
+      match.hidden = true;
+      match.textContent = '';
+    }
+  }
+
+  private setSimHand(hand: { rawX: number; rawY: number; pinch: number } | null): void {
+    if (!hand) {
+      this.applyHands([], simLandmarks());
+      return;
+    }
+    const landmarks = Array.from({ length: 21 }, () => ({ x: hand.rawX, y: hand.rawY }));
+    landmarks[4] = { x: hand.rawX - hand.pinch / 2, y: hand.rawY };
+    landmarks[8] = { x: hand.rawX + hand.pinch / 2, y: hand.rawY };
+    this.applyHands([{ landmarks, handedness: 'Right' }], simLandmarks());
+    this.suppressPinchFallback = false;
+  }
+
+  private applyHands(hands: TrackFrame['hands'], face: { x: number; y: number }[] | null): void {
+    if (this.phase !== 'tutorial' && this.phase !== 'store') return;
+    const hand = hands.slice().sort((a, b) => pinchSpan(a.landmarks) - pinchSpan(b.landmarks))[0];
+    const point = hand ? mirroredPinch(hand.landmarks) : null;
+    const closed = !!point && point.dist < this.config.gestures.pinchMaxWidthFrac;
+    const justClosed = closed && !this.pinchHeld;
+    this.pinchHeld = closed;
+    const emojiHit = point ? this.hitData(point, '[data-emoji]', 'emoji') : null;
+    const effectHit = point ? this.hitData(point, '[data-effect]', 'effect') as EffectName | null : null;
+    const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
+    if (justClosed && !this.carrying) {
+      if (swatchHit) {
+        const [itemId, indexText] = swatchHit.split('|');
+        this.chooseColor(itemId, Number(indexText));
+        this.suppressPinchFallback = true;
+      } else if (emojiHit) {
+        this.sendEmoji(emojiHit);
+        this.suppressPinchFallback = true;
+      } else if (effectHit) {
+        this.selectEffect(effectHit);
+        this.suppressPinchFallback = true;
+      }
+    }
+    const hit = point && !emojiHit && !effectHit && !swatchHit ? hitShelf(point.x, point.y, this.shelfRects(), 0.05) : null;
+    const onFace = point ? overFace(point.x, point.y, faceReleaseZone(face)) : false;
+    if (point) this.paintHover(point);
+    const next = stepCarry({
+      carrying: this.carrying,
+      point,
+      hit,
+      onFace,
+      closeDist: this.config.gestures.pinchMaxWidthFrac,
+      openDist: this.config.gestures.pinchReleaseFrac,
+    });
+    if (next.event) {
+      this.suppressPinchFallback = true;
+      this.log.push(performance.now(), {
+        type: next.event,
+        actor: 'participant',
+        itemId: next.itemId,
+        x: point ? Math.round(point.x * 1000) / 1000 : null,
+        y: point ? Math.round(point.y * 1000) / 1000 : null,
+      });
+      if (next.event === 'wear' && next.itemId) this.wearCarried(next.itemId);
+    }
+    this.carrying = next.carrying;
+    this.handPoint = point ? { x: point.x, y: point.y, closed: point.dist < this.config.gestures.pinchReleaseFrac } : null;
+    this.paintGrab();
+  }
+
+  private chooseColor(itemId: string, index: number): void {
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    const intent = setColorIntent(state, this.config.catalog, itemId, index);
+    if (intent.noop) return;
+    applyIntent(state, intent, this.config.catalog);
+    this.logColor(itemId, intent.from ?? '', intent.to ?? '', 'pinch');
+    if (this.phase === 'store') this.syncStore();
+    else this.syncPractice();
+  }
+
+  private logColor(itemId: string, from: string, to: string, method: 'pinch' | 'raise_hand'): void {
+    const item = itemById(this.config.catalog, itemId);
+    const color = item?.colors.find((entry) => entry.id === to);
+    this.log.push(performance.now(), {
+      type: 'color_change',
+      actor: 'participant',
+      itemId,
+      from,
+      to,
+      method,
+      color: color?.label ?? to,
+    });
+  }
+
+  private paintSwatches(state: StoreState): void {
+    const box = this.q('[data-colors]');
+    const swatches = this.q('[data-swatches]');
+    if (!box || !swatches) return;
+    const sig = `${state.worn.sunglasses ?? ''}|${state.worn.hats ?? ''}|${JSON.stringify(state.colorIndex)}`;
+    if (sig === this.swatchSig && !box.hidden) return;
+    this.swatchSig = sig;
+    const worn = [state.worn.sunglasses, state.worn.hats]
+      .map((id) => itemById(this.config.catalog, id))
+      .filter((item): item is NonNullable<typeof item> => !!item);
+    box.hidden = worn.length === 0;
+    if (!worn.length) {
+      swatches.innerHTML = '';
+      return;
+    }
+    swatches.innerHTML = worn.map((item) => {
+      const index = state.colorIndex[item.id] ?? 0;
+      const buttons = item.colors.map((color, colorIndex) => `
+        <button type="button" class="swatch${colorIndex === index ? ' is-on' : ''}" data-swatch="${esc(item.id)}|${colorIndex}" style="background:${esc(color.hex)}" aria-label="${esc(item.name)} ${esc(color.label)}"></button>`).join('');
+      const name = item.colors[index]?.label ?? '';
+      return `<div class="swatch-row">${buttons}<span>${esc(item.name)} · ${esc(name)}</span></div>`;
+    }).join('');
+  }
+
+  private wearCarried(itemId: string): void {
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    if (!wearSlot(state, this.config.catalog, itemId)) return;
+    if (this.phase === 'store') this.syncStore();
+    else this.syncPractice();
+  }
+
+  private shelfRects(): ShelfRect[] {
+    const stage = this.shell.stage.getBoundingClientRect();
+    if (stage.width < 2 || stage.height < 2) return [];
+    return [...this.shell.stage.querySelectorAll<HTMLElement>('[data-item-id]')].flatMap((node) => {
+      const id = node.dataset.itemId ?? '';
+      if (!id) return [];
+      const rect = node.getBoundingClientRect();
+      return [{
+        id,
+        x: (rect.left - stage.left) / stage.width,
+        y: (rect.top - stage.top) / stage.height,
+        w: rect.width / stage.width,
+        h: rect.height / stage.height,
+      }];
+    });
+  }
+
+  private paintGrab(): void {
+    const cursor = this.q<HTMLElement>('[data-hand]');
+    const ghost = this.q<HTMLElement>('[data-ghost]');
+    if (cursor) {
+      cursor.hidden = !this.handPoint;
+      if (this.handPoint) {
+        cursor.style.left = `${this.handPoint.x * 100}%`;
+        cursor.style.top = `${this.handPoint.y * 100}%`;
+        cursor.classList.toggle('is-pinching', this.handPoint.closed);
+      }
+    }
+    if (!ghost) return;
+    const show = !!this.carrying && !!this.handPoint;
+    ghost.hidden = !show;
+    if (!show || !this.handPoint || !this.carrying) {
+      delete ghost.dataset.painted;
+      return;
+    }
+    ghost.style.left = `${this.handPoint.x * 100}%`;
+    ghost.style.top = `${this.handPoint.y * 100}%`;
+    if (ghost.dataset.painted === this.carrying) return;
+    ghost.dataset.painted = this.carrying;
+    const canvas = ghost.querySelector('canvas');
+    const item = itemById(this.config.catalog, this.carrying);
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !item || !ctx) return;
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    const color = item.colors[state.colorIndex[item.id] ?? 0];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    paintCatalogItem(ctx, item, color?.hex ?? '#333', canvas.width * 0.9);
+    ctx.restore();
+  }
+
+  private markEffects(effects: { name: string }[]): void {
+    const active = new Set(effects.map((effect) => effect.name));
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-effect]').forEach((node) => {
+      node.classList.toggle('is-active', active.has(node.dataset.effect ?? ''));
+    });
+    const store = this.q('.store');
+    if (!store) return;
+    store.classList.toggle('is-spotlight', active.has('spotlight'));
+    store.classList.toggle('is-window', active.has('window_display'));
+    store.classList.toggle('is-lightshow', active.has('light_show'));
   }
 
   private resolveTarget(gesture: GestureEvent): GestureEvent['target'] {
@@ -1561,6 +1892,13 @@ export class Session {
   }
 }
 
+function pinchSpan(landmarks: { x: number; y: number }[]): number {
+  const thumb = landmarks[4];
+  const index = landmarks[8];
+  if (!thumb || !index) return 1;
+  return Math.hypot(thumb.x - index.x, thumb.y - index.y);
+}
+
 function esc(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
 }
@@ -1576,10 +1914,6 @@ function poseFor(action: ScriptAction['action']): PoseName {
   if (action === 'tryon' || action === 'remove' || action === 'gesture') return 'pinch';
   if (action === 'browse') return 'swipe';
   return 'idle';
-}
-
-function helpSvg(): string {
-  return `<svg class="help-figure" viewBox="0 0 120 80" aria-hidden="true"><path d="M20 50 C40 20 80 20 100 50" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="48" r="6"/></svg>`;
 }
 
 function doneKey(pid: string, cond: string): string {

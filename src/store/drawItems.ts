@@ -57,15 +57,16 @@ function sourceForColor(img: HTMLImageElement, item: CatalogItem, hex: string): 
   const image = context.getImageData(0, 0, canvas.width, canvas.height);
   const [tr, tg, tb] = hexRgb(hex);
   const data = image.data;
-  const protectLenses = item.category === 'sunglasses';
+  const recolorLenses = item.id === 'sunglass-sport';
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] < 8) continue;
     const luma = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
-    if (protectLenses && luma < 0.28) continue;
-    const shade = 0.28 + luma * 0.85;
-    data[i] = Math.min(255, Math.round(tr * shade));
-    data[i + 1] = Math.min(255, Math.round(tg * shade));
-    data[i + 2] = Math.min(255, Math.round(tb * shade));
+    if (!recolorLenses && item.category === 'sunglasses' && luma < 0.22) continue;
+    const gain = 0.18 + luma * 1.2;
+    const keep = 0.08;
+    data[i] = Math.min(255, Math.round(tr * gain * (1 - keep) + data[i] * keep));
+    data[i + 1] = Math.min(255, Math.round(tg * gain * (1 - keep) + data[i + 1] * keep));
+    data[i + 2] = Math.min(255, Math.round(tb * gain * (1 - keep) + data[i + 2] * keep));
   }
   context.putImageData(image, 0, 0);
   tintCache.set(key, canvas);

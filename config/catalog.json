@@ -18,7 +18,7 @@
         },
         {
           "id": "black",
-          "label": "Black",
+          "label": "Black metal",
           "hex": "#2c2c2c"
         }
       ],
@@ -45,9 +45,9 @@
           "hex": "#8a5a32"
         },
         {
-          "id": "clear",
-          "label": "Clear",
-          "hex": "#efe8dc"
+          "id": "grey",
+          "label": "Grey",
+          "hex": "#8d9096"
         }
       ],
       "anchor": [
@@ -68,14 +68,14 @@
           "hex": "#8a5a32"
         },
         {
-          "id": "gold",
-          "label": "Gold",
-          "hex": "#c6a15b"
-        },
-        {
           "id": "black",
           "label": "Black",
-          "hex": "#2c2c2c"
+          "hex": "#242424"
+        },
+        {
+          "id": "grey",
+          "label": "Grey",
+          "hex": "#8d9096"
         }
       ],
       "anchor": [
@@ -96,14 +96,14 @@
           "hex": "#242424"
         },
         {
-          "id": "cream",
-          "label": "Cream",
-          "hex": "#f0e2c8"
+          "id": "tortoise",
+          "label": "Tortoise",
+          "hex": "#8a5a32"
         },
         {
-          "id": "red",
-          "label": "Red",
-          "hex": "#b6403a"
+          "id": "grey",
+          "label": "Grey",
+          "hex": "#8d9096"
         }
       ],
       "anchor": [
@@ -119,26 +119,26 @@
       "asset": "assets/products/sunglass-sport.png",
       "colors": [
         {
+          "id": "blue",
+          "label": "Blue mirror",
+          "hex": "#3a4c5e"
+        },
+        {
           "id": "black",
           "label": "Black",
-          "hex": "#242424"
+          "hex": "#1a1c1f"
         },
         {
-          "id": "neon",
-          "label": "Neon",
-          "hex": "#b6e04a"
-        },
-        {
-          "id": "white",
-          "label": "White",
-          "hex": "#f4f4f4"
+          "id": "silver",
+          "label": "Silver mirror",
+          "hex": "#d5dde4"
         }
       ],
       "anchor": [
         0.5,
         0.52
       ],
-      "assetColor": "#242424"
+      "assetColor": "#3a4c5e"
     },
     {
       "id": "sunglass-oversized",
@@ -152,14 +152,14 @@
           "hex": "#242424"
         },
         {
-          "id": "amber",
-          "label": "Amber",
-          "hex": "#d0893a"
+          "id": "tortoise",
+          "label": "Tortoise",
+          "hex": "#8a5a32"
         },
         {
-          "id": "pink",
-          "label": "Pink",
-          "hex": "#e7a0b4"
+          "id": "grey",
+          "label": "Grey",
+          "hex": "#8d9096"
         }
       ],
       "anchor": [
@@ -182,14 +182,14 @@
           "hex": "#2a2a2a"
         },
         {
-          "id": "navy",
-          "label": "Navy",
-          "hex": "#2c3e62"
-        },
-        {
           "id": "khaki",
           "label": "Khaki",
           "hex": "#c2ae78"
+        },
+        {
+          "id": "navy",
+          "label": "Navy",
+          "hex": "#2c3e62"
         }
       ],
       "anchor": [
@@ -215,9 +215,9 @@
           "hex": "#2a2a2a"
         },
         {
-          "id": "cream",
-          "label": "Cream",
-          "hex": "#f3e6cf"
+          "id": "khaki",
+          "label": "Khaki",
+          "hex": "#c2ae78"
         }
       ],
       "anchor": [
@@ -233,19 +233,19 @@
       "asset": "assets/products/hat-beanie.png",
       "colors": [
         {
-          "id": "forest",
-          "label": "Forest",
+          "id": "green",
+          "label": "Green",
           "hex": "#2f6a4a"
         },
         {
-          "id": "rust",
-          "label": "Rust",
-          "hex": "#a24b32"
+          "id": "grey",
+          "label": "Grey",
+          "hex": "#8d9096"
         },
         {
-          "id": "charcoal",
-          "label": "Charcoal",
-          "hex": "#3e4650"
+          "id": "black",
+          "label": "Black",
+          "hex": "#2a2a2a"
         }
       ],
       "anchor": [
@@ -261,8 +261,8 @@
       "asset": "assets/products/hat-bucket.png",
       "colors": [
         {
-          "id": "slate",
-          "label": "Slate",
+          "id": "navy",
+          "label": "Navy",
           "hex": "#3a4a5c"
         },
         {
@@ -294,14 +294,14 @@
           "hex": "#7a5132"
         },
         {
+          "id": "tan",
+          "label": "Tan",
+          "hex": "#c4a574"
+        },
+        {
           "id": "black",
           "label": "Black",
           "hex": "#2a2a2a"
-        },
-        {
-          "id": "tan",
-          "label": "Tan",
-          "hex": "#d7c09a"
         }
       ],
       "anchor": [
@@ -322,14 +322,14 @@
           "hex": "#2a2a2a"
         },
         {
+          "id": "brown",
+          "label": "Brown",
+          "hex": "#7a5132"
+        },
+        {
           "id": "burgundy",
           "label": "Burgundy",
           "hex": "#7d3048"
-        },
-        {
-          "id": "navy",
-          "label": "Navy",
-          "hex": "#2c3e62"
         }
       ],
       "anchor": [

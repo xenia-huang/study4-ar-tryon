@@ -122,7 +122,7 @@ export interface SessionConfig {
   viewportMinHeight: number;
   smoothAlpha: number;
   lighting: LightingPreset[];
-  effectDurationMs: { spotlight: number; light_show: number };
+  effectDurationMs: { spotlight: number; window_display: number; light_show: number };
 }
 
 export interface PromptDef {

@@ -93,7 +93,7 @@ export class GestureRecognizer {
       pinched: this.distance(hand) < thresholds.pinchReleaseFrac,
     }));
     const above = wrists.filter((item) => item.y < face.nose.y - thresholds.raiseMargin);
-    const two = above.length >= 2 && wrists.every((item) => item.y < face.nose.y - thresholds.raiseMargin);
+    const two = above.length >= 2 && wrists.every((item) => item.y < face.nose.y - thresholds.raiseMargin && !item.pinched);
     const one =
       above.length === 1 &&
       wrists.some((item) => item.y > face.chin.y) &&
