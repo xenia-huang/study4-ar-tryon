@@ -12,7 +12,7 @@ import { ClipBook } from '../../src/clips/book';
 import { LossClock } from '../../src/tracking/loss';
 import { buildHandoffUrl, parseInbound, summarySearchParams } from '../../src/survey/url';
 import { createHash } from 'node:crypto';
-import { tryOnPlacement } from '../../src/store/mirror';
+import { faceRoll, tryOnPlacement } from '../../src/store/mirror';
 import { formatRemaining, joinPublicUrl, keyMatches, sha256Hex } from '../../src/util';
 import {
   applyIntent,
@@ -237,14 +237,45 @@ describe('try-on placement', () => {
     expect(large!.hatX).toBeGreaterThan(small!.hatX + 40);
     expect(large!.glassesWidth).toBeGreaterThan(small!.glassesWidth * 1.4);
     expect(large!.hatWidth).toBeGreaterThan(small!.hatWidth * 1.4);
+    const faceW = Math.hypot((0.58 - 0.42) * 640, 0);
+    expect(small!.glassesWidth).toBeLessThan(faceW * 1.25);
+  });
+
+  it('keeps a level face upright when the eye order is reversed', () => {
+    const usual = faceLandmarks({ eyeL: 0.62, eyeR: 0.38, eyeY: 0.4, cheekL: 0.7, cheekR: 0.3, foreheadY: 0.28 });
+    const reversed = faceLandmarks({ eyeL: 0.38, eyeR: 0.62, eyeY: 0.4, cheekL: 0.7, cheekR: 0.3, foreheadY: 0.28 });
+    expect(Math.abs(faceRoll(usual, 640, 480) ?? 9)).toBeLessThan(0.05);
+    expect(Math.abs(faceRoll(reversed, 640, 480) ?? 9)).toBeLessThan(0.05);
+    const tilted = faceLandmarks({
+      eyeL: 0.62,
+      eyeR: 0.38,
+      eyeY: 0.4,
+      cheekL: 0.7,
+      cheekR: 0.3,
+      foreheadY: 0.28,
+      eyeLy: 0.46,
+      eyeRy: 0.34,
+    });
+    const roll = faceRoll(tilted, 640, 480) ?? 0;
+    expect(roll).toBeGreaterThan(0.2);
+    expect(roll).toBeLessThan(Math.PI / 2);
   });
 });
 
-function faceLandmarks(part: { eyeL: number; eyeR: number; eyeY: number; cheekL: number; cheekR: number; foreheadY: number }): { x: number; y: number }[] {
+function faceLandmarks(part: {
+  eyeL: number;
+  eyeR: number;
+  eyeY: number;
+  cheekL: number;
+  cheekR: number;
+  foreheadY: number;
+  eyeLy?: number;
+  eyeRy?: number;
+}): { x: number; y: number }[] {
   const points = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.45 }));
   const mid = (part.eyeL + part.eyeR) / 2;
-  points[33] = { x: part.eyeL, y: part.eyeY };
-  points[263] = { x: part.eyeR, y: part.eyeY };
+  points[33] = { x: part.eyeL, y: part.eyeLy ?? part.eyeY };
+  points[263] = { x: part.eyeR, y: part.eyeRy ?? part.eyeY };
   points[1] = { x: mid, y: part.eyeY + 0.06 };
   points[10] = { x: mid, y: part.foreheadY };
   points[234] = { x: part.cheekL, y: part.eyeY + 0.04 };

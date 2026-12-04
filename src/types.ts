@@ -165,6 +165,7 @@ export interface CopyConfig {
   interstitial: string;
   interstitialPartner: string;
   practiceEyebrow: string;
+  effectCues: string[];
   tutorialSteps: { gesture: GestureName; title: string; body: string }[];
   tutorialHelp: string;
   clipsHeading: string;

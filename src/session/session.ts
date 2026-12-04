@@ -402,28 +402,10 @@ export class Session {
     this.tutorialOk = [false, false, false, false];
     this.helpVisible = false;
     this.skipVisible = false;
+    this.practiceState = createStoreState();
+    this.practiceState.focus = 'sunglasses';
     this.log.push(this.tutorialStarted, { type: 'tutorial_start', actor: 'system' });
-    this.shell.stage.innerHTML = this.frame(`
-      <section class="split practice">
-        <div class="card">
-          <p class="eyebrow">${esc(this.config.copy.practiceEyebrow)}</p>
-          <h1 data-step-title></h1>
-          <p data-step-body></p>
-          <div class="dots" data-dots></div>
-          <p class="check" data-check hidden>${esc(this.config.copy.tutorialDone)}</p>
-          <div class="help" data-help hidden>
-            <p>${esc(this.config.copy.tutorialHelp)}</p>
-            ${helpSvg()}
-          </div>
-          ${this.inbound.sim ? `<p class="note">${esc(this.config.copy.simKeys)}</p>` : ''}
-          <div class="row">
-            <button type="button" class="primary" id="tutorial-next" disabled>${esc(this.config.copy.continue)}</button>
-            <button type="button" class="ghost" id="tutorial-skip" hidden>${esc(this.config.copy.continueAnyway)}</button>
-          </div>
-        </div>
-        <div class="mirror preview">${this.mirrorHtml()}</div>
-      </section>`);
-    this.attachPreview();
+    this.mountChrome('practice');
     this.renderTutorialStep(false);
     this.log.push(performance.now(), {
       type: 'tutorial_step',
@@ -472,13 +454,17 @@ export class Session {
     const step = this.config.copy.tutorialSteps[this.tutorialIndex];
     if (!step || step.gesture !== gesture) return;
     const catalog = this.config.catalog;
-    if (gesture === 'swipe') applyIntent(this.practiceState, browseIntent(this.practiceState, catalog, 'sunglasses', 'next'), catalog);
+    if (gesture === 'swipe') {
+      applyIntent(this.practiceState, browseIntent(this.practiceState, catalog, this.practiceState.focus, 'next'), catalog);
+    }
     if (gesture === 'pinch') {
-      applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, 'sunglass-aviator'), catalog);
+      const id = selectedId(this.practiceState, catalog, this.practiceState.focus);
+      applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
     }
     if (gesture === 'one_hand') {
       if (!anyWorn(this.practiceState)) {
-        applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, 'sunglass-aviator'), catalog);
+        const id = selectedId(this.practiceState, catalog, this.practiceState.focus);
+        applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
       }
       const color = colorIntent(this.practiceState, catalog);
       if (!color.noop) applyIntent(this.practiceState, color, catalog);
@@ -529,7 +515,7 @@ export class Session {
     this.storeState = createStoreState();
     this.promptCursor = 0;
     this.pending = [];
-    this.mountStore();
+    this.mountChrome('store');
     this.storeStartedPerf = performance.now();
     this.storeStartedAt = isoWithOffset();
     const duration = this.inbound.storeMs ?? this.config.session.storeDurationMs;
@@ -547,9 +533,10 @@ export class Session {
     this.startLoop();
   }
 
-  private mountStore(): void {
+  private mountChrome(mode: 'store' | 'practice'): void {
     const copy = this.config.copy;
     const session = this.config.session;
+    const practice = mode === 'practice';
     const items = (rail: 'sunglasses' | 'hats') => this.config.catalog[rail].map((item) => `
       <button type="button" class="item" data-item-id="${esc(item.id)}" data-rail="${item.category}">
         <canvas data-icon="${esc(item.id)}" width="160" height="100"></canvas>
@@ -573,7 +560,8 @@ export class Session {
       <div class="emoji-bar">
         ${session.emoji.map((code) => `<button type="button" class="emoji" data-emoji="${esc(code)}">${esc(code)}</button>`).join('')}
       </div>`;
-    const hud = this.inbound.hud ? `
+    const cues = `<div class="effect-cues" data-effect-cues>${copy.effectCues.map((label) => `<span>${esc(label)}</span>`).join('')}</div>`;
+    const hud = !practice && this.inbound.hud ? `
       <aside class="hud">
         <span>FPS <b data-fps>0</b></span>
         <span>Face <b data-hud-face>no</b></span>
@@ -582,22 +570,41 @@ export class Session {
         <label>Landmarks <input type="checkbox" data-landmarks-toggle /></label>
         <button type="button" id="end-store">End store now</button>
       </aside>` : '';
+    const center = practice ? `
+      <div class="prompts practice-copy">
+        <p class="prompt" data-step-title></p>
+        <p class="step-body" data-step-body></p>
+        <div class="dots" data-dots></div>
+        <p class="check" data-check hidden>${esc(copy.tutorialDone)}</p>
+        <div class="help" data-help hidden><p>${esc(copy.tutorialHelp)}</p>${helpSvg()}</div>
+      </div>` : `
+      <span class="timer" data-timer>5:00</span>
+      <div class="prompts">
+        <p class="prompt" data-prompt></p>
+        <p class="joint" data-joint hidden></p>
+      </div>`;
+    const actions = practice ? `
+      <div class="practice-actions">
+        <div class="lighting" data-lighting></div>
+        <button type="button" class="primary" id="tutorial-next" disabled>${esc(copy.continue)}</button>
+        <button type="button" class="ghost" id="tutorial-skip" hidden>${esc(copy.continueAnyway)}</button>
+      </div>` : `<div class="lighting" data-lighting></div>`;
     this.shell.stage.innerHTML = `
       <div class="store ${this.plan.participation === 'individual' ? 'is-individual' : 'is-together'}">
         <header class="topbar">
           <div class="brand">${esc(this.config.brand.name)}</div>
-          <div class="top-center">
-            <span class="timer" data-timer>5:00</span>
-            <div class="prompts">
-              <p class="prompt" data-prompt></p>
-              <p class="joint" data-joint hidden></p>
-            </div>
-          </div>
-          <div class="lighting" data-lighting></div>
+          <div class="top-center">${center}</div>
+          ${actions}
         </header>
+        ${cues}
         <div class="body">
           <section class="rail" data-rail="sunglasses"><h2>Sunglasses</h2><div class="grid">${items('sunglasses')}</div></section>
-          <div class="mirror">${this.mirrorHtml()}${hud}</div>
+          <div class="mirror">${this.mirrorHtml()}${hud}${practice ? '' : `
+            <div class="clip-row">
+              <button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>
+              <p data-clip-msg></p>
+              <div data-discards></div>
+            </div>`}</div>
           <section class="rail" data-rail="hats"><h2>Hats</h2><div class="grid">${items('hats')}</div></section>
         </div>
         <footer class="bottom">
@@ -605,17 +612,12 @@ export class Session {
           <div class="stage-wrap" data-target="stage"><div class="stage-oval"><img alt="" data-stage-img hidden /></div>${emoji}</div>
           ${partner}
         </footer>
-        <div class="clip-row">
-          <button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>
-          <p data-clip-msg></p>
-          <div data-discards></div>
-        </div>
         <div class="blocker" data-blocker hidden><p>${esc(copy.widen)}</p></div>
       </div>`;
     this.attachPreview();
     this.paintIcons();
     window.addEventListener('study4-product-load', () => {
-      if (this.phase === 'store') this.paintIcons();
+      if (this.phase === 'store' || this.phase === 'tutorial') this.paintIcons();
     });
   }
 
@@ -1283,12 +1285,7 @@ export class Session {
     const lost = this.q('[data-lost]');
     const faceOk = this.inbound.sim ? true : !!this.latest?.faceLandmarks;
     if (lost) lost.hidden = faceOk;
-    this.shell.stage.querySelectorAll<HTMLElement>('[data-item-id]').forEach((node) => {
-      const id = node.dataset.itemId ?? '';
-      const rail = node.dataset.rail as Rail;
-      node.classList.toggle('is-selected', this.storeState.focus === rail && selectedId(this.storeState, this.config.catalog, rail) === id);
-      node.classList.toggle('is-worn', this.storeState.worn[rail] === id);
-    });
+    this.markShelf(this.storeState);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     const sig = JSON.stringify(this.storeState.colorIndex);
@@ -1308,6 +1305,31 @@ export class Session {
       const denom = Math.max(1, now - this.storeStartedPerf);
       if (lostPct) lostPct.textContent = (Math.round((1000 * total) / denom) / 10).toFixed(1);
     }
+  }
+
+  private markShelf(state: StoreState): void {
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-item-id]').forEach((node) => {
+      const id = node.dataset.itemId ?? '';
+      const rail = node.dataset.rail as Rail;
+      node.classList.toggle('is-selected', state.focus === rail && selectedId(state, this.config.catalog, rail) === id);
+      node.classList.toggle('is-worn', state.worn[rail] === id);
+    });
+  }
+
+  private syncPractice(): void {
+    const state = this.practiceState;
+    const light = this.config.session.lighting[state.lightingIndex % this.config.session.lighting.length];
+    this.shell.stage.style.background = light.bg;
+    const lighting = this.q('[data-lighting]');
+    if (lighting) lighting.textContent = `Lighting: ${light.label}`;
+    const look = this.q('[data-look]');
+    if (look) look.textContent = lookText(state, this.config.catalog, this.config.copy.yourLookEmpty);
+    const oval = this.q<HTMLElement>('.stage-oval');
+    if (oval) oval.style.background = light.stage;
+    this.markShelf(state);
+    const lost = this.q('[data-lost]');
+    const faceOk = this.inbound.sim ? true : !!this.latest?.faceLandmarks;
+    if (lost) lost.hidden = faceOk;
   }
 
   private showEmoji(selector: string, emoji: { code: string; until: number } | null, now: number): void {
@@ -1375,6 +1397,8 @@ export class Session {
         this.endStore();
         return;
       }
+    } else if (this.phase === 'tutorial') {
+      this.syncPractice();
     }
     this.drawMirror();
     this.loopRaf = requestAnimationFrame(this.loop);

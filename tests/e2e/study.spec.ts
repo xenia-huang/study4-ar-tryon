@@ -36,12 +36,28 @@ test('tutorial, joint store, individual store, effects, and handoff', async ({ p
   await expect(page.locator('#webcam-next')).toBeEnabled();
   await page.locator('#webcam-next').click();
   await expect(page.locator('[data-step-title]')).toContainText('Swipe');
+  await expect(page.locator('[data-rail="sunglasses"] .item')).toHaveCount(6);
+  await expect(page.locator('[data-rail="hats"] .item')).toHaveCount(6);
+  await expect(page.locator('[data-effect-cues]')).toContainText('Spotlight');
+  await expect(page.locator('[data-effect-cues]')).toContainText('Window display');
+  await expect(page.locator('[data-effect-cues]')).toContainText('Light show');
+  await expect(page.locator('.partner')).toBeVisible();
+  await expect(page.locator('.emoji')).toHaveCount(4);
+  await expect(page.locator('.stage-oval')).toBeVisible();
   await page.screenshot({ path: `${shots}/02-tutorial.png` });
   for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
+  await expect(page.locator('.item.is-worn')).toHaveCount(1);
+  await expect(page.locator('[data-look]')).not.toContainText('Nothing yet');
   await page.locator('#tutorial-next').click();
   await page.locator('#enter-store').click();
   await expect(page.locator('.partner')).toBeVisible();
   await expect(page.locator('.emoji-bar')).toBeVisible();
+  await expect(page.locator('.emoji')).toHaveCount(4);
+  await expect(page.locator('[data-timer]')).toBeVisible();
+  await expect(page.locator('[data-effect-cues]')).toContainText('Light show');
+  await expect(page.locator('.stage-oval')).toBeVisible();
+  await expect(page.locator('.rail[data-rail="sunglasses"]')).toBeVisible();
+  await expect(page.locator('.rail[data-rail="hats"]')).toBeVisible();
   await expect(page.locator('.prompt')).toContainText('Browse the rails');
   await expect(page.locator('.sim-badge')).toBeVisible();
   await page.screenshot({ path: `${shots}/03-store-joint.png` });
@@ -168,6 +184,64 @@ test('mirror paints the webcam instead of a flat fill', async () => {
     await camera.close();
   }
 });
+
+test('store chrome stays inside laptop viewports', async ({ page }) => {
+  test.setTimeout(240000);
+  const sizes = [
+    { screen: '1366x768', width: 1366, height: 640 },
+    { screen: '1536x864', width: 1536, height: 736 },
+  ];
+  for (const cond of ['JH', 'IH'] as const) {
+    for (const size of sizes) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await page.goto(url({ pid: `fit-${cond}-${size.screen}`, cond, storeMs: '300000' }));
+      await page.locator('#allow').click();
+      await expect(page.locator('#webcam-next')).toBeEnabled();
+      await page.locator('#webcam-next').click();
+      await expect(page.locator('[data-rail="sunglasses"] .item')).toHaveCount(6);
+      if (cond === 'JH' && size.screen === '1366x768') {
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('KeyP');
+        await expect(page.locator('.item.is-worn')).toHaveCount(1);
+        await page.screenshot({ path: `${shots}/tutorial-joint-${size.screen}-chrome.png` });
+      }
+      for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
+      await expect(page.locator('#tutorial-next')).toBeEnabled();
+      await page.locator('#tutorial-next').click();
+      await page.locator('#enter-store').click();
+      await expect(page.locator('[data-phase="store"]')).toBeVisible();
+      for (const selector of ['[data-rail="sunglasses"]', '[data-rail="hats"]', '.mirror', '.stage-oval', '[data-effect-cues]', '[data-timer]', '[data-prompt]']) {
+        await expectOnScreen(page, selector);
+      }
+      await expect(page.locator('[data-effect-cues]')).toContainText('Spotlight');
+      await expect(page.locator('[data-effect-cues]')).toContainText('Window display');
+      await expect(page.locator('[data-effect-cues]')).toContainText('Light show');
+      if (cond === 'JH') {
+        await expectOnScreen(page, '.emoji-bar');
+        await expectOnScreen(page, '.partner');
+        await expect(page.locator('.emoji')).toHaveCount(4);
+      } else {
+        await expect(page.locator('.partner')).toHaveCount(0);
+        await expect(page.locator('.emoji-bar')).toHaveCount(0);
+      }
+      const label = cond === 'JH' ? 'joint' : 'individual';
+      await page.screenshot({ path: `${shots}/store-${label}-${size.screen}-chrome.png` });
+    }
+  }
+});
+
+async function expectOnScreen(page: Page, selector: string): Promise<void> {
+  const box = await page.locator(selector).first().boundingBox();
+  expect(box, selector).toBeTruthy();
+  const vp = page.viewportSize();
+  expect(vp).toBeTruthy();
+  expect(box!.width).toBeGreaterThan(20);
+  expect(box!.height).toBeGreaterThan(12);
+  expect(box!.x).toBeGreaterThanOrEqual(-2);
+  expect(box!.y).toBeGreaterThanOrEqual(-2);
+  expect(box!.x + box!.width).toBeLessThanOrEqual((vp?.width ?? 0) + 2);
+  expect(box!.y + box!.height).toBeLessThanOrEqual((vp?.height ?? 0) + 2);
+}
 
 test('posts the full log when embedded', async ({ page }) => {
   await page.goto('/');
