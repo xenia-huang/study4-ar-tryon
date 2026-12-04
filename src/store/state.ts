@@ -79,6 +79,18 @@ export function browseIntent(state: StoreState, catalog: Catalog, rail: Rail, di
   };
 }
 
+/** Put this item in its slot, replacing whatever sunglasses or hat was already there. */
+export function wearSlot(state: StoreState, catalog: Catalog, itemId: string): boolean {
+  const item = itemById(catalog, itemId);
+  if (!item) return false;
+  state.worn[item.category] = item.id;
+  state.activeItemId = item.id;
+  state.focus = item.category;
+  const index = catalog[item.category].findIndex((entry) => entry.id === item.id);
+  if (index >= 0) state.index[item.category] = index;
+  return true;
+}
+
 export function pinchIntent(state: StoreState, catalog: Catalog, itemId: string): ActionIntent {
   const item = itemById(catalog, itemId);
   if (!item) return { action: 'tryon', itemId, noop: true };

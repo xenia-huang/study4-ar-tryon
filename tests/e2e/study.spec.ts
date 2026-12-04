@@ -1,4 +1,10 @@
 import { readFileSync } from 'node:fs';
+
+declare global {
+  interface Window {
+    __study4: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void };
+  }
+}
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect, test, type Page } from '@playwright/test';
 
@@ -43,7 +49,7 @@ test('tutorial, joint store, individual store, effects, and handoff', async ({ p
   await expect(page.locator('[data-effect-cues]')).toContainText('Light show');
   await expect(page.locator('.partner')).toBeVisible();
   await expect(page.locator('.emoji')).toHaveCount(4);
-  await expect(page.locator('.stage-oval')).toBeVisible();
+  await expect(page.locator('.mirror')).toBeVisible();
   await page.screenshot({ path: `${shots}/02-tutorial.png` });
   for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
   await expect(page.locator('.item.is-worn')).toHaveCount(1);
@@ -55,7 +61,7 @@ test('tutorial, joint store, individual store, effects, and handoff', async ({ p
   await expect(page.locator('.emoji')).toHaveCount(4);
   await expect(page.locator('[data-timer]')).toBeVisible();
   await expect(page.locator('[data-effect-cues]')).toContainText('Light show');
-  await expect(page.locator('.stage-oval')).toBeVisible();
+  await expect(page.locator('.mirror')).toBeVisible();
   await expect(page.locator('.rail[data-rail="sunglasses"]')).toBeVisible();
   await expect(page.locator('.rail[data-rail="hats"]')).toBeVisible();
   await expect(page.locator('.prompt')).toContainText('Browse the rails');
@@ -68,16 +74,15 @@ test('tutorial, joint store, individual store, effects, and handoff', async ({ p
   await expect(page.locator('.emoji-bar')).toHaveCount(0);
   await page.screenshot({ path: `${shots}/04-store-individual.png` });
   await page.keyboard.press('KeyP');
-  await page.keyboard.press('KeyU');
-  await page.waitForTimeout(350);
-  await page.keyboard.press('KeyU');
-  await page.waitForTimeout(250);
+  await pinchControl(page, '[data-effect="spotlight"]');
+  await releaseHand(page);
+  await pinchControl(page, '[data-effect="spotlight"]');
   await expect(page.locator('.float').filter({ hasText: 'Spotlight' })).toBeVisible();
   await page.screenshot({ path: `${shots}/05-effect-spotlight.png` });
-  await page.keyboard.press('KeyB');
-  await page.waitForTimeout(350);
-  await page.keyboard.press('KeyB');
-  await page.waitForTimeout(250);
+  await releaseHand(page);
+  await pinchControl(page, '[data-effect="light_show"]');
+  await releaseHand(page);
+  await pinchControl(page, '[data-effect="light_show"]');
   await expect(page.locator('.float').filter({ hasText: 'Light show' })).toBeVisible();
   await page.screenshot({ path: `${shots}/06-effect-lightshow.png` });
   await page.keyboard.press('KeyE');
@@ -210,7 +215,7 @@ test('store chrome stays inside laptop viewports', async ({ page }) => {
       await page.locator('#tutorial-next').click();
       await page.locator('#enter-store').click();
       await expect(page.locator('[data-phase="store"]')).toBeVisible();
-      for (const selector of ['[data-rail="sunglasses"]', '[data-rail="hats"]', '.mirror', '.stage-oval', '[data-effect-cues]', '[data-timer]', '[data-prompt]']) {
+      for (const selector of ['[data-rail="sunglasses"]', '[data-rail="hats"]', '.mirror', '.float-effects', '[data-effect-cues]', '[data-timer]', '[data-prompt]']) {
         await expectOnScreen(page, selector);
       }
       await expect(page.locator('[data-effect-cues]')).toContainText('Spotlight');
@@ -266,6 +271,84 @@ test('camera continue opens practice for joint and individual', async ({ page })
   }
 });
 
+test('grab hats, swap them, and play the three effects', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'grab-joint', cond: 'JH', storeMs: '300000' }));
+  await practice(page);
+  await expect(page.locator('.emoji')).toHaveCount(4);
+  await expectOnScreen(page, '.emoji-bar');
+  await expect(page.locator('[data-effect="spotlight"]')).toContainText('Spotlight');
+  await expect(page.locator('[data-effect="window_display"]')).toContainText('Window display');
+  await expect(page.locator('[data-effect="light_show"]')).toContainText('Light show');
+  await page.screenshot({ path: `${shots}/store-joint-1366x640.png` });
+  await pinchControl(page, '[data-emoji="👍"]');
+  await expect(page.locator('[data-self-emoji]')).toHaveText('👍');
+  await page.screenshot({ path: `${shots}/pinch-emoji.png` });
+  await releaseHand(page);
+
+  await page.goto(url({ pid: 'grab-individual', cond: 'IH', storeMs: '300000' }));
+  await practice(page);
+  await expect(page.locator('.emoji-bar')).toHaveCount(0);
+  await expect(page.locator('.partner')).toHaveCount(0);
+  await page.screenshot({ path: `${shots}/store-individual-1366x640.png` });
+
+  await pinchShelf(page, 'hat-cap', 0.02);
+  await expect(page.locator('[data-ghost]')).toBeVisible();
+  await expect(page.locator('[data-hand]')).toBeVisible();
+  await expect(page.locator('[data-ghost]')).toHaveAttribute('data-painted', 'hat-cap');
+  await page.screenshot({ path: `${shots}/grab-hat-progress.png` });
+  await page.evaluate(() => window.__study4.setHand({ rawX: 0.5, rawY: 0.42, pinch: 0.2 }));
+  await expect(page.locator('[data-item-id="hat-cap"]')).toHaveClass(/is-worn/);
+  await page.screenshot({ path: `${shots}/hat-worn.png` });
+
+  await pinchShelf(page, 'hat-fedora', 0.02);
+  await page.evaluate(() => window.__study4.setHand({ rawX: 0.5, rawY: 0.42, pinch: 0.2 }));
+  await expect(page.locator('[data-item-id="hat-fedora"]')).toHaveClass(/is-worn/);
+  await expect(page.locator('[data-item-id="hat-cap"]')).not.toHaveClass(/is-worn/);
+  await expect(page.locator('[data-look]')).toContainText('Fedora');
+  await page.screenshot({ path: `${shots}/hat-swapped.png` });
+
+  await pinchControl(page, '[data-effect="spotlight"]');
+  await expect(page.locator('[data-effect="spotlight"]')).toHaveClass(/is-armed/);
+  await expect(page.locator('[data-effect="spotlight"] [data-effect-state]')).toHaveText('Pinch again');
+  await page.screenshot({ path: `${shots}/pinch-effect.png` });
+  await releaseHand(page);
+  await pinchControl(page, '[data-effect="spotlight"]');
+  await expect(page.locator('[data-effect="spotlight"]')).toHaveClass(/is-active/);
+  await page.screenshot({ path: `${shots}/effect-spotlight-active.png` });
+});
+
+async function pinchControl(page: Page, selector: string): Promise<void> {
+  await page.evaluate((selector) => {
+    const stage = document.querySelector('.stage');
+    const item = document.querySelector(selector);
+    if (!(stage instanceof HTMLElement) || !(item instanceof HTMLElement)) return;
+    const stageBox = stage.getBoundingClientRect();
+    const itemBox = item.getBoundingClientRect();
+    const x = (itemBox.left + itemBox.width / 2 - stageBox.left) / stageBox.width;
+    const y = (itemBox.top + itemBox.height / 2 - stageBox.top) / stageBox.height;
+    window.__study4.setHand({ rawX: 1 - x, rawY: y, pinch: 0.02 });
+  }, selector);
+}
+
+async function releaseHand(page: Page): Promise<void> {
+  await page.evaluate(() => window.__study4.setHand({ rawX: 0.5, rawY: 0.42, pinch: 0.2 }));
+}
+
+async function pinchShelf(page: Page, itemId: string, pinch: number): Promise<void> {
+  await page.evaluate(({ itemId, pinch }) => {
+    const stage = document.querySelector('.stage');
+    const item = document.querySelector(`[data-item-id="${itemId}"]`);
+    if (!(stage instanceof HTMLElement) || !(item instanceof HTMLElement)) return;
+    const stageBox = stage.getBoundingClientRect();
+    const itemBox = item.getBoundingClientRect();
+    const x = (itemBox.left + itemBox.width / 2 - stageBox.left) / stageBox.width;
+    const y = (itemBox.top + itemBox.height / 2 - stageBox.top) / stageBox.height;
+    window.__study4.setHand({ rawX: 1 - x, rawY: y, pinch });
+  }, { itemId, pinch });
+}
+
 test('posts the full log when embedded', async ({ page }) => {
   await page.goto('/');
   await page.setContent(`<iframe id="frame" style="width:1440px;height:900px" src="${url({ pid: 'frame1', cond: 'IH', storeMs: '2000' }).replace(/^\//, 'http://127.0.0.1:4173/')}"></iframe>`);
@@ -278,7 +361,7 @@ test('posts the full log when embedded', async ({ page }) => {
   await frame.locator('#allow').click();
   await expect(frame.locator('#webcam-next')).toBeEnabled();
   await frame.locator('#webcam-next').click();
-  await frame.locator('[data-step-title]').click();
+  await frame.locator('.mirror').click();
   for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
   await frame.locator('#tutorial-next').click();
   await frame.locator('#enter-store').click();

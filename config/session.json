@@ -48,7 +48,8 @@
     }
   ],
   "effectDurationMs": {
-    "spotlight": 2800,
-    "light_show": 3400
+    "spotlight": 6500,
+    "window_display": 6500,
+    "light_show": 6500
   }
 }
