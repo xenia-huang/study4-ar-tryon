@@ -237,6 +237,19 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   padding: 6px 12px;
 }
 .mic-toggle.is-off { background: #8a3b32; }
+.debug-live {
+  position: fixed;
+  left: 8px;
+  top: 8px;
+  z-index: 20;
+  max-width: 420px;
+  background: rgba(20, 16, 12, 0.82);
+  color: white;
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+}
 .speaking { color: #1f7a45; font-weight: 800; font-size: 13px; }
 .speaking[hidden] { display: none !important; }
 .live-status { font-size: 13px; font-weight: 750; }

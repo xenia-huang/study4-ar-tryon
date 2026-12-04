@@ -26,6 +26,7 @@ export interface LiveLinkOptions {
   onLook: (look: PartnerLook) => void;
   onGesture: (gesture: GestureName, sent: number) => void;
   onEmoji: (code: string) => void;
+  onAttempt: (name: EffectName, sent: number) => void;
   onEffect: (name: EffectName, playAt: number) => void;
   onLog: (event: { type: string; actor?: 'system' | 'partner' } & Record<string, unknown>) => void;
 }
@@ -41,6 +42,7 @@ interface Bus {
  */
 export class LiveLink {
   remoteStream: MediaStream | null = null;
+  readonly diagnostics = { data: false, media: false, last: '', offset: 0, role: '', path: '' };
   private offset = 0;
   private latencyMs = 0;
   private connected = false;
@@ -57,6 +59,15 @@ export class LiveLink {
     setStream: (stream: MediaStream | null) => void;
     close: () => void;
   } | null = null;
+  private peerRef: import('peerjs').Peer | null = null;
+  private partnerConnection: import('peerjs').DataConnection | null = null;
+  private rawChannel: RTCDataChannel | null = null;
+  private dataReady = false;
+  private mediaReady = false;
+  private sawPartner = false;
+  private placing = false;
+  private retryTimer = 0;
+  private announced = false;
 
   constructor(private readonly opts: LiveLinkOptions) {}
 
@@ -74,6 +85,7 @@ export class LiveLink {
   stop(): void {
     this.stopped = true;
     window.clearInterval(this.pingTimer);
+    window.clearTimeout(this.retryTimer);
     try {
       this.bus?.send({ type: 'bye' }, this.partnerId || null);
     } catch {
@@ -103,14 +115,28 @@ export class LiveLink {
     this.send({ type: 'emoji', code, sent: Date.now() });
   }
 
+  sendAttempt(name: EffectName): void {
+    this.send({ type: 'attempt', name, sent: Date.now() });
+  }
+
   /** `playAt` is a Date.now() value on this machine's clock. */
   sendEffect(name: EffectName, playAt: number): void {
     this.send({ type: 'effect', name, playAt });
   }
 
   private send(body: LiveWire): void {
-    if (!this.connected || !this.bus) return;
-    this.bus.send(body, this.partnerId || null);
+    this.diagnostics.last = body.type;
+    if (this.rawChannel?.readyState === 'open') {
+      this.rawChannel.send(JSON.stringify(body));
+      this.diagnostics.path = 'datachannel';
+      return;
+    }
+    if (this.partnerConnection?.open) {
+      this.partnerConnection.send(body);
+      this.diagnostics.path = 'peerjs';
+      return;
+    }
+    if (this.connected && this.bus) this.bus.send(body, this.partnerId || null);
   }
 
   private startLocal(): void {
@@ -146,123 +172,215 @@ export class LiveLink {
       config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] },
     };
     let peer = new Peer(hostId, options);
-    const failed = await peerError(peer);
+    const first = await peerResult(peer);
     if (this.stopped) {
       peer.destroy();
       return;
     }
-    if (failed?.type === 'unavailable-id') {
+    if (first !== 'open') {
       peer.destroy();
+      if (first?.type !== 'unavailable-id') {
+        this.fail(first?.message || 'Could not reach the signaling service.');
+        return;
+      }
       peer = new Peer(options);
-      const guestError = await peerError(peer);
-      if (guestError) {
-        this.fail(guestError.message || 'The signaling service rejected the connection.');
+      const guest = await peerResult(peer);
+      if (guest !== 'open') {
+        this.fail(guest?.message || 'The signaling service rejected the connection.');
         peer.destroy();
         return;
       }
       this.role = 'guest';
-      this.peerId = peer.id;
       this.partnerId = hostId;
-      this.attachPeer(peer, hostId);
-      const conn = peer.connect(hostId, { reliable: true });
-      this.bindConnection(conn);
-      return;
+    } else {
+      this.role = 'host';
+      this.opts.onStatus({ state: 'waiting', link: this.opts.shareLink });
     }
-    if (failed) {
-      this.fail(failed.message || 'Could not reach the signaling service.');
-      peer.destroy();
-      return;
-    }
-    this.role = 'host';
+    this.peerRef = peer;
     this.peerId = peer.id;
-    this.opts.onStatus({ state: 'waiting', link: this.opts.shareLink });
-    this.attachPeer(peer, null);
+    this.diagnostics.role = this.role ?? '';
+    this.attachPeer(peer);
+    if (this.role === 'guest') {
+      this.ensureData();
+      if (this.localStream) this.placeCall(peer, hostId);
+    }
   }
 
-  private attachPeer(peer: import('peerjs').Peer, callTarget: string | null): void {
+  private attachPeer(peer: import('peerjs').Peer): void {
     this.bus = {
       send: (body) => {
-        const conn = this.partnerConnection;
-        if (conn?.open) conn.send(body);
+        if (this.partnerConnection?.open) this.partnerConnection.send(body);
       },
       close: () => peer.destroy(),
     };
-    peer.on('connection', (conn) => {
-      if (this.partnerId && conn.peer !== this.partnerId) {
-        conn.on('open', () => {
-          conn.send({ type: 'full' } satisfies LiveWire);
-          conn.close();
-        });
-        this.opts.onLog({ type: 'peer_full', actor: 'system', partner_mode: 'live', room: this.opts.room });
-        return;
-      }
-      this.partnerId = conn.peer;
-      this.bindConnection(conn);
-    });
-    peer.on('call', (call) => {
-      if (this.partnerId && call.peer !== this.partnerId) {
-        call.close();
-        return;
-      }
-      this.answerCall(call);
-    });
-    peer.on('disconnected', () => {
-      if (!this.stopped) this.opts.onStatus({ state: 'reconnecting' });
-    });
-    if (callTarget) this.attachMedia(peer, callTarget);
-    else this.media = {
+    this.media = {
       setStream: (stream) => {
         this.localStream = stream;
-        if (stream && this.partnerId) this.attachMedia(peer, this.partnerId);
+        if (stream && this.partnerId) this.placeCall(peer, this.partnerId);
       },
       close: () => undefined,
     };
+    peer.on('connection', (conn) => this.takeConnection(conn));
+    peer.on('call', (call) => {
+      this.notePartner(call.peer);
+      this.hookMedia(call, false);
+      call.answer(this.localStream ?? undefined);
+      if (!this.dataReady) this.ensureData();
+    });
+    peer.on('disconnected', () => {
+      if (this.stopped) return;
+      this.opts.onStatus({ state: 'reconnecting' });
+      peer.reconnect();
+    });
+    peer.on('error', (error) => {
+      if (error.type === 'peer-unavailable' || error.type === 'network' || error.type === 'server-error') {
+        this.scheduleRetry();
+      }
+    });
   }
 
-  private partnerConnection: import('peerjs').DataConnection | null = null;
-
-  private bindConnection(conn: import('peerjs').DataConnection): void {
+  private takeConnection(conn: import('peerjs').DataConnection): void {
+    if (this.dataReady && this.partnerConnection && conn.peer !== this.partnerId) {
+      conn.on('open', () => {
+        conn.send({ type: 'full' } satisfies LiveWire);
+        conn.close();
+      });
+      this.opts.onLog({ type: 'peer_full', actor: 'system', partner_mode: 'live', room: this.opts.room });
+      return;
+    }
+    this.notePartner(conn.peer);
     this.partnerConnection = conn;
     const open = () => {
-      this.partnerId = conn.peer;
-      this.markConnected();
-      if (this.role === 'host') conn.send({ type: 'welcome' } satisfies LiveWire);
+      this.dataReady = true;
+      this.diagnostics.data = true;
+      this.diagnostics.path = this.diagnostics.path || 'peerjs';
+      if (conn.dataChannel) this.watchRaw(conn.dataChannel, false);
+      this.refresh();
+      if (this.localStream) this.placeCall(this.peerRef!, conn.peer);
     };
     if (conn.open) open();
     else conn.on('open', open);
     conn.on('data', (data) => {
       if (isLiveWire(data)) this.onWire(data, conn.peer);
     });
-    conn.on('close', () => this.onDrop());
-    conn.on('error', () => this.onDrop());
+    conn.on('close', () => {
+      if (this.partnerConnection !== conn) return;
+      this.partnerConnection = null;
+      if (this.rawChannel?.readyState !== 'open') {
+        this.dataReady = false;
+        this.diagnostics.data = false;
+        this.refresh();
+        this.scheduleRetry();
+      }
+    });
   }
 
-  private attachMedia(peer: import('peerjs').Peer, target: string): void {
-    let call: import('peerjs').MediaConnection | null = null;
-    const place = (stream: MediaStream | null) => {
-      this.localStream = stream;
-      if (!stream || call) return;
-      call = peer.call(target, stream);
-      call.on('stream', (remote) => this.setRemote(remote));
-      call.on('close', () => {
-        call = null;
+  private ensureData(): void {
+    if (this.stopped || this.dataReady || !this.peerRef || !this.partnerId) return;
+    const conn = this.peerRef.connect(this.partnerId, { reliable: true, serialization: 'json' });
+    this.takeConnection(conn);
+  }
+
+  private scheduleRetry(): void {
+    window.clearTimeout(this.retryTimer);
+    if (this.stopped) return;
+    this.retryTimer = window.setTimeout(() => this.ensureData(), 1200);
+  }
+
+  private placeCall(peer: import('peerjs').Peer, target: string): void {
+    if (!this.localStream || this.mediaReady || this.placing) return;
+    this.placing = true;
+    const call = peer.call(target, this.localStream);
+    this.hookMedia(call, true);
+  }
+
+  private hookMedia(call: import('peerjs').MediaConnection, initiator: boolean): void {
+    const pc = call.peerConnection;
+    if (pc) {
+      pc.addEventListener('datachannel', (event) => {
+        if (event.channel.label === 'study4' || event.channel.label.startsWith('dc_')) this.watchRaw(event.channel, false);
       });
-    };
-    this.media = {
-      setStream: place,
-      close: () => call?.close(),
-    };
-    if (this.localStream) place(this.localStream);
+      if (initiator && pc.connectionState !== 'closed') {
+        try {
+          this.watchRaw(pc.createDataChannel('study4', { ordered: true }), true);
+        } catch {
+          /* The offer may already be sealed. PeerJS data remains the fallback. */
+        }
+      }
+    }
+    call.on('stream', (remote) => {
+      this.placing = false;
+      this.mediaReady = true;
+      this.diagnostics.media = true;
+      this.remoteStream = remote;
+      this.opts.onRemoteStream(remote);
+      this.refresh();
+    });
+    call.on('close', () => {
+      this.placing = false;
+      this.mediaReady = false;
+      this.diagnostics.media = false;
+      this.remoteStream = null;
+      this.opts.onRemoteStream(null);
+      this.refresh();
+      if (this.partnerId && this.peerRef && this.localStream) this.placeCall(this.peerRef, this.partnerId);
+    });
   }
 
-  private answerCall(call: import('peerjs').MediaConnection): void {
-    call.answer(this.localStream ?? undefined);
-    call.on('stream', (remote) => this.setRemote(remote));
+  private watchRaw(channel: RTCDataChannel, primary: boolean): void {
+    if (this.rawChannel && this.rawChannel.readyState === 'open' && !primary) return;
+    this.rawChannel = channel;
+    const opened = () => {
+      this.dataReady = true;
+      this.diagnostics.data = true;
+      this.diagnostics.path = 'datachannel';
+      this.refresh();
+    };
+    channel.onopen = opened;
+    if (channel.readyState === 'open') opened();
+    channel.onmessage = (event) => {
+      try {
+        const data = JSON.parse(String(event.data)) as unknown;
+        if (isLiveWire(data)) this.onWire(data, this.partnerId);
+      } catch {
+        /* Ignore a frame that is not one of our sync messages. */
+      }
+    };
+    channel.onclose = () => {
+      if (this.rawChannel !== channel) return;
+      this.rawChannel = null;
+      if (!this.partnerConnection?.open) {
+        this.dataReady = false;
+        this.diagnostics.data = false;
+        this.diagnostics.path = '';
+        this.refresh();
+        this.scheduleRetry();
+      } else {
+        this.diagnostics.path = 'peerjs';
+      }
+    };
   }
 
-  private setRemote(stream: MediaStream): void {
-    this.remoteStream = stream;
-    this.opts.onRemoteStream(stream);
+  private notePartner(id: string): void {
+    if (!id) return;
+    if (this.sawPartner && this.partnerId && this.partnerId !== id && this.dataReady) return;
+    this.partnerId = id;
+    this.sawPartner = true;
+  }
+
+  private refresh(): void {
+    if (this.stopped || !this.role) return;
+    this.diagnostics.data = this.dataReady;
+    this.diagnostics.media = this.mediaReady;
+    this.diagnostics.offset = this.offset;
+    this.diagnostics.role = this.role;
+    if (this.dataReady && this.mediaReady) {
+      this.markConnected();
+      return;
+    }
+    if (this.sawPartner) this.opts.onStatus({ state: this.announced ? 'reconnecting' : 'connecting' });
+    else if (this.role === 'host') this.opts.onStatus({ state: 'waiting', link: this.opts.shareLink });
+    else this.opts.onStatus({ state: 'connecting' });
   }
 
   private onWire(body: LiveWire, from: string): void {
@@ -275,11 +393,13 @@ export class LiveLink {
       }
       this.partnerId = from;
       this.bus?.send({ type: 'welcome' }, from);
+      this.dataReady = true;
       this.markConnected();
       return;
     }
     if (body.type === 'welcome') {
       this.partnerId = from;
+      this.dataReady = true;
       this.markConnected();
       return;
     }
@@ -294,12 +414,13 @@ export class LiveLink {
       return;
     }
     if (body.type === 'ping') {
-      this.bus?.send({ type: 'pong', id: body.id, t0: body.t0, t1: Date.now(), t2: Date.now() }, from);
+      this.send({ type: 'pong', id: body.id, t0: body.t0, t1: Date.now(), t2: Date.now() });
       return;
     }
     if (body.type === 'pong') {
       const sample = clockSample(body.t0, body.t1, body.t2, Date.now());
       this.offset = sample.offset;
+      this.diagnostics.offset = this.offset;
       this.latencyMs = Math.round(sample.rtt);
       const now = Date.now();
       if (now - this.lastLatencyLog < 5000) return;
@@ -313,13 +434,16 @@ export class LiveLink {
       });
       return;
     }
-    if (!this.connected) return;
     if (body.type === 'look') {
       this.opts.onLook({ sunglasses: body.sunglasses, hats: body.hats, colors: body.colors ?? {} });
       return;
     }
     if (body.type === 'gesture') {
       this.opts.onGesture(body.gesture, body.sent);
+      return;
+    }
+    if (body.type === 'attempt') {
+      this.opts.onAttempt(body.name, body.sent);
       return;
     }
     if (body.type === 'emoji') {
@@ -330,8 +454,14 @@ export class LiveLink {
   }
 
   private markConnected(): void {
-    if (this.connected || !this.role) return;
+    if (!this.role) return;
+    const both = this.opts.signal === 'local' || (this.dataReady && this.mediaReady);
+    if (!both) return;
+    if (this.connected) return;
     this.connected = true;
+    this.announced = true;
+    this.diagnostics.data = true;
+    this.diagnostics.role = this.role;
     this.opts.onStatus({ state: 'connected', role: this.role });
     this.opts.onLog({
       type: 'peer_connect',
@@ -340,27 +470,33 @@ export class LiveLink {
       room: this.opts.room,
       role: this.role,
       latencyMs: this.latencyMs,
+      path: this.diagnostics.path || (this.opts.signal === 'local' ? 'local' : 'peerjs'),
     });
+    window.clearInterval(this.pingTimer);
     this.pingTimer = window.setInterval(() => this.send({ type: 'ping', id: ++this.pingId, t0: Date.now() }), 2000);
     this.send({ type: 'ping', id: ++this.pingId, t0: Date.now() });
-    if (this.localStream) this.media?.setStream(this.localStream);
   }
 
   private onDrop(): void {
     if (this.stopped) return;
-    const was = this.connected;
+    const was = this.connected || this.sawPartner;
     this.connected = false;
+    this.dataReady = false;
+    this.mediaReady = false;
+    this.diagnostics.data = false;
+    this.diagnostics.media = false;
     this.partnerId = '';
+    this.sawPartner = false;
     window.clearInterval(this.pingTimer);
     this.remoteStream = null;
     this.opts.onRemoteStream(null);
     if (was) {
       this.opts.onLog({ type: 'peer_disconnect', actor: 'system', partner_mode: 'live', room: this.opts.room });
+      this.opts.onStatus({ state: 'reconnecting' });
     }
-    this.opts.onStatus({ state: 'reconnecting' });
     if (this.role === 'host' && this.opts.signal === 'local') {
       this.opts.onStatus({ state: 'waiting', link: this.opts.shareLink });
-    }
+    } else this.scheduleRetry();
   }
 
   private fail(message: string): void {
@@ -369,11 +505,11 @@ export class LiveLink {
   }
 }
 
-function peerError(peer: import('peerjs').Peer): Promise<{ type?: string; message?: string } | null> {
+function peerResult(peer: import('peerjs').Peer): Promise<'open' | { type?: string; message?: string }> {
   return new Promise((resolve) => {
     const ok = () => {
       cleanup();
-      resolve(null);
+      resolve('open');
     };
     const bad = (error: { type?: string; message?: string }) => {
       cleanup();

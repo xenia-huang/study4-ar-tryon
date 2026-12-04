@@ -602,6 +602,60 @@ test('joint partner panel shows a readable feed', async ({ page }) => {
   await page.screenshot({ path: `${shots}/partner-feed.png` });
 });
 
+test('two live pages match an effect and both play it', async ({ browser }) => {
+  test.setTimeout(120000);
+  const room = 'ciroom7';
+  const context = await browser.newContext();
+  const left = await context.newPage();
+  const right = await context.newPage();
+  await left.setViewportSize({ width: 1366, height: 640 });
+  await right.setViewportSize({ width: 1366, height: 640 });
+  await left.goto(url({ pid: 'sync-a', cond: 'JH', partner: 'live', room, signal: 'local', seat: 'host', debug: '1', storeMs: '300000' }));
+  await right.goto(url({ pid: 'sync-b', cond: 'JH', partner: 'live', room, signal: 'local', seat: 'guest', debug: '1', storeMs: '300000' }));
+  await Promise.all([practice(left), practice(right)]);
+  await expect(left.locator('[data-live-status]').first()).toHaveText('Connected');
+  await expect(right.locator('[data-live-status]').first()).toHaveText('Connected');
+  await expect(left.locator('[data-debug-status]')).toContainText('Link connected');
+  await pinchControl(left, '[data-effect="light_show"]');
+  await left.evaluate(() => window.__study4.setHand(null));
+  await expect(right.locator('[data-arm]')).toContainText('Partner chose Light show');
+  await expect(right.locator('[data-arm]')).toContainText('raise both hands within 1 s');
+  await expect(left.locator('[data-effect="light_show"] [data-step-ring]')).toBeVisible();
+  await expect(right.locator('[data-effect="light_show"] [data-step-ring]')).toBeVisible();
+  await left.keyboard.press('KeyB');
+  await right.keyboard.press('KeyB');
+  await expect(left.locator('.store')).toHaveClass(/is-lightshow/);
+  await expect(right.locator('.store')).toHaveClass(/is-lightshow/);
+  await expect(left.locator('[data-partner-stage]')).toHaveAttribute('data-show', 'light_show');
+  await expect(right.locator('[data-partner-stage]')).toHaveAttribute('data-show', 'light_show');
+  await left.screenshot({ path: `${shots}/effect-lightshow-peak.png` });
+  const matched = await left.evaluate(() => window.__study4.events().some((event) => event.type === 'effect_partner_match' && event.partner_mode === 'live'));
+  expect(matched).toBe(true);
+  await context.close();
+});
+
+test('fake cameras connect over PeerJS and leave Connecting', async () => {
+  test.setTimeout(70000);
+  const browser = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  });
+  const room = `p${Date.now().toString(36).slice(-6)}`;
+  const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const left = await context.newPage();
+  const right = await context.newPage();
+  const query = { cond: 'JH', partner: 'live', room, sim: '0', audio: 'on', debug: '1', storeMs: '60000', stableMs: '150' };
+  await left.goto(`http://127.0.0.1:4173${url({ ...query, pid: 'peer-a' })}`);
+  await right.goto(`http://127.0.0.1:4173${url({ ...query, pid: 'peer-b' })}`);
+  await left.locator('#allow').click();
+  await right.locator('#allow').click();
+  await expect(left.locator('[data-live-status]').first()).toHaveText('Connected', { timeout: 25000 });
+  await expect(right.locator('[data-live-status]').first()).toHaveText('Connected', { timeout: 25000 });
+  await expect(left.locator('[data-debug-status]')).toContainText('data up');
+  await expect(left.locator('[data-debug-status]')).toContainText('media up');
+  await context.close();
+  await browser.close();
+});
+
 test('live mode can mute the mic and scripted mode has none', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 640 });
   await page.goto(url({ pid: 'mic-live', cond: 'JH', partner: 'live', room: 'micr01', signal: 'local', seat: 'host', audio: 'on', storeMs: '300000' }));
