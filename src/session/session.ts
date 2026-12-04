@@ -4,7 +4,8 @@ import { planCondition } from '../conditions';
 import { evaluateGate, readEnv, type GateResult } from '../gate';
 import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognizer';
 import { buildSummary, Logger, slimLog, type SummaryNumbers } from '../log/logger';
-import { createPartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
+import { createPartner, LivePartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
+import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
 import { confirmLabel, freshEffectClock, stepEffect, type EffectClock } from '../effects/activate';
 import { reactiveDelayMs, type PendingEffect } from '../effects/match';
@@ -606,13 +607,9 @@ export class Session {
     const partner = this.plan.participation === 'individual' ? '' : `
       <aside class="partner pip">
         <div class="partner-top"><span>${esc(session.partnerLabel)}</span><i class="dot"></i></div>
-        <div class="avatar pose-idle" data-avatar>
-          <svg viewBox="0 0 120 150" aria-hidden="true">
-            <g class="arm l"><path d="M58 78 L34 118"/></g>
-            <g class="arm r"><path d="M62 78 L86 118"/></g>
-            <path class="body" d="M38 86 Q60 74 82 86 L92 142 H28 Z"/>
-            <circle class="head" cx="60" cy="52" r="18"/>
-          </svg>
+        <div class="partner-stage" data-partner-stage data-pose="idle">
+          <video data-partner-video playsinline autoplay muted hidden></video>
+          <canvas data-partner-canvas width="500" height="360"></canvas>
         </div>
         <p class="toast" data-toast hidden></p>
         <p class="match" data-match hidden></p>
@@ -1323,8 +1320,8 @@ export class Session {
     const look = this.q('[data-look]');
     const hint = this.storeState.hint && this.storeState.hintUntil > now ? this.storeState.hint : '';
     if (look) look.textContent = hint || lookText(this.storeState, this.config.catalog, this.config.copy.yourLookEmpty);
-    const avatar = this.q('[data-avatar]');
-    if (avatar) avatar.className = `avatar pose-${this.pose}`;
+    const stage = this.q<HTMLElement>('[data-partner-stage]');
+    if (stage) stage.dataset.pose = this.pose;
     const toast = this.q('[data-toast]');
     if (toast) {
       const show = !!this.toast && this.toast.until > now;
@@ -1440,6 +1437,27 @@ export class Session {
     });
   }
 
+  private paintPartnerFeed(): void {
+    const canvas = this.q<HTMLCanvasElement>('[data-partner-canvas]');
+    const video = this.q<HTMLVideoElement>('[data-partner-video]');
+    if (!canvas || !video) return;
+    const live = this.partner instanceof LivePartner ? this.partner.stream : null;
+    if (live) {
+      video.hidden = false;
+      canvas.hidden = true;
+      if (video.srcObject !== live) {
+        video.srcObject = live;
+        void video.play().catch(() => undefined);
+      }
+      return;
+    }
+    video.hidden = true;
+    canvas.hidden = false;
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    const emoji = this.partnerEmoji && this.partnerEmoji.until > performance.now() ? this.partnerEmoji.code : '';
+    drawPartnerFeed(canvas, { now: performance.now(), pose: this.pose, state, catalog: this.config.catalog, emoji });
+  }
+
   private drawMirror = (): void => {
     const state = this.phase === 'store' ? this.storeState : this.practiceState;
     const light = this.config.session.lighting[state.lightingIndex % this.config.session.lighting.length];
@@ -1487,6 +1505,7 @@ export class Session {
       this.syncPractice();
     }
     this.drawMirror();
+    this.paintPartnerFeed();
     this.loopRaf = requestAnimationFrame(this.loop);
   };
 

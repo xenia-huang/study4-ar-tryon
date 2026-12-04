@@ -227,7 +227,9 @@ describe('effects and partner', () => {
     expect(prompted.map((action) => action.gesture).sort()).toEqual(['one_hand', 'pinch', 'two_hands']);
     expect(partnerActionTouchesStore(script.actions[1], 'scripted')).toBe(true);
     expect(partnerActionTouchesStore(script.actions[1], 'watch')).toBe(false);
-    expect(new LivePartner().kind).toBe('live');
+    const live = new LivePartner();
+    expect(live.kind).toBe('live');
+    expect(live.stream).toBeNull();
   });
 });
 
