@@ -300,7 +300,10 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await page.screenshot({ path: `${shots}/effect-matched-joint.png` });
   await pinchControl(page, '[data-emoji="👍"]');
   await expect(page.locator('[data-self-emoji]')).toHaveText('👍');
-  await page.screenshot({ path: `${shots}/pinch-emoji.png` });
+  await expect(page.locator('[data-partner-emoji]')).toHaveText('👍');
+  await expect(page.locator('.emoji-rise.from-self')).toBeVisible();
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: `${shots}/emoji-float.png` });
   await releaseHand(page);
 
   await page.goto(url({ pid: 'grab-individual', cond: 'IH', storeMs: '300000' }));

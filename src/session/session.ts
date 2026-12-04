@@ -673,6 +673,7 @@ export class Session {
         </div>
         ${partner}
         <div class="blocker" data-blocker hidden><p>${esc(copy.widen)}</p></div>
+        <div class="emoji-stream" data-emoji-stream></div>
         <div class="hand-cursor" data-hand hidden></div>
         <div class="grab-ghost" data-ghost hidden><canvas data-ghost-icon width="160" height="100"></canvas></div>
       </div>`;
@@ -715,9 +716,7 @@ export class Session {
       return;
     }
     if (action.action === 'emoji' && action.code) {
-      this.partnerEmoji = { code: action.code, until: now + 1600 };
-      this.log.push(now, { type: 'emoji', actor: 'partner', code: action.code });
-      this.syncStore();
+      this.launchEmoji(action.code, 'partner');
       return;
     }
     if (action.action === 'idle') {
@@ -1269,9 +1268,29 @@ export class Session {
   private sendEmoji(code: string | undefined): void {
     if (!code || (this.phase !== 'store' && this.phase !== 'tutorial') || this.plan.participation === 'individual') return;
     if (this.phase === 'store' && this.viewportBlocked) return;
-    this.selfEmoji = { code, until: performance.now() + 1600 };
-    this.log.push(performance.now(), { type: 'emoji', actor: 'participant', code });
-    this.syncStore();
+    this.launchEmoji(code, 'self');
+  }
+
+  private launchEmoji(code: string, sender: 'self' | 'partner'): void {
+    const now = performance.now();
+    const until = now + 2000;
+    if (sender === 'self') this.selfEmoji = { code, until };
+    this.partnerEmoji = { code, until };
+    this.log.push(now, { type: 'emoji', actor: sender === 'self' ? 'participant' : 'partner', code });
+    this.log.push(now, { type: 'emoji_sent', actor: sender === 'self' ? 'participant' : 'partner', sender, code });
+    const stream = this.q('[data-emoji-stream]');
+    if (stream) {
+      const node = document.createElement('span');
+      node.className = `emoji-rise from-${sender}`;
+      node.textContent = code;
+      const drift = Math.round((Math.random() - 0.5) * 90);
+      node.style.setProperty('--drift', `${drift}px`);
+      if (sender === 'self') node.style.left = `${36 + Math.random() * 28}%`;
+      stream.appendChild(node);
+      window.setTimeout(() => node.remove(), 2100);
+    }
+    if (this.phase === 'store') this.syncStore();
+    else this.syncPractice();
   }
 
   private syncStore(): void {
