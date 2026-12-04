@@ -106,7 +106,8 @@ export class GestureRecognizer {
     if (this.raiseKind !== kind) {
       this.raiseKind = kind;
       this.raiseSince = now;
-      return null;
+      // raiseHoldMs 0: fire on the first frame the hand is up.
+      if (thresholds.raiseHoldMs > 0) return null;
     }
     if (this.latched === kind) return null;
     if (this.raiseSince == null) this.raiseSince = now;
