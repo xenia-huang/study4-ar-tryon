@@ -213,6 +213,7 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   padding: 8px;
 }
 .is-together .float-side.right { top: 46%; }
+.is-together .float-side.right .grid { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); }
 .partner-stage {
   position: relative;
   width: 100%;
