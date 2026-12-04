@@ -12,6 +12,7 @@ import { ClipBook } from '../../src/clips/book';
 import { LossClock } from '../../src/tracking/loss';
 import { buildHandoffUrl, parseInbound, summarySearchParams } from '../../src/survey/url';
 import { createHash } from 'node:crypto';
+import { tryOnPlacement } from '../../src/store/mirror';
 import { formatRemaining, joinPublicUrl, keyMatches, sha256Hex } from '../../src/util';
 import {
   applyIntent,
@@ -223,6 +224,33 @@ describe('effects and partner', () => {
     expect(new LivePartner().kind).toBe('live');
   });
 });
+
+describe('try-on placement', () => {
+  it('follows the head and grows with the face', () => {
+    const near = faceLandmarks({ eyeL: 0.46, eyeR: 0.54, eyeY: 0.4, cheekL: 0.58, cheekR: 0.42, foreheadY: 0.3 });
+    const shifted = faceLandmarks({ eyeL: 0.62, eyeR: 0.78, eyeY: 0.35, cheekL: 0.86, cheekR: 0.54, foreheadY: 0.22 });
+    const small = tryOnPlacement(near, 640, 480);
+    const large = tryOnPlacement(shifted, 640, 480);
+    expect(small).not.toBeNull();
+    expect(large).not.toBeNull();
+    expect(large!.glassesX).toBeGreaterThan(small!.glassesX + 40);
+    expect(large!.hatX).toBeGreaterThan(small!.hatX + 40);
+    expect(large!.glassesWidth).toBeGreaterThan(small!.glassesWidth * 1.4);
+    expect(large!.hatWidth).toBeGreaterThan(small!.hatWidth * 1.4);
+  });
+});
+
+function faceLandmarks(part: { eyeL: number; eyeR: number; eyeY: number; cheekL: number; cheekR: number; foreheadY: number }): { x: number; y: number }[] {
+  const points = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.45 }));
+  const mid = (part.eyeL + part.eyeR) / 2;
+  points[33] = { x: part.eyeL, y: part.eyeY };
+  points[263] = { x: part.eyeR, y: part.eyeY };
+  points[1] = { x: mid, y: part.eyeY + 0.06 };
+  points[10] = { x: mid, y: part.foreheadY };
+  points[234] = { x: part.cheekL, y: part.eyeY + 0.04 };
+  points[454] = { x: part.cheekR, y: part.eyeY + 0.04 };
+  return points;
+}
 
 describe('store, clips, tracking, log', () => {
   it('wears one sunglass and one hat, cycles color and light, and toggles off', () => {

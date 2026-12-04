@@ -1336,6 +1336,7 @@ export class Session {
     const landmarks = this.inbound.sim ? simLandmarks() : (this.latest?.faceLandmarks ?? null);
     const drawn = this.mirror.draw({
       sim: this.inbound.sim,
+      video: this.inbound.sim ? null : this.video,
       landmarks,
       matrix: this.latest?.matrix ?? null,
       hands: this.latest?.hands ?? [],
@@ -1460,7 +1461,9 @@ export class Session {
     if (canvas) this.mirror.attach(canvas);
     this.video = this.q<HTMLVideoElement>('video.camera');
     if (this.video && this.stream) {
-      this.video.srcObject = this.stream;
+      this.video.muted = true;
+      this.video.playsInline = true;
+      if (this.video.srcObject !== this.stream) this.video.srcObject = this.stream;
       void this.video.play().catch(() => undefined);
     }
   }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test, type Page } from '@playwright/test';
 
 const key = JSON.parse(readFileSync('config/local.json', 'utf8')).researcherKey as string;
 const shots = 'docs/screenshots';
@@ -138,6 +138,35 @@ test('debug page is key-gated and can load the models', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Researcher debug' })).toBeVisible();
   await page.locator('#check-models').click();
   await expect(page.locator('#model-status')).toContainText('loaded', { timeout: 60000 });
+});
+
+test('mirror paints the webcam instead of a flat fill', async () => {
+  const camera = await chromium.launch({
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+  });
+  const page = await camera.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto('http://127.0.0.1:4173/?pid=cam1&cond=IH');
+    await page.locator('#allow').click();
+    await expect.poll(async () => page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('[data-mirror]');
+      const video = document.querySelector<HTMLVideoElement>('video.camera');
+      if (!canvas || !video || video.readyState < 2 || canvas.width < 20 || canvas.dataset.camera !== 'live') return -1;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return -1;
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let min = 765;
+      let max = 0;
+      for (let i = 0; i < data.length; i += 16) {
+        const luma = data[i] + data[i + 1] + data[i + 2];
+        if (luma < min) min = luma;
+        if (luma > max) max = luma;
+      }
+      return max - min;
+    }), { timeout: 15000 }).toBeGreaterThan(40);
+  } finally {
+    await camera.close();
+  }
 });
 
 test('posts the full log when embedded', async ({ page }) => {
