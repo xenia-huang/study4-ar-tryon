@@ -1,3 +1,4 @@
+import { ZH, bi, biJoin, biName } from '../i18n';
 import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
 import { planCondition } from '../conditions';
@@ -434,7 +435,7 @@ export class Session {
   private renderConsent(): void {
     this.setPhase('consent');
     const leave = this.inbound.returnUrl ? `<button type="button" class="ghost" id="leave">${esc(this.config.copy.leave)}</button>` : '';
-    const sim = this.inbound.sim ? `<p class="note">Simulation mode: the camera stays off.</p>` : '';
+    const sim = this.inbound.sim ? `<p class="note">${esc(bi('Simulation mode: the camera stays off.'))}</p>` : '';
     this.shell.stage.innerHTML = this.frame(`
       <section class="card">
         ${this.brandLockup()}
@@ -549,13 +550,13 @@ export class Session {
     const button = this.q<HTMLButtonElement>('#webcam-next');
     if (state) {
       const copy = this.config.copy;
-      state.textContent = advanced.status === 'detected'
+      setText(state, advanced.status === 'detected'
         ? copy.faceDetected
         : advanced.status === 'fallback'
           ? copy.webcamFallback
           : advanced.status === 'holding'
             ? copy.webcamHolding
-            : copy.lookingForFace;
+            : copy.lookingForFace);
     }
     if (button) button.disabled = !advanced.gate.passed;
   }
@@ -661,15 +662,15 @@ export class Session {
     const help = this.q('[data-help]');
     const next = this.q<HTMLButtonElement>('#tutorial-next');
     const skip = this.q<HTMLButtonElement>('#tutorial-skip');
-    if (title && step) title.textContent = done ? this.config.copy.enterStore : step.title;
+    if (title && step) setText(title, done ? this.config.copy.enterStore : step.title);
     if (body && step) {
       let text = done ? this.config.copy.interstitial : step.body;
       if (!done && step.gesture === 'effect') {
         text = this.plan.participation === 'individual'
-          ? 'Pinch Spotlight, then raise one hand within one second. That starts the effect on your own.'
-          : 'Pinch Spotlight, then raise one hand. Your partner raises one hand too, within one second.';
+          ? bi('Pinch Spotlight to start it.')
+          : bi('Pinch Spotlight. Your partner pinches it too, within two seconds.');
       }
-      body.textContent = text;
+      setText(body, text);
     }
     if (dots) {
       dots.innerHTML = steps
@@ -793,11 +794,11 @@ export class Session {
     const items = (rail: 'sunglasses' | 'hats') => this.config.catalog[rail].map((item) => `
       <button type="button" class="item" data-item-id="${esc(item.id)}" data-rail="${item.category}">
         <canvas data-icon="${esc(item.id)}" width="160" height="100"></canvas>
-        <span>${esc(item.name)}</span>
+        <span>${esc(biName(item.name))}</span>
       </button>`).join('');
     const partner = this.plan.participation === 'individual' ? '' : `
       <aside class="partner pip">
-        <div class="partner-top"><span>${esc(session.partnerLabel)}</span><i class="dot"></i></div>
+        <div class="partner-top"><span>${esc(bi(session.partnerLabel))}</span><i class="dot"></i></div>
         <div class="partner-stage" data-partner-stage data-pose="idle">
           <video data-partner-video playsinline autoplay hidden></video>
           <canvas data-partner-canvas width="500" height="360"></canvas>
@@ -813,7 +814,7 @@ export class Session {
         ${session.emoji.map((code) => `<button type="button" class="emoji" data-emoji="${esc(code)}">${esc(code)}</button>`).join('')}
       </div>`;
     const effectChip = (name: string, label: string) => `
-      <div class="effect-control" data-effect="${name}"><b>${esc(label)}</b><span data-effect-state>Pinch</span><i class="step-ring" data-step-ring hidden></i></div>`;
+      <div class="effect-control" data-effect="${name}"><b>${esc(label)}</b><span data-effect-state>${esc(bi('Pinch'))}</span><i class="step-ring" data-step-ring hidden></i></div>`;
     const debugHud = !practice && this.inbound.hud ? `
       <aside class="hud">
         <span>FPS <b data-fps>0</b></span>
@@ -846,9 +847,9 @@ export class Session {
         <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div><div class="rail-colors" data-rail-colors="hats"></div></section>
         <p class="arm-banner" data-arm hidden></p>
         <div class="effect-controls float-effects" data-effect-cues>
-          ${effectChip('spotlight', 'Spotlight')}
-          ${effectChip('window_display', 'Window display')}
-          ${effectChip('light_show', 'Light show')}
+          ${effectChip('spotlight', bi('Spotlight'))}
+          ${effectChip('window_display', bi('Window display'))}
+          ${effectChip('light_show', bi('Light show'))}
         </div>
         ${emoji}
         <div class="hud-bar">
@@ -856,7 +857,7 @@ export class Session {
           ${task}
           <p class="your-look" data-target="look"><span data-look></span></p>
           <p class="lighting" data-lighting></p>
-          <p class="gesture-legend">Swipe browses · Pinch tries on · Drag a worn item off to remove it · Left hand: glasses color · Right hand: hat color · Both hands light</p>
+          <p class="gesture-legend">${esc(bi('Swipe browses · Pinch tries on · Drag a worn item off to remove it · Left hand: glasses color · Right hand: hat color · Both hands light'))}</p>
           ${practice ? '' : `<button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>`}
           <p data-clip-msg></p>
           <div data-discards></div>
@@ -881,7 +882,7 @@ export class Session {
     while (this.promptCursor < prompts.length && prompts[this.promptCursor].tMs <= tMs) {
       const item = prompts[this.promptCursor];
       const text = this.plan.participation === 'joint' && item.jointExtra ? `${item.text} ${item.jointExtra}` : item.text;
-      this.prompt = { id: item.id, text };
+      this.prompt = { id: item.id, text: this.plan.participation === 'joint' && item.jointExtra ? biJoin([item.text, item.jointExtra]) : bi(item.text) };
       this.log.push(performance.now(), { type: 'prompt_shown', actor: 'system', id: item.id, text });
       this.promptCursor += 1;
     }
@@ -920,7 +921,7 @@ export class Session {
       return;
     }
     if (action.prompt && this.plan.participation === 'joint') {
-      this.jointPrompt = { text: action.prompt, until: now + 5000 };
+      this.jointPrompt = { text: bi(action.prompt), until: now + 5000 };
       this.log.push(now, { type: 'prompt_shown', actor: 'partner', id: `joint-${action.gesture ?? action.action}`, text: action.prompt });
     }
     if (action.action === 'gesture' && action.gesture) {
@@ -1128,7 +1129,7 @@ export class Session {
   }
 
   private addLabel(text: string, x: number, y: number): void {
-    this.storeState.labels.push({ text, x, y, until: performance.now() + 900 });
+    this.storeState.labels.push({ text: bi(text), x, y, until: performance.now() + 900 });
   }
 
   private hint(text: string): void {
@@ -1237,17 +1238,17 @@ export class Session {
       const blob = perf ? this.recorder.build(perf - this.config.session.clipDurationMs, perf) : null;
       const url = blob ? URL.createObjectURL(blob) : '';
       return `<article class="clip-card">
-        ${url ? `<video src="${url}" controls playsinline></video>` : '<p>Clip preview is unavailable.</p>'}
+        ${url ? `<video src="${url}" controls playsinline></video>` : `<p>${esc(bi('Clip preview is unavailable.'))}</p>`}
         <div class="row">
           <button type="button" data-save="${index}" ${mark.saved ? 'disabled' : ''}>${esc(mark.saved ? this.config.copy.savedClip : this.config.copy.saveClip)}</button>
           ${mark.saved ? '' : `<button type="button" class="ghost" data-discard="${index}">${esc(this.config.copy.deleteClip)}</button>`}
         </div>
       </article>`;
     });
-    const ideas = suggestions.map((item) => `<article class="clip-card"><h3>${esc(item.label)}</h3><button type="button" data-suggestion="${esc(item.id)}">${esc(this.config.copy.saveClip)}</button></article>`);
-    grid.innerHTML = [...cards, ...ideas].join('') || '<p>No clips yet.</p>';
+    const ideas = suggestions.map((item) => `<article class="clip-card"><h3>${esc(bi(item.label))}</h3><button type="button" data-suggestion="${esc(item.id)}">${esc(this.config.copy.saveClip)}</button></article>`);
+    grid.innerHTML = [...cards, ...ideas].join('') || `<p>${esc(bi('No clips yet.'))}</p>`;
     const count = this.q('[data-clip-count]');
-    if (count) count.textContent = `Saved ${this.book.savedCount} of ${this.config.session.maxClips}`;
+    if (count) setText(count, `Saved ${this.book.savedCount} of ${this.config.session.maxClips}\n已儲存 ${this.book.savedCount} / ${this.config.session.maxClips}`);
   }
 
   private saveClip(index: number): void {
@@ -1395,7 +1396,7 @@ export class Session {
     this.shell.stage.innerHTML = this.frame(`
       <section class="card wide">
         ${this.brandLockup()}
-        <h1>${esc(status === 'complete' ? (this.handoffUrl ? this.config.copy.returning : this.config.copy.completeHeading) : 'Session ended')}</h1>
+        <h1>${esc(status === 'complete' ? (this.handoffUrl ? this.config.copy.returning : this.config.copy.completeHeading) : bi('Session ended'))}</h1>
         ${returning}
         <div class="summary">${rows}</div>
         <div class="row">
@@ -1412,7 +1413,7 @@ export class Session {
     this.shell.stage.innerHTML = this.frame(`
       <section class="card">
         ${this.brandLockup()}
-        <h1>Cannot continue</h1>
+        <h1>${esc(bi('Cannot continue'))}</h1>
         <p>${esc(message)}</p>
         ${back}
       </section>`);
@@ -1547,36 +1548,36 @@ export class Session {
     const timer = this.q('[data-timer]');
     if (timer) timer.textContent = formatRemaining(this.storeEndAt - now);
     const prompt = this.q('[data-prompt]');
-    if (prompt) prompt.textContent = this.prompt.text;
+    if (prompt) setText(prompt, this.prompt.text);
     const joint = this.q('[data-joint]');
     if (joint) {
       const show = !!this.jointPrompt && this.jointPrompt.until > now;
       joint.hidden = !show;
-      joint.textContent = show ? this.jointPrompt?.text ?? '' : '';
+      setText(joint, show ? this.jointPrompt?.text ?? '' : '');
     }
     const lighting = this.q('[data-lighting]');
-    if (lighting) lighting.textContent = `Room: ${light.label}`;
+    if (lighting) setText(lighting, `Room: ${light.label}\n房間燈光：${ZH[light.label] ?? light.label}`);
     const store = this.q('.store');
     if (store) store.dataset.light = light.id;
     this.markEffects(this.storeState.effects);
     this.refreshEffectArms(now);
     const look = this.q('[data-look]');
     const hint = this.storeState.hint && this.storeState.hintUntil > now ? this.storeState.hint : '';
-    if (look) look.textContent = hint || lookText(this.storeState, this.config.catalog, this.config.copy.yourLookEmpty);
+    if (look) setText(look, hint || lookText(this.storeState, this.config.catalog, this.config.copy.yourLookEmpty));
     const stage = this.q<HTMLElement>('[data-partner-stage]');
     if (stage) stage.dataset.pose = this.pose;
     const toast = this.q('[data-toast]');
     if (toast) {
       const show = !!this.toast && this.toast.until > now;
       toast.hidden = !show;
-      toast.textContent = show ? this.toast?.text ?? '' : '';
+      setText(toast, show ? this.toast?.text ?? '' : '');
     }
     this.showEmoji('[data-self-emoji]', this.selfEmoji, now);
     this.showEmoji('[data-partner-emoji]', this.partnerEmoji, now);
     const left = this.q('[data-clip-left]');
     if (left) left.textContent = String(Math.max(0, this.config.session.maxClips - this.book.marks.length));
     const msg = this.q('[data-clip-msg]');
-    if (msg) msg.textContent = this.clipMessage;
+    if (msg) setText(msg, this.clipMessage);
     const discards = this.q('[data-discards]');
     if (discards) {
       discards.innerHTML = this.clipMessage
@@ -1633,13 +1634,13 @@ export class Session {
     const light = this.config.session.lighting[state.lightingIndex % this.config.session.lighting.length];
     this.shell.stage.style.background = light.bg;
     const lighting = this.q('[data-lighting]');
-    if (lighting) lighting.textContent = `Room: ${light.label}`;
+    if (lighting) setText(lighting, `Room: ${light.label}\n房間燈光：${ZH[light.label] ?? light.label}`);
     const store = this.q('.store');
     if (store) store.dataset.light = light.id;
     this.markEffects(state.effects);
     this.refreshEffectArms(performance.now());
     const look = this.q('[data-look]');
-    if (look) look.textContent = lookText(state, this.config.catalog, this.config.copy.yourLookEmpty);
+    if (look) setText(look, lookText(state, this.config.catalog, this.config.copy.yourLookEmpty));
     this.paintSwatches(state);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
@@ -1654,7 +1655,7 @@ export class Session {
     if (!node) return;
     const show = !!emoji && emoji.until > now;
     node.hidden = !show;
-    node.textContent = show ? emoji?.code ?? '' : '';
+    setText(node, show ? emoji?.code ?? '' : '');
   }
 
   private paintIcons(): void {
@@ -1947,9 +1948,9 @@ export class Session {
       const state = node.querySelector('[data-effect-state]');
       if (!state || !node.dataset.effect) return;
       const name = node.dataset.effect as EffectName;
-      if (matched && attempt?.name === name) state.textContent = 'Matched';
-      else if (pending) state.textContent = attempt?.by === 'partner' ? 'Partner picked · pinch' : 'Waiting for partner';
-      else state.textContent = 'Pinch';
+      if (matched && attempt?.name === name) setText(state, bi('Matched'));
+      else if (pending) setText(state, bi(attempt?.by === 'partner' ? 'Partner picked · pinch' : 'Waiting for partner'));
+      else setText(state, bi('Pinch'));
     });
     if (matched) this.sawArmed = false;
     else if (fresh) this.sawArmed = true;
@@ -1963,11 +1964,12 @@ export class Session {
       const show = (!solo && fresh && !!attempt) || missed;
       banner.hidden = !show;
       const seconds = Math.round(this.config.gestures.effectWindowMs / 1000);
-      if (missed) banner.textContent = 'Missed — pinch it together again';
+      if (missed) setText(banner, bi('Missed — pinch it together again'));
       else if (show && attempt) {
-        banner.textContent = attempt.by === 'partner'
-          ? `Partner picked ${effectTitle(attempt.name)} — pinch it within ${seconds} s`
-          : `${effectTitle(attempt.name)} — your partner must pinch it within ${seconds} s`;
+        const zhName = ZH[effectTitle(attempt.name)] ?? effectTitle(attempt.name);
+        setText(banner, attempt.by === 'partner'
+          ? `Partner picked ${effectTitle(attempt.name)} — pinch it within ${seconds} s\n夥伴選了${zhName}，請在 ${seconds} 秒內捏它`
+          : `${effectTitle(attempt.name)} — your partner must pinch it within ${seconds} s\n${zhName}：夥伴需在 ${seconds} 秒內也捏它`);
       }
     }
     const match = this.q('[data-match]');
@@ -1978,13 +1980,13 @@ export class Session {
     }
     if (matched) {
       match.hidden = false;
-      match.textContent = 'Matched';
+      setText(match, bi('Matched'));
     } else if (fresh && attempt) {
       match.hidden = false;
-      match.textContent = attempt.by === 'partner' ? `Partner picked ${effectTitle(attempt.name)}` : 'Waiting for partner';
+      setText(match, attempt.by === 'partner' ? `Partner picked ${effectTitle(attempt.name)}\n夥伴選了${ZH[effectTitle(attempt.name)] ?? ''}` : bi('Waiting for partner'));
     } else {
       match.hidden = true;
-      match.textContent = '';
+      setText(match, '');
     }
   }
 
@@ -2121,7 +2123,7 @@ export class Session {
       if (!box) continue;
       const item = itemById(this.config.catalog, state.worn[rail]);
       if (!item) {
-        box.innerHTML = `<span class="rail-colors-empty">${rail === 'sunglasses' ? 'Left hand: color' : 'Right hand: color'}</span>`;
+        box.innerHTML = `<span class="rail-colors-empty">${esc(bi(rail === 'sunglasses' ? 'Left hand: color' : 'Right hand: color'))}</span>`;
         continue;
       }
       const index = state.colorIndex[item.id] ?? 0;
@@ -2131,7 +2133,7 @@ export class Session {
           : color.hex;
         return `<button type="button" class="swatch${colorIndex === index ? ' is-on' : ''}" data-swatch="${esc(item.id)}|${colorIndex}" style="background:${esc(background)}" aria-label="${esc(item.name)} ${esc(color.label)}"></button>`;
       }).join('');
-      box.innerHTML = `<div class="swatch-row">${buttons}<span>${esc(item.colors[index]?.label ?? '')}</span></div>`;
+      box.innerHTML = `<div class="swatch-row">${buttons}<span>${esc(bi(item.colors[index]?.label ?? ''))}</span></div>`;
     }
   }
 
@@ -2220,7 +2222,7 @@ export class Session {
 
   private micControl(): string {
     if (!this.liveAudio) return '';
-    return `<button type="button" class="mic-toggle" data-mic="1">Mic on</button><p class="speaking" data-speaking hidden>Speaking</p>`;
+    return `<button type="button" class="mic-toggle" data-mic="1">${esc(bi('Mic on'))}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p>`;
   }
 
   private toggleMic(): void {
@@ -2231,7 +2233,7 @@ export class Session {
     });
     const button = this.q('[data-mic]');
     if (button) {
-      button.textContent = this.micOn ? 'Mic on' : 'Mic off';
+      setText(button, bi(this.micOn ? 'Mic on' : 'Mic off'));
       button.classList.toggle('is-off', !this.micOn);
     }
     this.log.push(performance.now(), { type: this.micOn ? 'mic_on' : 'mic_off', actor: 'participant' });
@@ -2261,23 +2263,23 @@ export class Session {
       if (!node) return;
       const on = isSpeaking(samples);
       node.hidden = !on;
-      node.textContent = on ? 'Speaking' : '';
+      setText(node, on ? bi('Speaking') : '');
     }, 120);
   }
 
   private liveBanner(): string {
     if (!this.liveCopy) return '';
-    const room = this.inbound.room ? `<p class="live-room">Room <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max</p>` : '';
-    return `<div class="live-banner"><p data-live-status></p>${room}<div class="live-share" data-live-share hidden><p class="live-link" data-live-link></p><button type="button" class="live-copy" data-copy-link="1">Copy link</button></div></div>`;
+    const room = this.inbound.room ? `<p class="live-room">Room 房間 <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max 最多兩人</p>` : '';
+    return `<div class="live-banner"><p data-live-status></p>${room}<div class="live-share" data-live-share hidden><p class="live-link" data-live-link></p><button type="button" class="live-copy" data-copy-link="1">${esc(bi('Copy link'))}</button></div></div>`;
   }
 
   private liveStatusText(): string {
     if (!this.liveCopy) return '';
-    if (this.liveStatus.state === 'waiting') return 'Waiting for your partner. Send them this link:';
-    if (this.liveStatus.state === 'connecting') return 'Connecting…';
-    if (this.liveStatus.state === 'connected') return 'Connected';
-    if (this.liveStatus.state === 'reconnecting') return 'Partner disconnected. Reconnecting…';
-    if (this.liveStatus.state === 'full') return 'This room already has two people.';
+    if (this.liveStatus.state === 'waiting') return bi('Waiting for your partner. Send them this link:');
+    if (this.liveStatus.state === 'connecting') return bi('Connecting…');
+    if (this.liveStatus.state === 'connected') return bi('Connected');
+    if (this.liveStatus.state === 'reconnecting') return bi('Partner disconnected. Reconnecting…');
+    if (this.liveStatus.state === 'full') return bi('This room already has two people.');
     return this.liveStatus.message;
   }
 
@@ -2285,11 +2287,11 @@ export class Session {
     if (!this.shareLink) return;
     try {
       await navigator.clipboard.writeText(this.shareLink);
-      button.textContent = 'Copied';
+      setText(button, bi('Copied'));
     } catch {
-      button.textContent = 'Select the link and copy it';
+      setText(button, bi('Select the link and copy it'));
     }
-    window.setTimeout(() => { button.textContent = 'Copy link'; }, 2000);
+    window.setTimeout(() => { setText(button, bi('Copy link')); }, 2000);
   }
 
   private paintLiveStatus(): void {
@@ -2302,11 +2304,11 @@ export class Session {
     });
     this.shell.stage.querySelectorAll<HTMLElement>('[data-live-status]').forEach((node) => {
       node.hidden = !text;
-      node.textContent = text;
+      setText(node, text);
     });
     this.shell.stage.querySelectorAll<HTMLElement>('[data-live-link]').forEach((node) => {
       node.hidden = !link;
-      node.textContent = link;
+      setText(node, link);
     });
     this.paintDebug();
   }
@@ -2444,7 +2446,7 @@ export class Session {
   }
 
   private mirrorHtml(): string {
-    const badge = this.inbound.sim ? '<p class="sim-badge">Simulation mode: no camera</p>' : '';
+    const badge = this.inbound.sim ? `<p class="sim-badge">${esc(bi('Simulation mode: no camera'))}</p>` : '';
     return `<video class="camera" playsinline autoplay muted></video><canvas data-mirror></canvas><div class="labels" data-labels></div><p class="lost" data-lost hidden>${esc(this.config.copy.trackingLost)}</p>${badge}`;
   }
 
@@ -2491,7 +2493,15 @@ function pinchSpan(landmarks: { x: number; y: number }[]): number {
 }
 
 function esc(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+  const safe = value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+  // Bilingual text arrives as "English\n中文": the Chinese line renders under the English one.
+  const [first, ...rest] = safe.split('\n');
+  return rest.length ? `${first}${rest.map((line) => `<span class="zh">${line}</span>`).join('')}` : first;
+}
+
+/** Set bilingual text on a node (the Chinese line goes under the English line). */
+function setText(node: Element, text: string): void {
+  node.innerHTML = esc(text);
 }
 
 function clamp01(value: number): number {

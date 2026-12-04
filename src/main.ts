@@ -29,7 +29,7 @@ async function boot(): Promise<void> {
     session.mount(root);
     session.start();
   } catch (error) {
-    root.textContent = error instanceof Error ? error.message : 'The study files could not be loaded.';
+    root.textContent = error instanceof Error ? error.message : 'The study files could not be loaded. 實驗檔案無法載入。';
   }
 }
 

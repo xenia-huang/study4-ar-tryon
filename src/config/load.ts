@@ -1,5 +1,6 @@
 import type { AppConfig } from '../types';
 import { assetUrl } from '../util';
+import { biDeep } from '../i18n';
 
 const FILES = [
   'brand.json',
@@ -29,6 +30,6 @@ export async function loadConfig(): Promise<AppConfig> {
     session: map['session.json'] as AppConfig['session'],
     prompts: map['prompts.json'] as AppConfig['prompts'],
     script: map['partner-script.json'] as AppConfig['script'],
-    copy: map['copy.json'] as AppConfig['copy'],
+    copy: biDeep(map['copy.json'] as AppConfig['copy']),
   };
 }
