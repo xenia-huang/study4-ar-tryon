@@ -394,9 +394,9 @@ describe('grab and wear', () => {
     ]);
     expect(point).not.toBeNull();
     expect(point!.x).toBeGreaterThan(0.85);
-    const hats = { id: 'hat-fedora', x: 0.8, y: 0.3, w: 0.16, h: 0.2 };
+    const hats = { id: 'hat-newsboy', x: 0.8, y: 0.3, w: 0.16, h: 0.2 };
     const glasses = { id: 'sunglass-aviator', x: 0.04, y: 0.3, w: 0.16, h: 0.2 };
-    expect(hitShelf(point!.x, point!.y, [glasses, hats], 0.04)).toBe('hat-fedora');
+    expect(hitShelf(point!.x, point!.y, [glasses, hats], 0.04)).toBe('hat-newsboy');
     expect(hitShelf(0.08, point!.y, [glasses, hats], 0.04)).toBe('sunglass-aviator');
   });
 
@@ -408,17 +408,17 @@ describe('grab and wear', () => {
     expect(worn).toMatchObject({ carrying: null, event: 'wear', itemId: 'hat-cap' });
     const dropped = stepCarry({ carrying: 'hat-cap', point: { x: 0.1, y: 0.8, dist: 0.12 }, hit: null, onFace: false, closeDist: 0.045, openDist: 0.07 });
     expect(dropped.event).toBe('drop');
-    const lifted = stepCarry({ carrying: null, point: close, hit: null, wornHit: 'hat-fedora', onFace: true, closeDist: 0.045, openDist: 0.07 });
-    expect(lifted).toMatchObject({ carrying: 'hat-fedora', fromWorn: true, event: 'grab' });
-    const removed = stepCarry({ carrying: 'hat-fedora', fromWorn: true, point: { x: 0.1, y: 0.85, dist: 0.12 }, hit: 'hat-cap', onFace: false, closeDist: 0.045, openDist: 0.07 });
-    expect(removed).toMatchObject({ event: 'remove', itemId: 'hat-fedora', carrying: null });
-    const kept = stepCarry({ carrying: 'hat-fedora', fromWorn: true, point: { x: 0.5, y: 0.3, dist: 0.12 }, hit: null, onFace: true, closeDist: 0.045, openDist: 0.07 });
+    const lifted = stepCarry({ carrying: null, point: close, hit: null, wornHit: 'hat-newsboy', onFace: true, closeDist: 0.045, openDist: 0.07 });
+    expect(lifted).toMatchObject({ carrying: 'hat-newsboy', fromWorn: true, event: 'grab' });
+    const removed = stepCarry({ carrying: 'hat-newsboy', fromWorn: true, point: { x: 0.1, y: 0.85, dist: 0.12 }, hit: 'hat-cap', onFace: false, closeDist: 0.045, openDist: 0.07 });
+    expect(removed).toMatchObject({ event: 'remove', itemId: 'hat-newsboy', carrying: null });
+    const kept = stepCarry({ carrying: 'hat-newsboy', fromWorn: true, point: { x: 0.5, y: 0.3, dist: 0.12 }, hit: null, onFace: true, closeDist: 0.045, openDist: 0.07 });
     expect(kept.event).toBeNull();
     const state = createStoreState();
     wearSlot(state, catalog, 'hat-cap');
     wearSlot(state, catalog, 'sunglass-aviator');
-    wearSlot(state, catalog, 'hat-fedora');
-    expect(state.worn).toEqual({ sunglasses: 'sunglass-aviator', hats: 'hat-fedora' });
+    wearSlot(state, catalog, 'hat-newsboy');
+    expect(state.worn).toEqual({ sunglasses: 'sunglass-aviator', hats: 'hat-newsboy' });
   });
 
   it('gives every item three colors and keeps the photo as the first swatch', () => {
@@ -434,18 +434,18 @@ describe('grab and wear', () => {
     }
     expect(catalog.sunglasses.find((item) => item.id === 'sunglass-sport')?.colors.map((color) => color.label)).toEqual(['Blue mirror', 'Black', 'Silver mirror']);
     expect(catalog.hats.find((item) => item.id === 'hat-beret')?.colors.map((color) => color.label)).toEqual(['Brown', 'Black', 'Burgundy']);
-    expect(catalog.hats.find((item) => item.id === 'hat-beanie')?.colors.map((color) => color.label)).toEqual(['Green', 'Grey', 'Black']);
+    expect(catalog.hats.find((item) => item.id === 'hat-beanie')?.colors.map((color) => color.label)).toEqual(['Charcoal', 'Green', 'Burgundy']);
     expect(catalog.hats.find((item) => item.id === 'hat-western')?.colors.map((color) => color.label)).toEqual(['Brown', 'Tan', 'Black']);
     const state = createStoreState();
-    wearSlot(state, catalog, 'hat-fedora');
-    const next = setColorIntent(state, catalog, 'hat-fedora', 1);
-    expect(next).toMatchObject({ action: 'color', to: 'black', colorIndex: 1 });
-    expect(setColorIntent(state, catalog, 'hat-fedora', 0).noop).toBe(true);
-    applyIntent(state, setColorIntent(state, catalog, 'hat-fedora', 2), catalog);
+    wearSlot(state, catalog, 'hat-newsboy');
+    const next = setColorIntent(state, catalog, 'hat-newsboy', 1);
+    expect(next).toMatchObject({ action: 'color', to: 'grey', colorIndex: 1 });
+    expect(setColorIntent(state, catalog, 'hat-newsboy', 0).noop).toBe(true);
+    applyIntent(state, setColorIntent(state, catalog, 'hat-newsboy', 2), catalog);
     wearSlot(state, catalog, 'hat-cap');
-    wearSlot(state, catalog, 'hat-fedora');
-    expect(state.colorIndex['hat-fedora']).toBe(2);
-    expect(state.worn.hats).toBe('hat-fedora');
+    wearSlot(state, catalog, 'hat-newsboy');
+    expect(state.colorIndex['hat-newsboy']).toBe(2);
+    expect(state.worn.hats).toBe('hat-newsboy');
   });
 });
 
@@ -530,7 +530,7 @@ describe('store, clips, tracking, log', () => {
     const before = state.lightingIndex;
     applyIntent(state, lightingIntent(state, session), catalog);
     expect(state.lightingIndex).toBe((before + 1) % session.lighting.length);
-    expect(session.lighting.map((item) => item.label)).toEqual(['Warm', 'Neutral', 'Cool', 'Bright']);
+    expect(session.lighting.map((item) => item.label)).toEqual(['Neutral', 'Warm', 'Cool', 'Bright']);
     applyIntent(state, pinchIntent(state, catalog, 'hat-beret'), catalog);
     expect(state.worn.hats).toBeNull();
     const browse = browseIntent(state, catalog, 'hats', 'next');

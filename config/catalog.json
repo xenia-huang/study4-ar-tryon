@@ -189,126 +189,6 @@
   ],
   "hats": [
     {
-      "id": "hat-cap",
-      "name": "Cap",
-      "category": "hats",
-      "asset": "assets/products/hat-cap.png",
-      "colors": [
-        {
-          "id": "black",
-          "label": "Black",
-          "hex": "#1c1c1c"
-        },
-        {
-          "id": "khaki",
-          "label": "Khaki",
-          "hex": "#c2ae78"
-        },
-        {
-          "id": "navy",
-          "label": "Navy",
-          "hex": "#2c3e62"
-        }
-      ],
-      "anchor": [
-        0.5,
-        0.62
-      ],
-      "assetColor": "#1c1c1c",
-      "brim": 0.96,
-      "wearScale": 1.15
-    },
-    {
-      "id": "hat-fedora",
-      "name": "Fedora",
-      "category": "hats",
-      "asset": "assets/products/hat-fedora.png",
-      "colors": [
-        {
-          "id": "gray",
-          "label": "Gray",
-          "hex": "#6a6868"
-        },
-        {
-          "id": "black",
-          "label": "Black",
-          "hex": "#2a2a2a"
-        },
-        {
-          "id": "khaki",
-          "label": "Khaki",
-          "hex": "#c2ae78"
-        }
-      ],
-      "anchor": [
-        0.5,
-        0.58
-      ],
-      "assetColor": "#6a6868",
-      "brim": 0.96,
-      "wearScale": 1.32
-    },
-    {
-      "id": "hat-beanie",
-      "name": "Beanie",
-      "category": "hats",
-      "asset": "assets/products/hat-beanie.png",
-      "colors": [
-        {
-          "id": "green",
-          "label": "Green",
-          "hex": "#1b4d32"
-        },
-        {
-          "id": "grey",
-          "label": "Grey",
-          "hex": "#8d9096"
-        },
-        {
-          "id": "black",
-          "label": "Black",
-          "hex": "#2a2a2a"
-        }
-      ],
-      "anchor": [
-        0.5,
-        0.84
-      ],
-      "assetColor": "#1b4d32",
-      "brim": 0.97,
-      "wearScale": 1.02
-    },
-    {
-      "id": "hat-bucket",
-      "name": "Bucket hat",
-      "category": "hats",
-      "asset": "assets/products/hat-bucket.png",
-      "colors": [
-        {
-          "id": "navy",
-          "label": "Navy",
-          "hex": "#1a2744"
-        },
-        {
-          "id": "khaki",
-          "label": "Khaki",
-          "hex": "#c2ae78"
-        },
-        {
-          "id": "black",
-          "label": "Black",
-          "hex": "#2a2a2a"
-        }
-      ],
-      "anchor": [
-        0.5,
-        0.46
-      ],
-      "assetColor": "#1a2744",
-      "brim": 0.95,
-      "wearScale": 1.28
-    },
-    {
       "id": "hat-western",
       "name": "Western",
       "category": "hats",
@@ -317,7 +197,7 @@
         {
           "id": "brown",
           "label": "Brown",
-          "hex": "#6b3e28"
+          "hex": "#542d1d"
         },
         {
           "id": "tan",
@@ -332,11 +212,131 @@
       ],
       "anchor": [
         0.5,
-        0.48
+        0.72
       ],
-      "assetColor": "#6b3e28",
+      "assetColor": "#542d1d",
+      "brim": 0.72,
+      "wearScale": 1.45
+    },
+    {
+      "id": "hat-newsboy",
+      "name": "Newsboy",
+      "category": "hats",
+      "asset": "assets/products/hat-newsboy.png",
+      "colors": [
+        {
+          "id": "tweed",
+          "label": "Brown tweed",
+          "hex": "#755d4c"
+        },
+        {
+          "id": "grey",
+          "label": "Grey tweed",
+          "hex": "#8d9096"
+        },
+        {
+          "id": "navy",
+          "label": "Navy tweed",
+          "hex": "#2c3e62"
+        }
+      ],
+      "anchor": [
+        0.5,
+        0.8
+      ],
+      "assetColor": "#755d4c",
+      "brim": 0.8,
+      "wearScale": 1.2
+    },
+    {
+      "id": "hat-cap",
+      "name": "Cap",
+      "category": "hats",
+      "asset": "assets/products/hat-cap.png",
+      "colors": [
+        {
+          "id": "black",
+          "label": "Black",
+          "hex": "#2e2d2d"
+        },
+        {
+          "id": "khaki",
+          "label": "Khaki",
+          "hex": "#c2ae78"
+        },
+        {
+          "id": "navy",
+          "label": "Navy",
+          "hex": "#2c3e62"
+        }
+      ],
+      "anchor": [
+        0.5,
+        0.74
+      ],
+      "assetColor": "#2e2d2d",
+      "brim": 0.74,
+      "wearScale": 1.2
+    },
+    {
+      "id": "hat-bucket",
+      "name": "Bucket hat",
+      "category": "hats",
+      "asset": "assets/products/hat-bucket.png",
+      "colors": [
+        {
+          "id": "cream",
+          "label": "Cream",
+          "hex": "#e2ceba"
+        },
+        {
+          "id": "olive",
+          "label": "Olive",
+          "hex": "#6b6b3e"
+        },
+        {
+          "id": "black",
+          "label": "Black",
+          "hex": "#2a2a2a"
+        }
+      ],
+      "anchor": [
+        0.5,
+        0.72
+      ],
+      "assetColor": "#e2ceba",
+      "brim": 0.72,
+      "wearScale": 1.3
+    },
+    {
+      "id": "hat-beanie",
+      "name": "Beanie",
+      "category": "hats",
+      "asset": "assets/products/hat-beanie.png",
+      "colors": [
+        {
+          "id": "charcoal",
+          "label": "Charcoal",
+          "hex": "#2a2a2d"
+        },
+        {
+          "id": "green",
+          "label": "Green",
+          "hex": "#1b4d32"
+        },
+        {
+          "id": "burgundy",
+          "label": "Burgundy",
+          "hex": "#7d3048"
+        }
+      ],
+      "anchor": [
+        0.5,
+        0.95
+      ],
+      "assetColor": "#2a2a2d",
       "brim": 0.95,
-      "wearScale": 1.32
+      "wearScale": 1.05
     },
     {
       "id": "hat-beret",
@@ -347,7 +347,7 @@
         {
           "id": "brown",
           "label": "Brown",
-          "hex": "#6b3a22"
+          "hex": "#412015"
         },
         {
           "id": "black",
@@ -362,11 +362,11 @@
       ],
       "anchor": [
         0.5,
-        0.8
+        0.9
       ],
-      "assetColor": "#6b3a22",
-      "brim": 0.96,
-      "wearScale": 1.18
+      "assetColor": "#412015",
+      "brim": 0.9,
+      "wearScale": 1.2
     }
   ]
 }
