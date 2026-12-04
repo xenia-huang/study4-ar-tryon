@@ -33,6 +33,22 @@ export function paintCatalogItem(ctx: CanvasRenderingContext2D, item: CatalogIte
   paintItem(ctx, item.id, hex, size);
 }
 
+/** Rail thumbnail: product art scaled to fit a w×h box, centered on the origin. */
+export function paintCatalogIcon(ctx: CanvasRenderingContext2D, item: CatalogItem, hex: string, w: number, h: number): void {
+  if (item.asset && !item.asset.toLowerCase().endsWith('.glb')) {
+    const img = imageFor(item.asset);
+    if (img.complete && img.naturalWidth > 0) {
+      const source = sourceForColor(img, item, hex);
+      const scale = Math.min(w / source.width, h / source.height);
+      const dw = source.width * scale;
+      const dh = source.height * scale;
+      ctx.drawImage(source, -dw / 2, -dh / 2, dw, dh);
+      return;
+    }
+  }
+  paintItem(ctx, item.id, hex, w);
+}
+
 function drawProduct(ctx: CanvasRenderingContext2D, img: HTMLImageElement, item: CatalogItem, hex: string, size: number): void {
   const source = sourceForColor(img, item, hex);
   const aspect = source.height / source.width;

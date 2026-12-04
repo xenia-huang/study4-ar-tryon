@@ -10,7 +10,7 @@ import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from 
 import { confirmGesture, confirmLabel, effectTitle, freshEffectClock, soloStepPrompt, stepEffect, type EffectClock } from '../effects/activate';
 import { reactiveDelayMs, type PendingEffect } from '../effects/match';
 import { simLandmarks } from '../sim/face';
-import { paintCatalogItem } from '../store/drawItems';
+import { paintCatalogIcon, paintCatalogItem } from '../store/drawItems';
 import { faceReleaseZone, hitShelf, mirroredPinch, overFace, stepCarry, type ShelfRect } from '../store/grab';
 import { MirrorView } from '../store/mirror';
 import {
@@ -1440,8 +1440,8 @@ export class Session {
       if (!ctx || !color) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.save();
-      ctx.translate(canvas.width / 2, canvas.height / 2 + 6);
-      paintCatalogItem(ctx, item, color.hex, canvas.width * 0.9);
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      paintCatalogIcon(ctx, item, color.hex, canvas.width * 0.9, canvas.height * 0.9);
       ctx.restore();
     });
   }
