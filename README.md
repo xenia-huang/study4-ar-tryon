@@ -255,3 +255,9 @@ src/gestures/           hand-landmark recognizer
 src/tracking/           MediaPipe wrapper and loss clock
 src/clips/              in-memory recorder and the 3-clip book
 ```
+
+## Video tutorial
+
+`config/session.json` → `tutorialMode: "video"` (default) shows `public/assets/tutorial/gesture_tutorial.mp4` after the webcam check instead of the hands-on practice. Continue unlocks when the video ends; skipping ahead is blocked, replay is allowed. Events: `tutorial_start` (mode video), `tutorial_video_ended`, `tutorial_video_replay`, `tutorial_complete`. Set `tutorialMode: "practice"` to bring back the hands-on tutorial.
+
+The video is filmed from sim mode by `tools/tutorial-video/film.mjs` (dev server on port 4173, then encode each scene folder with ffmpeg).

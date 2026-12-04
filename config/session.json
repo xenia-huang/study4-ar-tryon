@@ -1,7 +1,14 @@
 {
   "partnerLabel": "Partner",
-  "emoji": ["👍", "😍", "😂", "👏"],
+  "emoji": [
+    "\ud83d\udc4d",
+    "\ud83d\ude0d",
+    "\ud83d\ude02",
+    "\ud83d\udc4f"
+  ],
   "storeDurationMs": 300000,
+  "tutorialMode": "video",
+  "tutorialVideo": "assets/tutorial/gesture_tutorial.mp4",
   "tutorialHelpMs": 90000,
   "tutorialSkipMs": 150000,
   "interstitialMs": 12000,

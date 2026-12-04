@@ -4,6 +4,7 @@ export type Phase =
   | 'consent'
   | 'webcam'
   | 'tutorial'
+  | 'tutorial_video'
   | 'interstitial'
   | 'store'
   | 'clips'
@@ -113,6 +114,9 @@ export interface SessionConfig {
   partnerLabel: string;
   emoji: string[];
   storeDurationMs: number;
+  /** 'video': watch the gesture video instead of the hands-on practice. */
+  tutorialMode?: 'video' | 'practice';
+  tutorialVideo?: string;
   tutorialHelpMs: number;
   tutorialSkipMs: number;
   interstitialMs: number;
@@ -175,6 +179,10 @@ export interface CopyConfig {
   widen: string;
   nothingToColor: string;
   nothingToColorGlasses: string;
+  tutorialVideoTitle: string;
+  tutorialVideoBody: string;
+  tutorialVideoReplay: string;
+  tutorialVideoWait: string;
   nothingToColorHat: string;
   stageEmpty: string;
   clipFull: string;
