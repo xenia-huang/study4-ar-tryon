@@ -33,6 +33,7 @@
   "interstitial": "You will now enter the store for five minutes.",
   "interstitialPartner": "A partner will be in the store with you.",
   "practiceEyebrow": "Practice",
+  "effectCues": ["Spotlight", "Window display", "Light show"],
   "tutorialSteps": [
     {
       "gesture": "swipe",

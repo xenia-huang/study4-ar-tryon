@@ -123,8 +123,25 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
-.store { height: 100%; display: grid; grid-template-rows: 72px minmax(0, 1fr) 158px; padding: 12px 16px 10px; position: relative; }
-.topbar { display: grid; grid-template-columns: 230px 1fr 210px; align-items: center; gap: 12px; }
+.store {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 6px;
+  padding: 10px 14px 8px;
+  position: relative;
+  min-height: 0;
+}
+.topbar { display: grid; grid-template-columns: 200px minmax(0, 1fr) 280px; align-items: center; gap: 10px; max-height: 108px; overflow: hidden; }
+.effect-cues { display: flex; justify-content: center; gap: 8px; align-items: center; min-height: 26px; }
+.effect-cues span {
+  background: white;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
 .top-center { display: flex; justify-content: center; align-items: center; gap: 10px; }
 .timer { background: #1c1c1c; color: white; border-radius: 999px; padding: 6px 12px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .prompts { display: grid; gap: 4px; }
@@ -152,11 +169,11 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   padding: 4px 4px 6px;
   min-height: 0;
 }
-.item canvas { width: 100%; height: 64px; }
+.item canvas { width: 100%; height: 100%; max-height: 56px; min-height: 0; object-fit: contain; }
 .item span { font-size: 12px; color: var(--inkSoft); }
 .item.is-selected { border-color: var(--select); border-style: dashed; }
 .item.is-worn { border-color: var(--accent); border-style: solid; box-shadow: inset 0 0 0 1px var(--accent); }
-.bottom { display: grid; grid-template-columns: 280px minmax(0, 1fr) 210px; gap: 12px; align-items: end; }
+.bottom { display: grid; grid-template-columns: 240px minmax(0, 1fr) 200px; gap: 10px; align-items: end; max-height: 150px; }
 .is-individual .bottom { grid-template-columns: 300px minmax(0, 1fr); }
 .your-look h2, .partner-top { text-align: left; }
 .your-look p { color: var(--inkSoft); margin-top: 4px; min-height: 2.4em; }
@@ -164,7 +181,7 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .stage-wrap { display: grid; justify-items: center; gap: 8px; }
 .stage-oval {
   width: min(420px, 100%);
-  height: 74px;
+  height: 64px;
   border-radius: 50%;
   background: var(--stage);
   box-shadow: 0 10px 18px rgba(80, 55, 30, 0.16);
@@ -193,7 +210,7 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .partner-top { width: 100%; display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: #2ea86a; box-shadow: 0 0 0 4px rgba(46, 168, 106, 0.15); }
-.avatar { width: 120px; height: 112px; }
+.avatar { width: 108px; height: 96px; }
 .avatar svg { width: 100%; height: 100%; }
 .avatar .arm, .avatar .body, .avatar .head { fill: none; stroke: #8d9398; stroke-width: 8; stroke-linecap: round; }
 .avatar .head { fill: #8d9398; stroke: none; }
@@ -205,7 +222,10 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .avatar.pose-pinch .arm.r { transform: rotate(-70deg); }
 .toast, .float-emoji { position: absolute; left: 12px; bottom: 8px; background: white; border-radius: 999px; padding: 3px 8px; font-size: 12px; }
 .float-emoji { font-size: 20px; right: 8px; left: auto; }
-.clip-row { position: absolute; left: 24px; bottom: 108px; display: flex; gap: 8px; align-items: center; z-index: 2; }
+.mirror .clip-row { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; align-items: center; z-index: 2; }
+.step-body { color: var(--inkSoft); font-size: 13px; line-height: 1.3; }
+.practice-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.practice-actions .primary, .practice-actions .ghost { padding: 8px 12px; }
 .clip-row button, .clip-row [data-discards] button {
   border: 0; background: white; border-radius: 999px; padding: 8px 12px;
 }

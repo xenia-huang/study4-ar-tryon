@@ -216,16 +216,37 @@ export function tryOnPlacement(
 
 function placementFromAnchors(anchors: Anchors): TryOnPlacement {
   const faceW = anchors.faceWidth;
-  const hatWidth = faceW * 1.15;
-  const headTop = (anchors.foreheadY + anchors.eyeY) / 2 + faceW * 0.02 - faceW * 0.5;
+  const hatWidth = faceW * 1.12;
+  // Outer-canthus distance is already most of a frame. 2.5× that span covered the forehead.
+  const glassesWidth = Math.min(faceW * 1.18, Math.max(faceW * 0.86, anchors.eyeSpan * 1.38));
   return {
-    glassesX: anchors.eyeX + anchors.yaw * 10,
+    glassesX: anchors.eyeX + anchors.yaw * faceW * 0.08,
     glassesY: anchors.eyeY,
-    glassesWidth: Math.max(faceW * 0.92, anchors.eyeSpan * 2.5),
+    glassesWidth,
     hatX: anchors.eyeX + anchors.yaw * faceW * 0.06,
-    hatY: headTop + hatWidth * 0.16,
+    hatY: anchors.foreheadY + faceW * 0.04,
     hatWidth,
   };
+}
+
+/**
+ * Angle of the eye line, folded into (-π/2, π/2).
+ * Landmark 33 is the subject's left eye. On an unmirrored webcam it usually sits to the
+ * image-right of landmark 263, so the raw atan2 is near 0. If that order is reversed,
+ * atan2 returns π and a later rotate() turns every product upside down. Folding keeps
+ * the same line upright. The canvas mirrors with scale(-1, 1) before this rotation, and
+ * the face pixels are in that same transform, so the sign is applied as-is.
+ */
+export function uprightRoll(left: { x: number; y: number }, right: { x: number; y: number }): number {
+  let roll = Math.atan2(left.y - right.y, left.x - right.x);
+  if (roll > Math.PI / 2) roll -= Math.PI;
+  else if (roll < -Math.PI / 2) roll += Math.PI;
+  return roll;
+}
+
+/** Roll used to seat products, or null when the landmark set is too short. */
+export function faceRoll(landmarks: { x: number; y: number }[], width: number, height: number): number | null {
+  return readAnchors(landmarks, width, height, null)?.roll ?? null;
 }
 
 function readAnchors(
@@ -244,7 +265,7 @@ function readAnchors(
   const cheekR = px(454);
   const eyeX = (left.x + right.x) / 2;
   const eyeY = (left.y + right.y) / 2;
-  const roll = Math.atan2(left.y - right.y, left.x - right.x);
+  const roll = uprightRoll(left, right);
   const faceWidth = Math.hypot(cheekL.x - cheekR.x, cheekL.y - cheekR.y);
   const geometricYaw = faceWidth > 1 ? (nose.x - eyeX) / faceWidth : 0;
   let yaw = geometricYaw;
