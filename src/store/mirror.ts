@@ -3,19 +3,50 @@ import { paintCatalogItem, productAspect } from './drawItems';
 import type { StoreState } from './state';
 import { itemById } from './state';
 
-interface Smoother {
-  value: number;
-  ready: boolean;
+/** One Euro filter. Quiet samples stay steady; a real head turn catches up. */
+class OneEuro {
+  private ready = false;
+  private x = 0;
+  private dx = 0;
+  private t = 0;
+
+  constructor(
+    private readonly minCutoff: number,
+    private readonly beta: number,
+    private readonly dCutoff: number,
+  ) {}
+
+  reset(): void {
+    this.ready = false;
+  }
+
+  filter(value: number, timeMs: number): number {
+    if (!this.ready) {
+      this.ready = true;
+      this.x = value;
+      this.dx = 0;
+      this.t = timeMs;
+      return value;
+    }
+    const dt = Math.max(0.001, (timeMs - this.t) / 1000);
+    this.t = timeMs;
+    if (dt > 0.5) {
+      this.x = value;
+      this.dx = 0;
+      return value;
+    }
+    const derivative = (value - this.x) / dt;
+    const edx = this.dx + smoothingAlpha(dt, this.dCutoff) * (derivative - this.dx);
+    this.dx = edx;
+    const cutoff = this.minCutoff + this.beta * Math.abs(edx);
+    this.x += smoothingAlpha(dt, cutoff) * (value - this.x);
+    return this.x;
+  }
 }
 
-function smooth(slot: Smoother, target: number, alpha: number): number {
-  if (!slot.ready) {
-    slot.ready = true;
-    slot.value = target;
-    return target;
-  }
-  slot.value += alpha * (target - slot.value);
-  return slot.value;
+function smoothingAlpha(dt: number, cutoff: number): number {
+  const tau = 1 / (2 * Math.PI * Math.max(0.01, cutoff));
+  return 1 / (1 + tau / dt);
 }
 
 export interface HitRect {
@@ -45,7 +76,7 @@ export interface MirrorFrame {
 
 export class MirrorView {
   private canvas: HTMLCanvasElement | null = null;
-  private slots: Record<string, Smoother> = {};
+  private euros = new Map<string, OneEuro>();
   private missingSince: number | null = null;
   private hidden = false;
   hitRects: Partial<Record<'sunglasses' | 'hats', HitRect>> = {};
@@ -86,9 +117,7 @@ export class MirrorView {
     if (!anchors) {
       if (this.missingSince == null) this.missingSince = frame.now;
       this.hidden = frame.now - this.missingSince >= frame.hideAfterMs;
-      if (this.hidden) {
-        for (const slot of Object.values(this.slots)) slot.ready = false;
-      }
+      if (this.hidden) this.resetPose();
     } else {
       this.missingSince = null;
       this.hidden = false;
@@ -111,17 +140,28 @@ export class MirrorView {
   }
 
   private drawWorn(ctx: CanvasRenderingContext2D, frame: MirrorFrame, anchors: Anchors, w: number, h: number): void {
-    const alpha = frame.smoothAlpha;
-    const cx = smooth(this.slot('cx'), anchors.eyeX, alpha);
-    const cy = smooth(this.slot('cy'), anchors.eyeY, alpha);
-    const roll = smooth(this.slot('roll'), anchors.roll, alpha);
-    const yaw = smooth(this.slot('yaw'), anchors.yaw, alpha);
-    const faceW = smooth(this.slot('face'), anchors.faceWidth, alpha);
-    const forehead = smooth(this.slot('forehead'), anchors.foreheadY, alpha);
-    const faceH = smooth(this.slot('faceH'), anchors.faceHeight, alpha);
+    const t = frame.now;
+    const cx = this.euro('x', 1.1, 0.02).filter(anchors.eyeX, t);
+    const cy = this.euro('y', 1.1, 0.02).filter(anchors.eyeY, t);
+    const roll = this.euro('roll', 1.1, 0.4).filter(anchors.roll, t);
+    const yaw = this.euro('yaw', 1.1, 0.3).filter(anchors.yaw, t);
+    const faceW = this.euro('face', 1.1, 0.02).filter(anchors.faceWidth, t);
+    const forehead = this.euro('forehead', 1.1, 0.02).filter(anchors.foreheadY, t);
+    const faceH = this.euro('faceH', 1.1, 0.02).filter(anchors.faceHeight, t);
+    const temple = this.euro('temple', 1.1, 0.02).filter(anchors.templeSpan, t);
     const hat = wornItem(frame, 'hats');
     const glasses = wornItem(frame, 'sunglasses');
-    const placed = placementFromAnchors({ ...anchors, eyeX: cx, eyeY: cy, foreheadY: forehead, faceHeight: faceH, roll, yaw, faceWidth: faceW });
+    const placed = placementFromAnchors({
+      ...anchors,
+      eyeX: cx,
+      eyeY: cy,
+      foreheadY: forehead,
+      faceHeight: faceH,
+      roll,
+      yaw,
+      faceWidth: faceW,
+      templeSpan: temple,
+    });
     if (hat && frame.lifting !== hat.id) {
       const color = hat.colors[frame.state.colorIndex[hat.id] ?? 0]?.hex ?? '#333';
       const scale = hat.wearScale ?? 1.2;
@@ -143,7 +183,6 @@ export class MirrorView {
       ctx.save();
       ctx.translate(placed.glassesX, placed.glassesY);
       ctx.rotate(roll);
-      ctx.scale(1 - Math.min(0.4, Math.abs(yaw)) * 0.45, 1);
       paintCatalogItem(ctx, glasses, color, placed.glassesWidth);
       ctx.restore();
       this.hitRects.sunglasses = displayRect(cx, cy, placed.glassesWidth, placed.glassesWidth * 0.4, w, h);
@@ -208,8 +247,17 @@ export class MirrorView {
     }
   }
 
-  private slot(name: string): Smoother {
-    return (this.slots[name] ??= { value: 0, ready: false });
+  private euro(name: string, minCutoff: number, beta: number): OneEuro {
+    let filter = this.euros.get(name);
+    if (!filter) {
+      filter = new OneEuro(minCutoff, beta, 1);
+      this.euros.set(name, filter);
+    }
+    return filter;
+  }
+
+  private resetPose(): void {
+    for (const filter of this.euros.values()) filter.reset();
   }
 }
 
@@ -222,6 +270,8 @@ interface Anchors {
   yaw: number;
   faceWidth: number;
   eyeSpan: number;
+  /** Distance between the temples. A trimmed front-only frame is drawn at this width. */
+  templeSpan: number;
 }
 
 /**
@@ -270,28 +320,41 @@ export function tryOnPlacement(
 function placementFromAnchors(anchors: Anchors): TryOnPlacement {
   const faceW = anchors.faceWidth;
   const hatWidth = faceW * 1.2;
-  // Outer-canthus distance is already most of a frame. 2.5× that span covered the forehead.
-  const glassesWidth = Math.min(faceW * 1.18, Math.max(faceW * 0.86, anchors.eyeSpan * 1.38));
   return {
-    glassesX: anchors.eyeX + anchors.yaw * faceW * 0.08,
+    glassesX: anchors.eyeX,
     glassesY: anchors.eyeY,
-    glassesWidth,
+    glassesWidth: anchors.templeSpan,
     hatX: anchors.eyeX + anchors.yaw * faceW * 0.06,
     hatY: hatOrigin(anchors.foreheadY, anchors.faceHeight, hatWidth, 0.8, 0.86),
     hatWidth,
   };
 }
 
-/**
- * Angle of the eye line, folded into (-π/2, π/2).
- * Landmark 33 is the subject's left eye. On an unmirrored webcam it usually sits to the
- * image-right of landmark 263, so the raw atan2 is near 0. If that order is reversed,
- * atan2 returns π and a later rotate() turns every product upside down. Folding keeps
- * the same line upright. The canvas mirrors with scale(-1, 1) before this rotation, and
- * the face pixels are in that same transform, so the sign is applied as-is.
- */
+/** Fold an angle into (−π/2, π/2) so a swapped eye order cannot flip a product upside down. */
 export function uprightRoll(left: { x: number; y: number }, right: { x: number; y: number }): number {
   let roll = Math.atan2(left.y - right.y, left.x - right.x);
+  if (roll > Math.PI / 2) roll -= Math.PI;
+  else if (roll < -Math.PI / 2) roll += Math.PI;
+  return roll;
+}
+
+/**
+ * Rotation for `ctx.rotate` while the mirror transform `scale(-1, 1)` is active.
+ * `left` and `right` are the outer eye corners in video pixels (landmarks 33 and 263).
+ * The angle is the eye line as seen on the mirror, with the reflection undone so a
+ * level PNG stays parallel to those corners. There is no added offset.
+ * Positive means the viewer's right side of the frame sits lower.
+ */
+export function mirroredEyeRoll(
+  left: { x: number; y: number },
+  right: { x: number; y: number },
+  width: number,
+): number {
+  const a = { x: width - left.x, y: left.y };
+  const b = { x: width - right.x, y: right.y };
+  const [screenLeft, screenRight] = a.x <= b.x ? [a, b] : [b, a];
+  const screen = Math.atan2(screenRight.y - screenLeft.y, screenRight.x - screenLeft.x);
+  let roll = -screen;
   if (roll > Math.PI / 2) roll -= Math.PI;
   else if (roll < -Math.PI / 2) roll += Math.PI;
   return roll;
@@ -319,8 +382,13 @@ function readAnchors(
   const cheekR = px(454);
   const eyeX = (left.x + right.x) / 2;
   const eyeY = (left.y + right.y) / 2;
-  const roll = uprightRoll(left, right);
+  const roll = mirroredEyeRoll(left, right, w);
   const faceWidth = Math.hypot(cheekL.x - cheekR.x, cheekL.y - cheekR.y);
+  const eyeSpan = Math.hypot(left.x - right.x, left.y - right.y);
+  const templeL = px(127);
+  const templeR = px(356);
+  const temple = Math.hypot(templeL.x - templeR.x, templeL.y - templeR.y);
+  const templeSpan = temple > eyeSpan * 0.9 ? temple : faceWidth;
   const faceHeight = Math.max(faceWidth * 0.2, chin.y - forehead.y);
   const geometricYaw = faceWidth > 1 ? (nose.x - eyeX) / faceWidth : 0;
   let yaw = geometricYaw;
@@ -328,7 +396,7 @@ function readAnchors(
     const matrixYaw = Math.atan2(matrix[8], matrix[10]);
     if (Number.isFinite(matrixYaw) && Math.abs(matrixYaw) < 1.4) yaw = matrixYaw;
   }
-  return { eyeX, eyeY, foreheadY: forehead.y, faceHeight, roll, yaw, faceWidth, eyeSpan: Math.hypot(left.x - right.x, left.y - right.y) };
+  return { eyeX, eyeY, foreheadY: forehead.y, faceHeight, roll, yaw, faceWidth, eyeSpan, templeSpan };
 }
 
 function wornItem(frame: MirrorFrame, rail: 'sunglasses' | 'hats'): CatalogItem | undefined {
