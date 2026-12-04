@@ -164,7 +164,11 @@ const scenes = {
     }
     await reset(); await wait(300);
   },
-  async effects() {
+  // Joint version only: placed before the effects demo.
+  async partner() {
+    await ui.badge('5 / 6');
+    await ui.cap('Shopping with a partner?', 'You both pinch the same effect within 2 seconds to start it.', '和同伴一起逛？', '兩個人要在 2 秒內捏同一個特效，才會一起啟動。'); await wait(4500);
+  },  async effects() {
     await ui.badge('5 / 6'); await ui.cap('Pinch an effect to start it', 'Pinch Spotlight, Window display or Light show at the top.', '捏特效就啟動', '在畫面上方捏一下 Spotlight、Window display 或 Light show。');
     for (const fx of ['spotlight', 'window_display', 'light_show']) {
       const [ex, ey] = await norm(`[data-effect="${fx}"]`);
@@ -175,10 +179,7 @@ const scenes = {
     }
     await reset(); await wait(300);
   },
-  // Joint version only: spliced in after effects.
-  async partner() {
-    await ui.cap('Shopping with a partner?', 'You both pinch the same effect within 2 seconds to start it.', '和同伴一起逛？', '兩個人要在 2 秒內捏同一個特效，才會一起啟動。'); await wait(4500);
-  },
+
   async remove() {
     await ui.badge('6 / 6'); await ui.cap('Take an item off', 'Pinch the item on your face and drag it back to the shelf.', '拿掉商品', '捏住臉上的商品，拖回貨架就拿掉了。');
     const top = [0.5, 0.37];
