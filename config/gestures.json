@@ -1,0 +1,13 @@
+{
+  "swipeMinWidthFrac": 0.18,
+  "swipeMaxMs": 400,
+  "swipeHorizontalRatio": 1.3,
+  "pinchMaxWidthFrac": 0.045,
+  "pinchMinHoldMs": 80,
+  "pinchReleaseFrac": 0.07,
+  "raiseHoldMs": 300,
+  "raiseMargin": 0.02,
+  "refractoryMs": 280,
+  "basicCooldownMs": 700,
+  "effectWindowMs": 1000
+}

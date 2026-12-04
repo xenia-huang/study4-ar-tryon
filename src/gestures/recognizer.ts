@@ -1,0 +1,220 @@
+import type { GestureName, GestureThresholds } from '../types';
+
+export interface NormPoint {
+  x: number;
+  y: number;
+}
+
+export interface HandInput {
+  landmarks: NormPoint[];
+  handedness: 'Left' | 'Right' | 'Unknown';
+}
+
+export interface FacePoints {
+  nose: NormPoint;
+  chin: NormPoint;
+}
+
+export interface RecognizedGesture {
+  gesture: GestureName;
+  hand: 'left' | 'right' | 'both';
+  /** Mirrored display coordinates, 0–1. */
+  x: number;
+  y: number;
+  direction?: 'next' | 'prev';
+}
+
+interface PinchState {
+  since: number | null;
+  armed: boolean;
+}
+
+interface SwipeSample {
+  t: number;
+  x: number;
+  y: number;
+  hand: number;
+}
+
+const WRIST = 0;
+const THUMB = 4;
+const INDEX = 8;
+
+export class GestureRecognizer {
+  private pinches: PinchState[] = [];
+  private samples: SwipeSample[] = [];
+  private swipeLockedUntil = 0;
+  private raiseSince: number | null = null;
+  private raiseKind: 'one_hand' | 'two_hands' | null = null;
+  private latched: GestureName | null = null;
+
+  reset(): void {
+    this.pinches = [];
+    this.samples = [];
+    this.swipeLockedUntil = 0;
+    this.raiseSince = null;
+    this.raiseKind = null;
+    this.latched = null;
+  }
+
+  update(args: {
+    now: number;
+    hands: HandInput[];
+    face: FacePoints | null;
+    thresholds: GestureThresholds;
+  }): RecognizedGesture[] {
+    const out: RecognizedGesture[] = [];
+    const raised = this.updateRaise(args.now, args.hands, args.face, args.thresholds);
+    if (raised) out.push(raised);
+    if (!raised) {
+      const pinch = this.updatePinch(args.now, args.hands, args.thresholds);
+      if (pinch) out.push(pinch);
+      const swipe = this.updateSwipe(args.now, args.hands, args.thresholds);
+      if (swipe) out.push(swipe);
+    }
+    return out;
+  }
+
+  private updateRaise(
+    now: number,
+    hands: HandInput[],
+    face: FacePoints | null,
+    thresholds: GestureThresholds,
+  ): RecognizedGesture | null {
+    if (!face || hands.length < 2) {
+      this.raiseSince = null;
+      this.raiseKind = null;
+      this.latched = this.latched === 'one_hand' || this.latched === 'two_hands' ? null : this.latched;
+      return null;
+    }
+    const wrists = hands.map((hand) => ({
+      hand,
+      y: hand.landmarks[WRIST]?.y ?? 1,
+      pinched: this.distance(hand) < thresholds.pinchReleaseFrac,
+    }));
+    const above = wrists.filter((item) => item.y < face.nose.y - thresholds.raiseMargin);
+    const two = above.length >= 2 && wrists.every((item) => item.y < face.nose.y - thresholds.raiseMargin);
+    const one =
+      above.length === 1 &&
+      wrists.some((item) => item.y > face.chin.y) &&
+      !above[0].pinched;
+    const kind: 'one_hand' | 'two_hands' | null = two ? 'two_hands' : one ? 'one_hand' : null;
+    if (!kind) {
+      this.raiseSince = null;
+      this.raiseKind = null;
+      if (this.latched === 'one_hand' || this.latched === 'two_hands') this.latched = null;
+      return null;
+    }
+    if (this.raiseKind !== kind) {
+      this.raiseKind = kind;
+      this.raiseSince = now;
+      return null;
+    }
+    if (this.latched === kind) return null;
+    if (this.raiseSince == null) this.raiseSince = now;
+    if (now - this.raiseSince < thresholds.raiseHoldMs) return null;
+    this.latched = kind;
+    const hand = kind === 'two_hands' ? 'both' : screenSide(above[0].hand);
+    const point = kind === 'two_hands' ? wrists[0].hand.landmarks[WRIST] : above[0].hand.landmarks[WRIST];
+    return {
+      gesture: kind,
+      hand,
+      x: mirrorX(point?.x ?? 0.5),
+      y: point?.y ?? 0.3,
+    };
+  }
+
+  private updatePinch(now: number, hands: HandInput[], thresholds: GestureThresholds): RecognizedGesture | null {
+    let fired: RecognizedGesture | null = null;
+    hands.forEach((hand, index) => {
+      const state = (this.pinches[index] ??= { since: null, armed: false });
+      const dist = this.distance(hand);
+      if (dist < thresholds.pinchMaxWidthFrac) {
+        if (state.since == null) state.since = now;
+        if (now - state.since >= thresholds.pinchMinHoldMs) state.armed = true;
+        return;
+      }
+      if (dist > thresholds.pinchReleaseFrac && state.armed && !fired) {
+        const a = hand.landmarks[THUMB];
+        const b = hand.landmarks[INDEX];
+        fired = {
+          gesture: 'pinch',
+          hand: screenSide(hand),
+          x: mirrorX(((a?.x ?? 0.5) + (b?.x ?? 0.5)) / 2),
+          y: ((a?.y ?? 0.5) + (b?.y ?? 0.5)) / 2,
+        };
+      }
+      state.since = null;
+      state.armed = false;
+    });
+    if (hands.length < this.pinches.length) this.pinches.length = hands.length;
+    return fired;
+  }
+
+  private updateSwipe(now: number, hands: HandInput[], thresholds: GestureThresholds): RecognizedGesture | null {
+    if (now < this.swipeLockedUntil) {
+      this.samples = [];
+      return null;
+    }
+    hands.forEach((hand, index) => {
+      if (this.distance(hand) < thresholds.pinchReleaseFrac) return;
+      const tip = hand.landmarks[INDEX];
+      if (!tip) return;
+      this.samples.push({ t: now, x: mirrorX(tip.x), y: tip.y, hand: index });
+    });
+    this.samples = this.samples.filter((sample) => now - sample.t <= thresholds.swipeMaxMs);
+    let best: { dx: number; dy: number; hand: number; x: number; y: number } | null = null;
+    for (let i = 0; i < this.samples.length; i += 1) {
+      for (let j = i + 1; j < this.samples.length; j += 1) {
+        const a = this.samples[i];
+        const b = this.samples[j];
+        if (a.hand !== b.hand) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dt = b.t - a.t;
+        if (dt <= 0 || dt > thresholds.swipeMaxMs) continue;
+        if (Math.abs(dx) < thresholds.swipeMinWidthFrac) continue;
+        if (Math.abs(dx) < Math.abs(dy) * thresholds.swipeHorizontalRatio) continue;
+        if (!best || Math.abs(dx) > Math.abs(best.dx)) best = { dx, dy, hand: a.hand, x: b.x, y: b.y };
+      }
+    }
+    if (!best) return null;
+    this.samples = [];
+    this.swipeLockedUntil = now + thresholds.refractoryMs;
+    const hand = hands[best.hand];
+    return {
+      gesture: 'swipe',
+      hand: hand ? screenSide(hand) : 'right',
+      x: best.x,
+      y: best.y,
+      direction: best.dx >= 0 ? 'next' : 'prev',
+    };
+  }
+
+  private distance(hand: HandInput): number {
+    const a = hand.landmarks[THUMB];
+    const b = hand.landmarks[INDEX];
+    if (!a || !b) return 1;
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+}
+
+function mirrorX(x: number): number {
+  return 1 - x;
+}
+
+function screenSide(hand: HandInput): 'left' | 'right' {
+  if (hand.handedness === 'Left') return 'left';
+  if (hand.handedness === 'Right') return 'right';
+  const wrist = hand.landmarks[WRIST];
+  return wrist && mirrorX(wrist.x) < 0.5 ? 'left' : 'right';
+}
+
+export function makeHand(partial: Partial<Record<number, NormPoint>> & { handedness?: HandInput['handedness'] }): HandInput {
+  const landmarks: NormPoint[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.6 }));
+  for (const [key, point] of Object.entries(partial)) {
+    if (key === 'handedness') continue;
+    landmarks[Number(key)] = point as NormPoint;
+  }
+  return { landmarks, handedness: partial.handedness ?? 'Right' };
+}

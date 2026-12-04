@@ -1,0 +1,21 @@
+{
+  "id": "studio-store",
+  "name": "Studio Store",
+  "tagline": "Try it on.",
+  "logo": null,
+  "colors": {
+    "bg": "#cbb89f",
+    "bgDeep": "#b7a48c",
+    "panel": "#e6d9c8",
+    "panelEdge": "#d5c4ad",
+    "ink": "#3a332c",
+    "inkSoft": "#6e6256",
+    "frame": "#7a5636",
+    "accent": "#e08a3c",
+    "select": "#2f9d90",
+    "spotlight": "#f4e2b0",
+    "stage": "#c4ad92",
+    "good": "#1f8a68",
+    "warn": "#a85b24"
+  }
+}

@@ -1,0 +1,279 @@
+export type Phase =
+  | 'boot'
+  | 'gate'
+  | 'consent'
+  | 'webcam'
+  | 'tutorial'
+  | 'interstitial'
+  | 'store'
+  | 'clips'
+  | 'handoff'
+  | 'resume';
+
+export type Participation = 'joint' | 'individual' | 'watch';
+export type Actor = 'participant' | 'partner' | 'system' | 'replay';
+export type Rail = 'sunglasses' | 'hats';
+export type GestureName = 'swipe' | 'pinch' | 'one_hand' | 'two_hands';
+export type EffectName = 'spotlight' | 'window_display' | 'light_show';
+export type PscProfileId = 'A' | 'B' | 'C' | 'D';
+export type BlockReason =
+  | 'browser'
+  | 'mobile'
+  | 'insecure'
+  | 'camera'
+  | 'bad_cond'
+  | 'abandoned'
+  | 'timeout'
+  | 'other';
+export type SessionStatus = 'complete' | 'incomplete' | 'blocked';
+export type ActionSource = 'solo' | 'joint' | 'two_step' | 'replay';
+export type PoseName = 'idle' | 'wave' | 'swipe' | 'pinch' | 'one_up' | 'both_up';
+
+export interface Colorway {
+  id: string;
+  label: string;
+  hex: string;
+}
+
+export interface CatalogItem {
+  id: string;
+  name: string;
+  category: Rail;
+  asset: string | null;
+  colors: Colorway[];
+}
+
+export interface Catalog {
+  sunglasses: CatalogItem[];
+  hats: CatalogItem[];
+}
+
+export interface Brand {
+  id: string;
+  name: string;
+  tagline: string;
+  logo: string | null;
+  colors: Record<string, string>;
+}
+
+export interface PscParams {
+  responseDelayMs: number;
+  locationJitterPx: number;
+  consistency: number;
+  delayJitterMs: number;
+  jitterTryOn: boolean;
+  yokedReplay: boolean;
+}
+
+export interface PscConfig {
+  lowProfile: PscProfileId;
+  minFaceConfidence: number;
+  trackingLostGraceMs: number;
+  reactiveJoin: boolean;
+  reactiveJoinMinMs: number;
+  reactiveJoinMaxMs: number;
+  profiles: Record<PscProfileId, PscParams>;
+}
+
+export interface GestureThresholds {
+  swipeMinWidthFrac: number;
+  swipeMaxMs: number;
+  swipeHorizontalRatio: number;
+  pinchMaxWidthFrac: number;
+  pinchMinHoldMs: number;
+  pinchReleaseFrac: number;
+  raiseHoldMs: number;
+  raiseMargin: number;
+  refractoryMs: number;
+  basicCooldownMs: number;
+  effectWindowMs: number;
+}
+
+export interface LightingPreset {
+  id: string;
+  label: string;
+  grade: string;
+  stage: string;
+  bg: string;
+}
+
+export interface SessionConfig {
+  partnerLabel: string;
+  emoji: string[];
+  storeDurationMs: number;
+  tutorialHelpMs: number;
+  tutorialSkipMs: number;
+  interstitialMs: number;
+  clipsPhaseMs: number;
+  clipDurationMs: number;
+  maxClips: number;
+  webcamStableMs: number;
+  handoffDelayMs: number;
+  overlayHideMs: number;
+  trackingSampleMs: number;
+  viewportMinWidth: number;
+  viewportMinHeight: number;
+  smoothAlpha: number;
+  lighting: LightingPreset[];
+  effectDurationMs: { spotlight: number; light_show: number };
+}
+
+export interface PromptDef {
+  tMs: number;
+  id: string;
+  text: string;
+  jointExtra?: string;
+}
+
+export interface CopyConfig {
+  documentTitle: string;
+  allowCamera: string;
+  leave: string;
+  enterStore: string;
+  continue: string;
+  continueAnyway: string;
+  returnToSurvey: string;
+  consentHeading: string;
+  consentLead: string;
+  consentNext: string;
+  lightingHint: string;
+  webcamHeading: string;
+  modelsFailed: string;
+  lookingForFace: string;
+  faceDetected: string;
+  cameraDenied: string;
+  cameraMissing: string;
+  httpsRequired: string;
+  useChrome: string;
+  useDesktop: string;
+  badCond: string;
+  pscDisabled: string;
+  missingPid: string;
+  invalidPid: string;
+  trackingLost: string;
+  yourLookEmpty: string;
+  widen: string;
+  nothingToColor: string;
+  stageEmpty: string;
+  clipFull: string;
+  partnerJoined: string;
+  interstitial: string;
+  interstitialPartner: string;
+  practiceEyebrow: string;
+  tutorialSteps: { gesture: GestureName; title: string; body: string }[];
+  tutorialHelp: string;
+  clipsHeading: string;
+  clipsBody: string;
+  clipsEmpty: string;
+  clipsMarked: string;
+  saveClip: string;
+  savedClip: string;
+  deleteClip: string;
+  confirmClips: string;
+  clipButton: string;
+  returning: string;
+  completeHeading: string;
+  returnFallback: string;
+  downloadLog: string;
+  continueSurvey: string;
+  redirectStuck: string;
+  resumeHeading: string;
+  resumeBody: string;
+  tutorialDone: string;
+  simKeys: string;
+}
+
+export interface ScriptAction {
+  tMs: number;
+  action: 'browse' | 'tryon' | 'remove' | 'color' | 'lighting' | 'gesture' | 'emoji' | 'idle' | 'present';
+  rail?: Rail;
+  direction?: 'next' | 'prev';
+  itemId?: string;
+  gesture?: GestureName;
+  code?: string;
+  pose?: PoseName;
+  prompt?: string;
+}
+
+export interface PartnerScript {
+  id: string;
+  actions: ScriptAction[];
+}
+
+export interface AppConfig {
+  brand: Brand;
+  catalog: Catalog;
+  psc: PscConfig;
+  gestures: GestureThresholds;
+  session: SessionConfig;
+  prompts: { prompts: PromptDef[] };
+  script: PartnerScript;
+  copy: CopyConfig;
+}
+
+export interface Inbound {
+  pid: string | null;
+  rid: string | null;
+  condRaw: string | null;
+  returnUrl: string | null;
+  debug: boolean;
+  key: string | null;
+  researcher: boolean;
+  sim: boolean;
+  hud: boolean;
+  storeMs: number | null;
+  handoffMs: number | null;
+  clipsMs: number | null;
+  stableMs: number | null;
+}
+
+export interface ConditionPlan {
+  code: string;
+  participation: Participation;
+  /** Profile id this condition would use once low PSC is implemented. */
+  assignedProfile: PscProfileId;
+  runnable: boolean;
+  /** When set, the session must stop before the store. */
+  block: 'bad_cond' | 'psc_disabled' | null;
+}
+
+export type HitTarget =
+  | { kind: 'item'; itemId: string }
+  | { kind: 'stage' }
+  | { kind: 'look' }
+  | { kind: 'worn'; itemId: string }
+  | { kind: 'highlight'; itemId: string };
+
+export interface GestureEvent {
+  gesture: GestureName;
+  actor: 'participant' | 'partner';
+  hand: 'left' | 'right' | 'both';
+  x: number;
+  y: number;
+  direction?: 'next' | 'prev';
+  rail?: Rail;
+  target?: HitTarget | null;
+  itemId?: string;
+}
+
+export interface ActionIntent {
+  action: 'browse' | 'tryon' | 'remove' | 'color' | 'lighting' | 'effect';
+  itemId?: string;
+  rail?: Rail;
+  direction?: 'next' | 'prev';
+  from?: string;
+  to?: string;
+  colorIndex?: number;
+  lightingIndex?: number;
+  effect?: EffectName;
+  noop?: boolean;
+}
+
+export interface StudyEvent {
+  tMs: number;
+  tAbsMs: number;
+  phase: Phase;
+  type: string;
+  actor: Actor;
+  [key: string]: unknown;
+}

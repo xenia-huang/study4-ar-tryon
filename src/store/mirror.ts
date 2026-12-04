@@ -1,0 +1,253 @@
+import type { Catalog, CatalogItem } from '../types';
+import { paintCatalogItem } from './drawItems';
+import type { StoreState } from './state';
+import { itemById } from './state';
+
+interface Smoother {
+  value: number;
+  ready: boolean;
+}
+
+function smooth(slot: Smoother, target: number, alpha: number): number {
+  if (!slot.ready) {
+    slot.ready = true;
+    slot.value = target;
+    return target;
+  }
+  slot.value += alpha * (target - slot.value);
+  return slot.value;
+}
+
+export interface HitRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface MirrorFrame {
+  sim: boolean;
+  landmarks: { x: number; y: number }[] | null;
+  matrix: number[] | null;
+  hands: { landmarks: { x: number; y: number }[] }[];
+  showLandmarks: boolean;
+  state: StoreState;
+  catalog: Catalog;
+  grade: string;
+  now: number;
+  smoothAlpha: number;
+  hideAfterMs: number;
+}
+
+export class MirrorView {
+  private canvas: HTMLCanvasElement | null = null;
+  private slots: Record<string, Smoother> = {};
+  private missingSince: number | null = null;
+  private hidden = false;
+  hitRects: Partial<Record<'sunglasses' | 'hats', HitRect>> = {};
+
+  attach(canvas: HTMLCanvasElement): void {
+    this.canvas = canvas;
+  }
+
+  draw(frame: MirrorFrame): { faceVisible: boolean } {
+    const canvas = this.canvas;
+    if (!canvas) return { faceVisible: false };
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(2, Math.round(rect.width * dpr));
+    const h = Math.max(2, Math.round(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { faceVisible: false };
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+    if (frame.sim) {
+      ctx.fillStyle = '#b7aa96';
+      ctx.fillRect(0, 0, w, h);
+    }
+    const video = canvas.dataset.videoId ? document.getElementById(canvas.dataset.videoId) : null;
+    if (video instanceof HTMLVideoElement && video.readyState >= 2) {
+      ctx.drawImage(video, 0, 0, w, h);
+    } else if (!frame.sim) {
+      ctx.fillStyle = '#8d8274';
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.fillStyle = frame.grade;
+    ctx.fillRect(0, 0, w, h);
+
+    const anchors = frame.landmarks ? readAnchors(frame.landmarks, w, h, frame.matrix) : null;
+    if (!anchors) {
+      if (this.missingSince == null) this.missingSince = frame.now;
+      this.hidden = frame.now - this.missingSince >= frame.hideAfterMs;
+      if (this.hidden) {
+        for (const slot of Object.values(this.slots)) slot.ready = false;
+      }
+    } else {
+      this.missingSince = null;
+      this.hidden = false;
+    }
+    this.hitRects = {};
+    if (anchors && !this.hidden) {
+      if (frame.sim) drawSilhouette(ctx, anchors, h);
+      this.drawWorn(ctx, frame, anchors, w, h);
+    } else if (frame.sim && anchors) {
+      drawSilhouette(ctx, anchors, h);
+    }
+    ctx.restore();
+    this.drawEffects(ctx, frame, w, h);
+    if (frame.showLandmarks && frame.landmarks) {
+      drawDots(ctx, frame.landmarks, w, h, '#2f9d90');
+      for (const hand of frame.hands) drawDots(ctx, hand.landmarks, w, h, '#e08a3c');
+    }
+    return { faceVisible: !!anchors && !this.hidden };
+  }
+
+  private drawWorn(ctx: CanvasRenderingContext2D, frame: MirrorFrame, anchors: Anchors, w: number, h: number): void {
+    const alpha = frame.smoothAlpha;
+    const cx = smooth(this.slot('cx'), anchors.eyeX, alpha);
+    const cy = smooth(this.slot('cy'), anchors.eyeY, alpha);
+    const roll = smooth(this.slot('roll'), anchors.roll, alpha);
+    const yaw = smooth(this.slot('yaw'), anchors.yaw, alpha);
+    const faceW = smooth(this.slot('face'), anchors.faceWidth, alpha);
+    const hat = wornItem(frame, 'hats');
+    const glasses = wornItem(frame, 'sunglasses');
+    if (hat) {
+      const color = hat.colors[frame.state.colorIndex[hat.id] ?? 0]?.hex ?? '#333';
+      const width = faceW * 1.15;
+      const headTop = (anchors.foreheadY + anchors.eyeY) / 2 + faceW * 0.02 - faceW * 0.5;
+      const hatY = headTop + width * 0.16;
+      ctx.save();
+      ctx.translate(cx + yaw * faceW * 0.06, hatY);
+      ctx.rotate(roll);
+      paintCatalogItem(ctx, hat, color, width);
+      ctx.restore();
+      this.hitRects.hats = displayRect(cx, hatY, width, width * 0.55, w, h);
+    }
+    if (glasses) {
+      const color = glasses.colors[frame.state.colorIndex[glasses.id] ?? 0]?.hex ?? '#333';
+      const width = Math.max(faceW * 0.92, anchors.eyeSpan * 2.5);
+      ctx.save();
+      ctx.translate(cx + yaw * 10, cy);
+      ctx.rotate(roll);
+      ctx.scale(1 - Math.min(0.4, Math.abs(yaw)) * 0.45, 1);
+      paintCatalogItem(ctx, glasses, color, width);
+      ctx.restore();
+      this.hitRects.sunglasses = displayRect(cx, cy, width, width * 0.4, w, h);
+    }
+  }
+
+  private drawEffects(ctx: CanvasRenderingContext2D, frame: MirrorFrame, w: number, h: number): void {
+    for (const effect of frame.state.effects) {
+      if (effect.name === 'spotlight') {
+        const x = effect.x * w;
+        const y = effect.y * h;
+        const radius = Math.min(w, h) * 0.48;
+        const gradient = ctx.createRadialGradient(x, y, 16, x, y, radius);
+        gradient.addColorStop(0, 'rgba(255, 236, 196, 0.95)');
+        gradient.addColorStop(0.4, 'rgba(255, 206, 110, 0.55)');
+        gradient.addColorStop(1, 'rgba(255, 206, 110, 0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, w, h);
+      } else if (effect.name === 'light_show') {
+        const colors = ['#ff4d6d', '#ffd166', '#4cc9f0', '#c77dff', '#80ed99'];
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        colors.forEach((color, index) => {
+          const shift = reduced ? index * 90 : (frame.now / 7 + index * 110) % (w + 220);
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(shift, 0);
+          ctx.lineTo(shift + 64, 0);
+          ctx.lineTo(shift - 30, h);
+          ctx.lineTo(shift - 94, h);
+          ctx.closePath();
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  private slot(name: string): Smoother {
+    return (this.slots[name] ??= { value: 0, ready: false });
+  }
+}
+
+interface Anchors {
+  eyeX: number;
+  eyeY: number;
+  foreheadY: number;
+  roll: number;
+  yaw: number;
+  faceWidth: number;
+  eyeSpan: number;
+}
+
+function readAnchors(
+  landmarks: { x: number; y: number }[],
+  w: number,
+  h: number,
+  matrix: number[] | null,
+): Anchors | null {
+  if (landmarks.length < 455) return null;
+  const px = (index: number) => ({ x: landmarks[index].x * w, y: landmarks[index].y * h });
+  const left = px(33);
+  const right = px(263);
+  const nose = px(1);
+  const forehead = px(10);
+  const cheekL = px(234);
+  const cheekR = px(454);
+  const eyeX = (left.x + right.x) / 2;
+  const eyeY = (left.y + right.y) / 2;
+  const roll = Math.atan2(left.y - right.y, left.x - right.x);
+  const faceWidth = Math.hypot(cheekL.x - cheekR.x, cheekL.y - cheekR.y);
+  const geometricYaw = faceWidth > 1 ? (nose.x - eyeX) / faceWidth : 0;
+  let yaw = geometricYaw;
+  if (matrix && matrix.length >= 16) {
+    const matrixYaw = Math.atan2(matrix[8], matrix[10]);
+    if (Number.isFinite(matrixYaw) && Math.abs(matrixYaw) < 1.4) yaw = matrixYaw;
+  }
+  return { eyeX, eyeY, foreheadY: forehead.y, roll, yaw, faceWidth, eyeSpan: Math.hypot(left.x - right.x, left.y - right.y) };
+}
+
+function wornItem(frame: MirrorFrame, rail: 'sunglasses' | 'hats'): CatalogItem | undefined {
+  return itemById(frame.catalog, frame.state.worn[rail]);
+}
+
+function drawSilhouette(ctx: CanvasRenderingContext2D, anchors: Anchors, h: number): void {
+  ctx.fillStyle = '#5d6670';
+  ctx.beginPath();
+  ctx.ellipse(anchors.eyeX, h * 0.96, anchors.faceWidth * 1.15, h * 0.34, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.fillStyle = '#d2b48c';
+  ctx.beginPath();
+  ctx.ellipse(anchors.eyeX, (anchors.foreheadY + anchors.eyeY) / 2 + anchors.faceWidth * 0.05, anchors.faceWidth * 0.42, anchors.faceWidth * 0.52, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Video-space pixel rect → mirrored normalized rect for hit tests. */
+function displayRect(cx: number, cy: number, width: number, height: number, w: number, h: number): HitRect {
+  const videoX = (cx - width / 2) / w;
+  const videoW = width / w;
+  return {
+    x: 1 - videoX - videoW,
+    y: (cy - height / 2) / h,
+    w: videoW,
+    h: height / h,
+  };
+}
+
+function drawDots(ctx: CanvasRenderingContext2D, points: { x: number; y: number }[], w: number, h: number, color: string): void {
+  ctx.fillStyle = color;
+  for (const point of points) {
+    ctx.beginPath();
+    ctx.arc((1 - point.x) * w, point.y * h, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}

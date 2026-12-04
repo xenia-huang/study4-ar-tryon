@@ -1,0 +1,30 @@
+{
+  "prompts": [
+    {
+      "tMs": 0,
+      "id": "browse",
+      "text": "Browse the rails and try items on."
+    },
+    {
+      "tMs": 60000,
+      "id": "color-light",
+      "text": "Change a color and the store lighting."
+    },
+    {
+      "tMs": 120000,
+      "id": "effects",
+      "text": "Create a look with the special effects.",
+      "jointExtra": "Join your partner when prompted."
+    },
+    {
+      "tMs": 210000,
+      "id": "stage",
+      "text": "Show your look on the stage."
+    },
+    {
+      "tMs": 270000,
+      "id": "ending",
+      "text": "You have 30 seconds left."
+    }
+  ]
+}
