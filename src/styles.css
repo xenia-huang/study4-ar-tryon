@@ -137,9 +137,9 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .float-side {
   position: absolute;
-  top: 22%;
-  bottom: 18%;
-  width: 13.5%;
+  top: 20%;
+  bottom: 16%;
+  width: 18%;
   z-index: 3;
   display: grid;
   min-height: 0;
@@ -196,8 +196,27 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .partner.pip .avatar { width: 64px; height: 52px; }
 .item.is-hover, .effect-control.is-hover, .emoji.is-hover { outline: 3px solid var(--select); }
-.effect-control.is-armed { border-color: var(--warn); background: #fff4e4; }
-.effect-control.is-armed [data-effect-state] { color: var(--warn); font-weight: 750; }
+.effect-control.is-armed {
+  border-color: #a85b24;
+  background: #ffe0b0;
+  transform: scale(1.08);
+  box-shadow: 0 0 0 6px rgba(168, 91, 36, 0.55);
+}
+.effect-control.is-armed [data-effect-state] { color: #a85b24; font-weight: 800; }
+.arm-banner {
+  position: absolute;
+  top: 14%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  background: #a85b24;
+  color: white;
+  font-weight: 800;
+  font-size: 18px;
+  border-radius: 999px;
+  padding: 8px 18px;
+  pointer-events: none;
+}
 .topbar { display: grid; grid-template-columns: 180px minmax(0, 1fr) 250px; align-items: start; gap: 10px; }
 .top-actions { display: grid; gap: 4px; justify-items: stretch; }
 .effect-controls { display: flex; gap: 12px; }

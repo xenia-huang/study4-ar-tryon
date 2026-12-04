@@ -300,7 +300,12 @@ export class Session {
     else if (button?.dataset.save != null) this.saveClip(Number(button.dataset.save));
     else if (button?.dataset.suggestion) this.saveSuggestion(button.dataset.suggestion);
     else if (button?.dataset.restart === '1') this.restart();
-    else if (this.inbound.sim && this.phase === 'store' && !this.viewportBlocked) {
+    else if (this.inbound.sim && (this.phase === 'store' || this.phase === 'tutorial') && !(this.phase === 'store' && this.viewportBlocked)) {
+      const effect = target.closest<HTMLElement>('[data-effect]');
+      if (effect?.dataset.effect) {
+        this.selectEffect(effect.dataset.effect as EffectName);
+        return;
+      }
       const item = target.closest<HTMLElement>('[data-item-id]');
       if (item?.dataset.itemId) {
         this.inject({ gesture: 'pinch', itemId: item.dataset.itemId });
@@ -325,8 +330,12 @@ export class Session {
       target: partial.target,
       itemId: partial.itemId,
     };
-    if (this.phase === 'tutorial') this.noteTutorial(gesture.gesture);
-    else this.handleGesture(gesture);
+    if (this.phase === 'tutorial') {
+      if (this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture === 'effect') {
+        this.applyEffectInput({ type: 'gesture', gesture: gesture.gesture, actor: 'participant' });
+      }
+      this.noteTutorial(gesture.gesture);
+    } else this.handleGesture(gesture);
   }
 
   private renderConsent(): void {
@@ -459,11 +468,11 @@ export class Session {
     window.clearTimeout(this.helpTimer);
     window.clearTimeout(this.skipTimer);
     this.helpTimer = window.setTimeout(() => {
-      this.helpVisible = this.tutorialIndex < 4;
+      this.helpVisible = this.tutorialIndex < this.config.copy.tutorialSteps.length;
       this.renderTutorialStep(false);
     }, this.config.session.tutorialHelpMs);
     this.skipTimer = window.setTimeout(() => {
-      this.skipVisible = this.tutorialIndex < 4;
+      this.skipVisible = this.tutorialIndex < this.config.copy.tutorialSteps.length;
       this.renderTutorialStep(false);
     }, this.config.session.tutorialSkipMs);
     if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
@@ -494,7 +503,7 @@ export class Session {
     if (skip) skip.hidden = !(this.skipVisible && !done);
   }
 
-  private noteTutorial(gesture: GestureName): void {
+  private noteTutorial(gesture: GestureName | 'effect'): void {
     const step = this.config.copy.tutorialSteps[this.tutorialIndex];
     if (!step || step.gesture !== gesture) return;
     const catalog = this.config.catalog;
@@ -535,7 +544,7 @@ export class Session {
   }
 
   private finishTutorial(): void {
-    if (this.tutorialIndex < 4 && !this.skipVisible) return;
+    if (this.tutorialIndex < this.config.copy.tutorialSteps.length && !this.skipVisible) return;
     this.tutok = this.tutorialOk.every(Boolean);
     this.tutorialMs = Math.round(performance.now() - this.tutorialStarted);
     window.clearTimeout(this.helpTimer);
@@ -640,6 +649,7 @@ export class Session {
         <div class="mirror">${this.mirrorHtml()}${debugHud}</div>
         <section class="rail float-side left" data-rail="sunglasses"><div class="grid">${items('sunglasses')}</div></section>
         <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div></section>
+        <p class="arm-banner" data-arm hidden></p>
         <div class="effect-controls float-effects" data-effect-cues>
           ${effectChip('spotlight', 'Spotlight')}
           ${effectChip('window_display', 'Window display')}
@@ -781,8 +791,9 @@ export class Session {
     if (gesture.gesture === 'pinch') {
       const fromSelection = this.swallowPinch;
       this.swallowPinch = false;
+      const armed = this.effectArmed();
       this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: gesture.actor === 'partner' ? 'partner' : 'participant' }, fromSelection);
-      if (this.suppressPinchFallback || fromSelection) {
+      if (this.suppressPinchFallback || fromSelection || armed === 'window_display') {
         this.suppressPinchFallback = false;
         return;
       }
@@ -800,7 +811,9 @@ export class Session {
       this.maybeReactive(gesture, false);
       return;
     }
+    const armed = this.effectArmed();
     this.applyEffectInput({ type: 'gesture', gesture: gesture.gesture, actor: gesture.actor === 'partner' ? 'partner' : 'participant' });
+    if (armed && (gesture.gesture === 'one_hand' || gesture.gesture === 'two_hands')) return;
     if (this.cooldownOk(gesture.actor, gesture.gesture, tMs)) {
       if (gesture.gesture === 'one_hand') {
         const intent = colorIntent(this.storeState, this.config.catalog);
@@ -1492,6 +1505,9 @@ export class Session {
         x: Math.round(gesture.x * 1000) / 1000,
         y: Math.round(gesture.y * 1000) / 1000,
       });
+      if (this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture === 'effect') {
+        this.applyEffectInput({ type: 'gesture', gesture: gesture.gesture, actor: 'participant' });
+      }
       this.noteTutorial(gesture.gesture);
       return;
     }
@@ -1545,6 +1561,13 @@ export class Session {
     });
   }
 
+  private effectArmed(): EffectName | null {
+    const attempt = this.effectClock.attempt;
+    if (!attempt) return null;
+    if (performance.now() - attempt.at > this.config.gestures.effectWindowMs) return null;
+    return attempt.name;
+  }
+
   private selectEffect(name: EffectName): void {
     this.swallowPinch = true;
     this.applyEffectInput({ type: 'select', name });
@@ -1559,10 +1582,15 @@ export class Session {
       participation: this.plan.participation,
       now,
       windowMs: this.config.gestures.effectWindowMs,
+      tutorial: this.phase === 'tutorial',
       sameSelectionPinch,
       input,
     });
     this.effectClock = step.clock;
+    if (input.type === 'gesture' && input.actor === 'partner') {
+      this.pose = input.gesture === 'one_hand' ? 'one_up' : input.gesture === 'two_hands' ? 'both_up' : input.gesture === 'pinch' ? 'pinch' : this.pose;
+      this.poseUntil = now + 1600;
+    }
     for (const entry of step.logs) {
       this.log.push(now, {
         type: entry.type,
@@ -1572,6 +1600,7 @@ export class Session {
       });
     }
     if (step.trigger && step.source) this.fireSelected(step.trigger, step.source);
+    if (this.phase === 'tutorial' && step.trigger) this.noteTutorial('effect');
     this.paintEffectArms();
   }
 
@@ -1599,29 +1628,42 @@ export class Session {
   }
 
   private paintEffectArms(): void {
-    const waiting = this.effectClock.matchedUntil > performance.now();
+    const now = performance.now();
+    const matched = this.effectClock.matchedUntil > now;
     const attempt = this.effectClock.attempt;
+    const fresh = !!attempt && now - attempt.at <= this.config.gestures.effectWindowMs;
     this.shell.stage.querySelectorAll<HTMLElement>('[data-effect]').forEach((node) => {
-      const armed = attempt?.name === node.dataset.effect;
+      const armed = fresh && attempt?.name === node.dataset.effect;
       node.classList.toggle('is-armed', armed);
-      node.classList.toggle('is-matched', waiting && armed);
+      node.classList.toggle('is-matched', matched && armed);
       const state = node.querySelector('[data-effect-state]');
       if (!state || !node.dataset.effect) return;
       const name = node.dataset.effect as EffectName;
-      if (waiting && armed) state.textContent = 'Matched';
-      else if (armed) state.textContent = this.plan.participation === 'individual' ? confirmLabel(name) : 'Waiting for partner';
+      if (matched && attempt?.name === name) state.textContent = 'Matched';
+      else if (armed) state.textContent = this.plan.participation === 'individual' || this.phase === 'tutorial' ? confirmLabel(name) : 'Waiting for partner';
       else state.textContent = 'Pinch';
     });
+    const banner = this.q('[data-arm]');
+    if (banner) {
+      const show = fresh && !!attempt;
+      banner.hidden = !show;
+      if (show && attempt) {
+        const need = confirmLabel(attempt.name);
+        banner.textContent = this.plan.participation === 'individual' || this.phase === 'tutorial'
+          ? `${attempt.name === 'spotlight' ? 'Spotlight' : attempt.name === 'light_show' ? 'Light show' : 'Window display'} armed — ${need}`
+          : `${attempt.name === 'spotlight' ? 'Spotlight' : attempt.name === 'light_show' ? 'Light show' : 'Window display'} armed — you and your partner: ${need}`;
+      }
+    }
     const match = this.q('[data-match]');
     if (!match) return;
     if (this.plan.participation === 'individual') {
       match.hidden = true;
       return;
     }
-    if (waiting) {
+    if (matched) {
       match.hidden = false;
       match.textContent = 'Matched';
-    } else if (attempt) {
+    } else if (fresh && attempt) {
       match.hidden = false;
       match.textContent = `Waiting for partner · ${confirmLabel(attempt.name)}`;
     } else {

@@ -40,22 +40,27 @@
     {
       "gesture": "swipe",
       "title": "Swipe to browse",
-      "body": "With an open hand, swipe sideways across the mirror. The highlight moves to the next item."
+      "body": "With an open palm, swipe left or right. The rail cycles to the next item."
     },
     {
       "gesture": "pinch",
       "title": "Pinch to try on",
-      "body": "Pinch a floating item and release it over your face. A new pair replaces your sunglasses, and a new hat replaces your hat. Pinch an effect twice, or with your partner, to start it."
+      "body": "Pinch a floating item and release it over your face. A new pair replaces your sunglasses, and a new hat replaces your hat."
     },
     {
       "gesture": "one_hand",
       "title": "One hand changes color",
-      "body": "Raise one hand above your head and keep the other hand down."
+      "body": "Raise one hand above your head and keep the other hand down. The worn item changes color."
     },
     {
       "gesture": "two_hands",
       "title": "Both hands change the light",
-      "body": "Raise both hands above your head to change the store lighting."
+      "body": "Raise both hands to change the room light around you. The camera picture stays natural."
+    },
+    {
+      "gesture": "effect",
+      "title": "Start the spotlight",
+      "body": "Pinch Spotlight, then raise one hand. In a joint session your partner raises one hand too, within one second."
     }
   ],
   "tutorialHelp": "Here is the shape of the gesture. Copy it in front of the camera, then try again.",

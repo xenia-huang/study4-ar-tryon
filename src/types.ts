@@ -170,7 +170,7 @@ export interface CopyConfig {
   interstitialPartner: string;
   practiceEyebrow: string;
   effectCues: string[];
-  tutorialSteps: { gesture: GestureName; title: string; body: string }[];
+  tutorialSteps: { gesture: GestureName | 'effect'; title: string; body: string }[];
   tutorialHelp: string;
   clipsHeading: string;
   clipsBody: string;
