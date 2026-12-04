@@ -27,6 +27,8 @@ export interface HitRect {
 
 export interface MirrorFrame {
   sim: boolean;
+  /** The same element MediaPipe reads. The canvas paints it; CSS keeps the element itself off screen. */
+  video: HTMLVideoElement | null;
   landmarks: { x: number; y: number }[] | null;
   matrix: number[] | null;
   hands: { landmarks: { x: number; y: number }[] }[];
@@ -71,10 +73,9 @@ export class MirrorView {
       ctx.fillStyle = '#b7aa96';
       ctx.fillRect(0, 0, w, h);
     }
-    const video = canvas.dataset.videoId ? document.getElementById(canvas.dataset.videoId) : null;
-    if (video instanceof HTMLVideoElement && video.readyState >= 2) {
-      ctx.drawImage(video, 0, 0, w, h);
-    } else if (!frame.sim) {
+    const painted = paintCamera(ctx, frame.video, w, h);
+    canvas.dataset.camera = painted ? 'live' : 'empty';
+    if (!painted && !frame.sim) {
       ctx.fillStyle = '#8d8274';
       ctx.fillRect(0, 0, w, h);
     }
@@ -117,28 +118,25 @@ export class MirrorView {
     const faceW = smooth(this.slot('face'), anchors.faceWidth, alpha);
     const hat = wornItem(frame, 'hats');
     const glasses = wornItem(frame, 'sunglasses');
+    const placed = placementFromAnchors({ ...anchors, eyeX: cx, eyeY: cy, roll, yaw, faceWidth: faceW });
     if (hat) {
       const color = hat.colors[frame.state.colorIndex[hat.id] ?? 0]?.hex ?? '#333';
-      const width = faceW * 1.15;
-      const headTop = (anchors.foreheadY + anchors.eyeY) / 2 + faceW * 0.02 - faceW * 0.5;
-      const hatY = headTop + width * 0.16;
       ctx.save();
-      ctx.translate(cx + yaw * faceW * 0.06, hatY);
+      ctx.translate(placed.hatX, placed.hatY);
       ctx.rotate(roll);
-      paintCatalogItem(ctx, hat, color, width);
+      paintCatalogItem(ctx, hat, color, placed.hatWidth);
       ctx.restore();
-      this.hitRects.hats = displayRect(cx, hatY, width, width * 0.55, w, h);
+      this.hitRects.hats = displayRect(cx, placed.hatY, placed.hatWidth, placed.hatWidth * 0.55, w, h);
     }
     if (glasses) {
       const color = glasses.colors[frame.state.colorIndex[glasses.id] ?? 0]?.hex ?? '#333';
-      const width = Math.max(faceW * 0.92, anchors.eyeSpan * 2.5);
       ctx.save();
-      ctx.translate(cx + yaw * 10, cy);
+      ctx.translate(placed.glassesX, placed.glassesY);
       ctx.rotate(roll);
       ctx.scale(1 - Math.min(0.4, Math.abs(yaw)) * 0.45, 1);
-      paintCatalogItem(ctx, glasses, color, width);
+      paintCatalogItem(ctx, glasses, color, placed.glassesWidth);
       ctx.restore();
-      this.hitRects.sunglasses = displayRect(cx, cy, width, width * 0.4, w, h);
+      this.hitRects.sunglasses = displayRect(cx, cy, placed.glassesWidth, placed.glassesWidth * 0.4, w, h);
     }
   }
 
@@ -187,6 +185,47 @@ interface Anchors {
   yaw: number;
   faceWidth: number;
   eyeSpan: number;
+}
+
+/** True when a decoded webcam frame was copied onto the mirror. */
+export function paintCamera(ctx: CanvasRenderingContext2D, video: HTMLVideoElement | null, width: number, height: number): boolean {
+  if (!video || video.readyState < 2 || video.videoWidth < 2) return false;
+  ctx.drawImage(video, 0, 0, width, height);
+  return true;
+}
+
+export interface TryOnPlacement {
+  glassesX: number;
+  glassesY: number;
+  glassesWidth: number;
+  hatX: number;
+  hatY: number;
+  hatWidth: number;
+}
+
+/** Where the sunglasses and hat sit for a face, in the unmirrored video pixel space the canvas flips. */
+export function tryOnPlacement(
+  landmarks: { x: number; y: number }[],
+  width: number,
+  height: number,
+  matrix: number[] | null = null,
+): TryOnPlacement | null {
+  const anchors = readAnchors(landmarks, width, height, matrix);
+  return anchors ? placementFromAnchors(anchors) : null;
+}
+
+function placementFromAnchors(anchors: Anchors): TryOnPlacement {
+  const faceW = anchors.faceWidth;
+  const hatWidth = faceW * 1.15;
+  const headTop = (anchors.foreheadY + anchors.eyeY) / 2 + faceW * 0.02 - faceW * 0.5;
+  return {
+    glassesX: anchors.eyeX + anchors.yaw * 10,
+    glassesY: anchors.eyeY,
+    glassesWidth: Math.max(faceW * 0.92, anchors.eyeSpan * 2.5),
+    hatX: anchors.eyeX + anchors.yaw * faceW * 0.06,
+    hatY: headTop + hatWidth * 0.16,
+    hatWidth,
+  };
 }
 
 function readAnchors(
