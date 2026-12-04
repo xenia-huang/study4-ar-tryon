@@ -592,7 +592,9 @@ export class Session {
     this.tutok = false;
     this.log.push(this.tutorialStarted, { type: 'tutorial_start', actor: 'system', mode: 'video' });
     const copy = this.config.copy;
-    const src = assetUrl(this.config.session.tutorialVideo ?? 'assets/tutorial/gesture_tutorial.mp4');
+    const joint = this.plan.participation === 'joint';
+    const file = (joint ? this.config.session.tutorialVideoJoint : undefined) ?? this.config.session.tutorialVideo ?? 'assets/tutorial/gesture_tutorial_individual.mp4';
+    const src = assetUrl(file);
     this.shell.stage.innerHTML = this.frame(`
       <section class="card wide tutorial-video">
         ${this.brandLockup()}

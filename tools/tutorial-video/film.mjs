@@ -29,11 +29,11 @@ await p.waitForTimeout(800);
 await p.addStyleTag({ content: `
   .sim-badge, .hud-bar, .toast-hint, [data-hint] { display: none !important; }
   #demo { position: fixed; inset: 0; pointer-events: none; z-index: 99999; font-family: Inter, "Noto Sans", system-ui, sans-serif; }
-  #demo .cap { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(760px, 70vw); background: rgba(28, 24, 21, 0.86); color: #fff; border-radius: 18px; padding: 14px 22px 16px; text-align: center; transition: opacity .35s; }
-  #demo .cap h2 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: .2px; }
-  #demo .cap h2 small { font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; font-size: 24px; font-weight: 700; margin-left: 12px; color: #ffd9b0; }
-  #demo .cap p { margin: 5px 0 0; font-size: 18px; color: #f3e7d8; line-height: 1.3; }
-  #demo .cap p.zh { font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; font-size: 18px; color: #ffd9b0; margin-top: 3px; }
+  #demo .cap { display: none !important; position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: 640px; box-sizing: border-box; background: rgba(28, 24, 21, 0.86); color: #fff; border-radius: 18px; padding: 14px 22px 16px; text-align: center; transition: opacity .35s; }
+  #demo .cap h2 { margin: 0; font-size: 36px; font-weight: 800; letter-spacing: .2px; }
+  #demo .cap h2 small { font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; font-size: 32px; font-weight: 700; margin-left: 14px; color: #ffd9b0; }
+  #demo .cap p { margin: 6px 0 0; font-size: 23px; color: #f3e7d8; line-height: 1.3; }
+  #demo .cap p.zh { font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; font-size: 23px; color: #ffd9b0; margin-top: 3px; }
   #demo .dcard .zh { font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; color: #8a5a32; }
   #demo .badge { position: absolute; left: 24px; top: 20px; background: #c76b2a; color: #fff; font-weight: 800; font-size: 18px; border-radius: 999px; padding: 6px 14px; transition: opacity .35s; }
   #demo .hand { position: absolute; font-size: 92px; line-height: 1; transform: translate(-50%, -50%); transition: left .7s ease-in-out, top .7s ease-in-out, opacity .3s; filter: drop-shadow(0 6px 10px rgba(0,0,0,.35)); }
@@ -49,14 +49,16 @@ await p.evaluate(() => {
   d.innerHTML = '<div class="badge hide"></div><div class="cap hide"><h2></h2><p class="en"></p><p class="zh"></p></div><div class="hand hand-a hide">✋</div><div class="hand hand-b hide">✋</div><div class="dcard hide"></div>';
   document.body.appendChild(d);
 });
+const captions = {};
+let currentScene = '';
 const ui = {
-  cap: (title, text, zhTitle = '', zhText = '') => p.evaluate(([t, x, zt, zx]) => {
+  cap: (title, text, zhTitle = '', zhText = '') => (title && !captions[currentScene] ? (captions[currentScene] = { title, text, zhTitle, zhText }) : null, p.evaluate(([t, x, zt, zx]) => {
     const c = document.querySelector('#demo .cap');
     c.querySelector('h2').innerHTML = '';
     c.querySelector('h2').append(t);
     if (zt) { const sm = document.createElement('small'); sm.textContent = zt; c.querySelector('h2').append(sm); }
     c.querySelector('p.en').textContent = x; c.querySelector('p.zh').textContent = zx; c.classList.toggle('hide', !t);
-  }, [title, text, zhTitle, zhText]),
+  }, [title, text, zhTitle, zhText])),
   badge: (text) => p.evaluate((t) => { const e = document.querySelector('#demo .badge'); e.textContent = t; e.classList.toggle('hide', !t); }, text),
   hand: (which, emoji, x, y, show = true, instant = false) => p.evaluate(([w, em, x, y, s, inst]) => {
     const e = document.querySelector(`#demo .hand-${w}`);
@@ -171,8 +173,11 @@ const scenes = {
       await p.click(`[data-effect="${fx}"]`); await simHand(null); await wait(2600);
       await ui.hand('a', '✋', 0, 0, false, true);
     }
-    await reset();
-    await ui.cap('Shopping with a partner?', 'You both pinch the same effect within 2 seconds to start it.', '和同伴一起逛？', '兩個人要在 2 秒內捏同一個特效，才會一起啟動。'); await wait(4200);
+    await reset(); await wait(300);
+  },
+  // Joint version only: spliced in after effects.
+  async partner() {
+    await ui.cap('Shopping with a partner?', 'You both pinch the same effect within 2 seconds to start it.', '和同伴一起逛？', '兩個人要在 2 秒內捏同一個特效，才會一起啟動。'); await wait(4500);
   },
   async remove() {
     await ui.badge('6 / 6'); await ui.cap('Take an item off', 'Pinch the item on your face and drag it back to the shelf.', '拿掉商品', '捏住臉上的商品，拖回貨架就拿掉了。');
@@ -193,9 +198,11 @@ const names = ONLY.length ? ONLY : Object.keys(scenes);
 const results = {};
 for (const name of Object.keys(scenes)) {
   if (!names.includes(name)) { continue; }
+  currentScene = name;
   const done = await capture(`${OUT}/${name}`);
   await scenes[name]();
   results[name] = await done();
   console.log(name, results[name]);
 }
+writeFileSync(`${OUT}/captions.json`, JSON.stringify(captions, null, 2));
 await b.close();

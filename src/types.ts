@@ -117,6 +117,8 @@ export interface SessionConfig {
   /** 'video': watch the gesture video instead of the hands-on practice. */
   tutorialMode?: 'video' | 'practice';
   tutorialVideo?: string;
+  /** Joint conditions: the same video plus the partner rule. */
+  tutorialVideoJoint?: string;
   tutorialHelpMs: number;
   tutorialSkipMs: number;
   interstitialMs: number;
