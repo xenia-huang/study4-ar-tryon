@@ -368,7 +368,11 @@ export class Session {
     if (id === 'allow') void this.allowCamera();
     else if (id === 'leave') void this.handoff('incomplete', 'abandoned');
     else if (id === 'return-blocked') void this.handoff('blocked', this.blockReason ?? 'other');
-    else if (id === 'webcam-next' && (this.webcamPassed || (button != null && !button.disabled))) this.renderTutorial();
+    else if (id === 'webcam-next' && (this.webcamPassed || (button != null && !button.disabled))) {
+      if (this.config.session.tutorialMode === 'video') this.renderVideoTutorial();
+      else this.renderTutorial();
+    } else if (id === 'tutorial-video-replay') this.replayTutorialVideo();
+    else if (id === 'tutorial-video-next' && button != null && !button.disabled) this.finishVideoTutorial();
     else if (id === 'tutorial-next') this.finishTutorial();
     else if (id === 'tutorial-skip') this.finishTutorial();
     else if (id === 'enter-store') this.startStore();
@@ -579,6 +583,63 @@ export class Session {
     }, this.config.session.tutorialSkipMs);
     if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
     this.startLoop();
+  }
+
+  /** Video tutorial: one watch-through of the gesture video, then Continue. No seeking, replay allowed. */
+  private renderVideoTutorial(): void {
+    this.setPhase('tutorial_video');
+    this.tutorialStarted = performance.now();
+    this.tutok = false;
+    this.log.push(this.tutorialStarted, { type: 'tutorial_start', actor: 'system', mode: 'video' });
+    const copy = this.config.copy;
+    const src = assetUrl(this.config.session.tutorialVideo ?? 'assets/tutorial/gesture_tutorial.mp4');
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="card wide tutorial-video">
+        ${this.brandLockup()}
+        <h1>${esc(copy.tutorialVideoTitle)}</h1>
+        <p>${esc(copy.tutorialVideoBody)}</p>
+        <video data-tutorial-video src="${esc(src)}" playsinline muted autoplay disablepictureinpicture></video>
+        <p class="note" data-tutorial-video-note>${esc(copy.tutorialVideoWait)}</p>
+        <div class="row">
+          <button type="button" class="ghost" id="tutorial-video-replay" hidden>${esc(copy.tutorialVideoReplay)}</button>
+          <button type="button" class="primary" id="tutorial-video-next" disabled>${esc(copy.continue)}</button>
+        </div>
+      </section>`);
+    const video = this.q<HTMLVideoElement>('[data-tutorial-video]');
+    if (!video) return;
+    let furthest = 0;
+    video.addEventListener('timeupdate', () => {
+      // No skipping ahead: jumping past the furthest point watched snaps back.
+      if (video.currentTime > furthest + 1.5) video.currentTime = furthest;
+      else furthest = Math.max(furthest, video.currentTime);
+    });
+    video.addEventListener('ended', () => {
+      this.tutok = true;
+      this.log.push(performance.now(), { type: 'tutorial_video_ended', actor: 'participant' });
+      const next = this.q<HTMLButtonElement>('#tutorial-video-next');
+      const replay = this.q<HTMLButtonElement>('#tutorial-video-replay');
+      const note = this.q<HTMLElement>('[data-tutorial-video-note]');
+      if (next) next.disabled = false;
+      if (replay) replay.hidden = false;
+      if (note) note.hidden = true;
+    });
+    void video.play().catch(() => {
+      video.controls = true;
+    });
+  }
+
+  private replayTutorialVideo(): void {
+    const video = this.q<HTMLVideoElement>('[data-tutorial-video]');
+    if (!video) return;
+    this.log.push(performance.now(), { type: 'tutorial_video_replay', actor: 'participant' });
+    video.currentTime = 0;
+    void video.play();
+  }
+
+  private finishVideoTutorial(): void {
+    this.tutorialMs = Math.round(performance.now() - this.tutorialStarted);
+    this.log.push(performance.now(), { type: 'tutorial_complete', actor: 'system', tutok: this.tutok, mode: 'video' });
+    this.renderInterstitial();
   }
 
   private renderTutorialStep(justSucceeded: boolean): void {

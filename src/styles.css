@@ -568,3 +568,8 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 @media (prefers-reduced-motion: reduce) {
   .help-figure path, .avatar .arm { animation: none; transition: none; }
 }
+
+/* Video tutorial */
+.tutorial-video { max-width: min(920px, 92vw); max-height: 96vh; overflow: auto; }
+.tutorial-video h1 { margin-bottom: 4px; }
+.tutorial-video video { width: auto; max-width: 100%; height: min(52vh, calc((92vw - 80px) * 9 / 16)); aspect-ratio: 16 / 9; border-radius: 16px; background: #1c1815; display: block; margin: 12px auto 8px; }
