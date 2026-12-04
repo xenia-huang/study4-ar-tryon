@@ -469,7 +469,8 @@ describe('grab and wear', () => {
     for (const item of catalog.sunglasses) {
       expect(item.colors.every((color) => /^#[0-9a-f]{6}$/i.test(color.lens ?? ''))).toBe(true);
     }
-    expect(catalog.sunglasses.find((item) => item.id === 'sunglass-sport')?.colors.map((color) => color.label)).toEqual(['Silver mirror', 'Blue mirror', 'Red mirror']);
+    expect(catalog.sunglasses.find((item) => item.id === 'sunglass-aviator')?.colors.map((color) => color.label)).toEqual(['Gold', 'Silver', 'Black metal']);
+    expect(catalog.sunglasses.map((item) => item.name)).toEqual(['Aviator', 'Wayfarer', 'Rectangle', 'Round', 'Cat-eye', 'Square']);
     expect(catalog.hats.find((item) => item.id === 'hat-beret')?.colors.map((color) => color.label)).toEqual(['Brown', 'Black', 'Burgundy']);
     expect(catalog.hats.find((item) => item.id === 'hat-beanie')?.colors.map((color) => color.label)).toEqual(['Charcoal', 'Green', 'Burgundy']);
     expect(catalog.hats.find((item) => item.id === 'hat-western')?.colors.map((color) => color.label)).toEqual(['Brown', 'Tan', 'Black']);

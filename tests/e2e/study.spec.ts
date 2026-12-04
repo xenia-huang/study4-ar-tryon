@@ -507,14 +507,14 @@ test('new product photos show on the rails and on the face', async ({ page }) =>
   await expect(page.locator('[data-look]')).toContainText('Brown');
   await page.screenshot({ path: `${shots}/photos-worn.png` });
 
-  await pinchShelf(page, 'sunglass-oversized', 0.02);
+  await pinchShelf(page, 'sunglass-square', 0.02);
   await releaseHand(page);
   await page.evaluate(() => window.__study4.setHand(null));
   await frames(page);
   await expect(page.locator('[data-look]')).toContainText('Black');
   const black = await sampleMirror(page, 0.3, 0.34, 0.4, 0.18);
   await page.screenshot({ path: `${shots}/photos-oversized-before.png` });
-  await pinchControl(page, '[data-swatch="sunglass-oversized|1"]');
+  await pinchControl(page, '[data-swatch="sunglass-square|1"]');
   await page.evaluate(() => window.__study4.setHand(null));
   await frames(page);
   await expect(page.locator('[data-look]')).toContainText('Tortoise');

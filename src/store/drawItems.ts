@@ -207,7 +207,7 @@ function paintGlass(ctx: CanvasRenderingContext2D, id: string, hex: string): voi
     ctx.stroke();
     return;
   }
-  if (id.endsWith('oversized')) {
+  if (id.endsWith('oversized') || id.endsWith('square')) {
     roundRect(ctx, -50, -22, 40, 40, 8);
     roundRect(ctx, 10, -22, 40, 40, 8);
     bridge(ctx);
