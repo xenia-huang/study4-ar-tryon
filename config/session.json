@@ -9,6 +9,8 @@
   "clipDurationMs": 8000,
   "maxClips": 3,
   "webcamStableMs": 2000,
+  "webcamFallbackMs": 10000,
+  "webcamGapMs": 400,
   "handoffDelayMs": 1500,
   "overlayHideMs": 200,
   "trackingSampleMs": 1000,

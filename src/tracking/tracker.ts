@@ -33,14 +33,19 @@ export class Tracker {
       let ts = Math.round(performance.now());
       if (ts <= this.lastTs) ts = this.lastTs + 1;
       this.lastTs = ts;
-      let face: FaceLandmarkerResult;
-      let hands: HandLandmarkerResult;
+      let face: FaceLandmarkerResult | null = null;
+      let hands: HandLandmarkerResult | null = null;
       try {
         face = this.face.detectForVideo(video, ts);
+      } catch {
+        face = null;
+      }
+      try {
         hands = this.hands.detectForVideo(video, ts);
       } catch {
-        return;
+        hands = null;
       }
+      if (!face) return;
       this.fpsFrames += 1;
       const now = performance.now();
       if (now - this.fpsStamp >= 500) {
@@ -48,14 +53,16 @@ export class Tracker {
         this.fpsFrames = 0;
         this.fpsStamp = now;
       }
-      const landmarks = face.faceLandmarks[0] ?? null;
-      const matrix = face.facialTransformationMatrixes?.[0]?.data ?? null;
+      const faces = face.faceLandmarks ?? [];
+      const picked = faces.length ? chooseFace(faces) : -1;
+      const landmarks = picked >= 0 ? faces[picked] : null;
+      const matrix = picked >= 0 ? face.facialTransformationMatrixes?.[picked]?.data ?? null : null;
       onFrame({
         faceLandmarks: landmarks,
         matrix,
-        hands: hands.landmarks.map((points, index) => ({
+        hands: (hands?.landmarks ?? []).map((points, index) => ({
           landmarks: points,
-          handedness: handednessOf(hands, index),
+          handedness: hands ? handednessOf(hands, index) : 'Unknown',
         })),
         fps: this.fps,
       });
@@ -78,6 +85,37 @@ export class Tracker {
   }
 }
 
+/** Prefer the larger face, and a face nearer the middle when sizes are close. */
+export function facePresenceScore(landmarks: { x: number; y: number }[]): number {
+  if (!landmarks.length) return 0;
+  let minX = 1;
+  let maxX = 0;
+  let minY = 1;
+  let maxY = 0;
+  for (const point of landmarks) {
+    minX = Math.min(minX, point.x);
+    maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y);
+    maxY = Math.max(maxY, point.y);
+  }
+  const area = Math.max(0, maxX - minX) * Math.max(0, maxY - minY);
+  const dist = Math.hypot((minX + maxX) / 2 - 0.5, (minY + maxY) / 2 - 0.5);
+  return area / (0.25 + dist);
+}
+
+export function chooseFace(faces: { x: number; y: number }[][]): number {
+  let best = 0;
+  let bestScore = -1;
+  faces.forEach((landmarks, index) => {
+    const score = facePresenceScore(landmarks);
+    if (score > bestScore) {
+      bestScore = score;
+      best = index;
+    }
+  });
+  return best;
+}
+
 function handednessOf(result: HandLandmarkerResult, index: number): 'Left' | 'Right' | 'Unknown' {
   const bag = result.handedness?.[index] ?? result.handednesses?.[index];
   const name = bag?.[0]?.categoryName ?? '';
@@ -92,7 +130,7 @@ async function createFace(
 ): Promise<FaceLandmarker> {
   const options = {
     runningMode: 'VIDEO' as const,
-    numFaces: 1,
+    numFaces: 4,
     minFaceDetectionConfidence: minFaceConfidence,
     minFacePresenceConfidence: minFaceConfidence,
     minTrackingConfidence: minFaceConfidence,

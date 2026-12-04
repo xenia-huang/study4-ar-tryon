@@ -243,6 +243,29 @@ async function expectOnScreen(page: Page, selector: string): Promise<void> {
   expect(box!.y + box!.height).toBeLessThanOrEqual((vp?.height ?? 0) + 2);
 }
 
+test('camera continue opens practice for joint and individual', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 1366, height: 640 });
+  for (const cond of ['JH', 'IH'] as const) {
+    await page.goto(url({ pid: `cam-${cond}`, cond, storeMs: '300000' }));
+    await page.locator('#allow').click();
+    await expect(page.locator('#webcam-next')).toBeEnabled();
+    await expect(page.locator('[data-face-state]')).toHaveText('Face detected');
+    const hit = await page.evaluate(() => {
+      const button = document.querySelector('#webcam-next');
+      if (!(button instanceof HTMLElement)) return '';
+      const rect = button.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return top instanceof HTMLElement ? top.id : '';
+    });
+    expect(hit).toBe('webcam-next');
+    await page.locator('#webcam-next').click();
+    await expect(page.locator('[data-phase="tutorial"]')).toBeVisible();
+    await expect(page.locator('[data-step-title]')).toContainText('Swipe');
+    await expect(page.locator('[data-rail="sunglasses"] .item')).toHaveCount(6);
+  }
+});
+
 test('posts the full log when embedded', async ({ page }) => {
   await page.goto('/');
   await page.setContent(`<iframe id="frame" style="width:1440px;height:900px" src="${url({ pid: 'frame1', cond: 'IH', storeMs: '2000' }).replace(/^\//, 'http://127.0.0.1:4173/')}"></iframe>`);

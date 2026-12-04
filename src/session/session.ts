@@ -25,6 +25,7 @@ import {
   type StoreState,
 } from '../store/state';
 import { buildHandoffUrl, isValidPid, postMessageTarget, type SummaryParams } from '../survey/url';
+import { advanceWebcamGate, freshWebcamGate, type WebcamGate } from './webcamGate';
 import { LossClock } from '../tracking/loss';
 import { Tracker, type TrackFrame } from '../tracking/tracker';
 import type {
@@ -86,7 +87,9 @@ export class Session {
   private skipTimer = 0;
   private helpVisible = false;
   private skipVisible = false;
-  private faceStableSince: number | null = null;
+  private webcamGate: WebcamGate = freshWebcamGate();
+  private webcamStarted = 0;
+  private webcamTimer = 0;
   private webcamPassed = false;
   private pending: PendingEffect[] = [];
   private lastBasic = new Map<string, number>();
@@ -197,6 +200,7 @@ export class Session {
     window.clearTimeout(this.storeTimer);
     window.clearTimeout(this.helpTimer);
     window.clearTimeout(this.skipTimer);
+    window.clearTimeout(this.webcamTimer);
     for (const timer of this.reactiveTimers.values()) window.clearTimeout(timer);
     this.tracker.close();
     this.stopCamera();
@@ -264,7 +268,7 @@ export class Session {
     if (id === 'allow') void this.allowCamera();
     else if (id === 'leave') void this.handoff('incomplete', 'abandoned');
     else if (id === 'return-blocked') void this.handoff('blocked', this.blockReason ?? 'other');
-    else if (id === 'webcam-next' && this.webcamPassed) this.renderTutorial();
+    else if (id === 'webcam-next' && (this.webcamPassed || (button != null && !button.disabled))) this.renderTutorial();
     else if (id === 'tutorial-next') this.finishTutorial();
     else if (id === 'tutorial-skip') this.finishTutorial();
     else if (id === 'enter-store') this.startStore();
@@ -344,8 +348,9 @@ export class Session {
 
   private renderWebcam(): void {
     this.setPhase('webcam');
+    this.webcamGate = freshWebcamGate();
     this.webcamPassed = false;
-    this.faceStableSince = null;
+    this.webcamStarted = performance.now();
     this.shell.stage.innerHTML = this.frame(`
       <section class="split">
         <div class="card">
@@ -370,29 +375,50 @@ export class Session {
           this.renderBlocked('other', this.config.copy.modelsFailed);
         });
     }
+    window.clearTimeout(this.webcamTimer);
+    this.webcamTimer = window.setTimeout(() => {
+      if (this.phase === 'webcam') this.noteFace(false, performance.now());
+    }, this.config.session.webcamFallbackMs);
     this.startLoop();
   }
 
   private noteFace(ok: boolean, now: number): void {
+    const before = this.webcamGate.passed;
+    const wasFallback = this.webcamGate.fallback;
+    const advanced = advanceWebcamGate(
+      this.webcamGate,
+      ok,
+      now,
+      this.webcamStarted,
+      this.inbound.stableMs ?? this.config.session.webcamStableMs,
+      this.config.session.webcamFallbackMs,
+      this.config.session.webcamGapMs,
+    );
+    this.webcamGate = advanced.gate;
+    this.webcamPassed = advanced.gate.passed;
+    if (advanced.gate.passed && !before) {
+      const ms = Math.round(now - this.webcamStarted);
+      if (advanced.gate.fallback) {
+        this.log.push(now, { type: 'webcam_check_fallback', actor: 'system', ms });
+      } else {
+        this.log.push(now, { type: 'webcam_check_pass', actor: 'system', ms });
+      }
+    } else if (advanced.gate.passed && wasFallback && !advanced.gate.fallback) {
+      this.log.push(now, { type: 'webcam_check_pass', actor: 'system', ms: Math.round(now - this.webcamStarted) });
+    }
     const state = this.q('[data-face-state]');
     const button = this.q<HTMLButtonElement>('#webcam-next');
-    if (!ok) {
-      this.faceStableSince = null;
-      this.webcamPassed = false;
-      if (state) state.textContent = this.config.copy.lookingForFace;
-      if (button) button.disabled = true;
-      return;
+    if (state) {
+      const copy = this.config.copy;
+      state.textContent = advanced.status === 'detected'
+        ? copy.faceDetected
+        : advanced.status === 'fallback'
+          ? copy.webcamFallback
+          : advanced.status === 'holding'
+            ? copy.webcamHolding
+            : copy.lookingForFace;
     }
-    if (this.faceStableSince == null) this.faceStableSince = now;
-    const need = this.inbound.stableMs ?? this.config.session.webcamStableMs;
-    if (now - this.faceStableSince >= need) {
-      if (!this.webcamPassed) {
-        this.webcamPassed = true;
-        this.log.push(now, { type: 'webcam_check_pass', actor: 'system', ms: Math.round(now - this.faceStableSince) });
-      }
-      if (state) state.textContent = this.config.copy.faceDetected;
-      if (button) button.disabled = false;
-    }
+    if (button) button.disabled = !advanced.gate.passed;
   }
 
   private renderTutorial(): void {
@@ -560,7 +586,7 @@ export class Session {
       <div class="emoji-bar">
         ${session.emoji.map((code) => `<button type="button" class="emoji" data-emoji="${esc(code)}">${esc(code)}</button>`).join('')}
       </div>`;
-    const cues = `<div class="effect-cues" data-effect-cues>${copy.effectCues.map((label) => `<span>${esc(label)}</span>`).join('')}</div>`;
+    const cues = `<div class="effect-cues" data-effect-cues>${(copy.effectCues ?? ['Spotlight', 'Window display', 'Light show']).map((label) => `<span>${esc(label)}</span>`).join('')}</div>`;
     const hud = !practice && this.inbound.hud ? `
       <aside class="hud">
         <span>FPS <b data-fps>0</b></span>
