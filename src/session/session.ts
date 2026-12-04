@@ -1086,11 +1086,13 @@ export class Session {
         if (meta.label) this.addLabel(meta.label, x, y);
         if (meta.actor === 'participant' && (actual.action === 'tryon' || actual.action === 'remove' || actual.action === 'color')) this.publishLook();
       }
+      const loggedItem = actual.itemId ? itemById(this.config.catalog, actual.itemId) : undefined;
       const fields = {
         actor: meta.actor,
         intended: outcome.intended,
         actual,
         itemId: actual.itemId ?? null,
+        itemName: loggedItem?.name ?? null,
         from: actual.from ?? null,
         to: actual.to ?? null,
         delayMs: outcome.delayMs,
