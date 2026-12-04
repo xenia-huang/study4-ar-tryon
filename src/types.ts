@@ -113,6 +113,8 @@ export interface SessionConfig {
   clipDurationMs: number;
   maxClips: number;
   webcamStableMs: number;
+  webcamFallbackMs: number;
+  webcamGapMs: number;
   handoffDelayMs: number;
   overlayHideMs: number;
   trackingSampleMs: number;
@@ -145,6 +147,8 @@ export interface CopyConfig {
   webcamHeading: string;
   modelsFailed: string;
   lookingForFace: string;
+  webcamHolding: string;
+  webcamFallback: string;
   faceDetected: string;
   cameraDenied: string;
   cameraMissing: string;

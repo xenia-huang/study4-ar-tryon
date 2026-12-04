@@ -13,6 +13,8 @@ import { LossClock } from '../../src/tracking/loss';
 import { buildHandoffUrl, parseInbound, summarySearchParams } from '../../src/survey/url';
 import { createHash } from 'node:crypto';
 import { faceRoll, tryOnPlacement } from '../../src/store/mirror';
+import { chooseFace } from '../../src/tracking/tracker';
+import { advanceWebcamGate, freshWebcamGate } from '../../src/session/webcamGate';
 import { formatRemaining, joinPublicUrl, keyMatches, sha256Hex } from '../../src/util';
 import {
   applyIntent,
@@ -259,6 +261,52 @@ describe('try-on placement', () => {
     const roll = faceRoll(tilted, 640, 480) ?? 0;
     expect(roll).toBeGreaterThan(0.2);
     expect(roll).toBeLessThan(Math.PI / 2);
+  });
+});
+
+describe('webcam continue gate', () => {
+  const stableMs = 2000;
+  const fallbackMs = 10000;
+  const gapMs = 400;
+
+  it('enables after a steady face and does not disable when the face drops', () => {
+    let gate = freshWebcamGate();
+    let step = advanceWebcamGate(gate, true, 0, 0, stableMs, fallbackMs, gapMs);
+    expect(step.status).toBe('holding');
+    expect(step.gate.passed).toBe(false);
+    step = advanceWebcamGate(step.gate, false, 200, 0, stableMs, fallbackMs, gapMs);
+    expect(step.gate.stableSince).not.toBeNull();
+    step = advanceWebcamGate(step.gate, true, stableMs, 0, stableMs, fallbackMs, gapMs);
+    expect(step.status).toBe('detected');
+    gate = step.gate;
+    step = advanceWebcamGate(gate, false, stableMs + 5000, 0, stableMs, fallbackMs, gapMs);
+    expect(step.gate.passed).toBe(true);
+    expect(step.status).toBe('detected');
+  });
+
+  it('resets a broken stare and still opens Continue after the fallback', () => {
+    let step = advanceWebcamGate(freshWebcamGate(), true, 0, 0, stableMs, fallbackMs, gapMs);
+    step = advanceWebcamGate(step.gate, false, 100, 0, stableMs, fallbackMs, gapMs);
+    step = advanceWebcamGate(step.gate, false, 100 + gapMs, 0, stableMs, fallbackMs, gapMs);
+    expect(step.gate.stableSince).toBeNull();
+    expect(step.status).toBe('looking');
+    step = advanceWebcamGate(step.gate, false, fallbackMs, 0, stableMs, fallbackMs, gapMs);
+    expect(step.status).toBe('fallback');
+    expect(step.gate.passed).toBe(true);
+    expect(step.gate.fallback).toBe(true);
+  });
+
+  it('tracks the larger central face when another face is at the edge', () => {
+    const edge = [
+      { x: 0.02, y: 0.4 },
+      { x: 0.08, y: 0.48 },
+    ];
+    const main = [
+      { x: 0.35, y: 0.3 },
+      { x: 0.65, y: 0.7 },
+    ];
+    expect(chooseFace([edge, main])).toBe(1);
+    expect(chooseFace([main, edge])).toBe(0);
   });
 });
 
