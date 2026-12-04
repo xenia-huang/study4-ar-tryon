@@ -30,8 +30,11 @@ await p.addStyleTag({ content: `
   .sim-badge, .hud-bar, .toast-hint, [data-hint] { display: none !important; }
   #demo { position: fixed; inset: 0; pointer-events: none; z-index: 99999; font-family: Inter, "Noto Sans", system-ui, sans-serif; }
   #demo .cap { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(760px, 70vw); background: rgba(28, 24, 21, 0.86); color: #fff; border-radius: 18px; padding: 14px 22px 16px; text-align: center; transition: opacity .35s; }
-  #demo .cap h2 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: .2px; }
-  #demo .cap p { margin: 6px 0 0; font-size: 19px; color: #f3e7d8; line-height: 1.35; }
+  #demo .cap h2 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: .2px; }
+  #demo .cap h2 small { font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; font-size: 24px; font-weight: 700; margin-left: 12px; color: #ffd9b0; }
+  #demo .cap p { margin: 5px 0 0; font-size: 18px; color: #f3e7d8; line-height: 1.3; }
+  #demo .cap p.zh { font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; font-size: 18px; color: #ffd9b0; margin-top: 3px; }
+  #demo .dcard .zh { font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; color: #8a5a32; }
   #demo .badge { position: absolute; left: 24px; top: 20px; background: #c76b2a; color: #fff; font-weight: 800; font-size: 18px; border-radius: 999px; padding: 6px 14px; transition: opacity .35s; }
   #demo .hand { position: absolute; font-size: 92px; line-height: 1; transform: translate(-50%, -50%); transition: left .7s ease-in-out, top .7s ease-in-out, opacity .3s; filter: drop-shadow(0 6px 10px rgba(0,0,0,.35)); }
   #demo .dcard { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; box-sizing: border-box; margin: 0; max-width: none; display: grid; place-content: center; text-align: center; background: linear-gradient(160deg, #f7efe4, #e9d9c3); color: #2b2622; transition: opacity .5s; }
@@ -43,11 +46,17 @@ await p.addStyleTag({ content: `
 await p.evaluate(() => {
   const d = document.createElement('div');
   d.id = 'demo';
-  d.innerHTML = '<div class="badge hide"></div><div class="cap hide"><h2></h2><p></p></div><div class="hand hand-a hide">✋</div><div class="hand hand-b hide">✋</div><div class="dcard hide"></div>';
+  d.innerHTML = '<div class="badge hide"></div><div class="cap hide"><h2></h2><p class="en"></p><p class="zh"></p></div><div class="hand hand-a hide">✋</div><div class="hand hand-b hide">✋</div><div class="dcard hide"></div>';
   document.body.appendChild(d);
 });
 const ui = {
-  cap: (title, text) => p.evaluate(([t, x]) => { const c = document.querySelector('#demo .cap'); c.querySelector('h2').textContent = t; c.querySelector('p').textContent = x; c.classList.toggle('hide', !t); }, [title, text]),
+  cap: (title, text, zhTitle = '', zhText = '') => p.evaluate(([t, x, zt, zx]) => {
+    const c = document.querySelector('#demo .cap');
+    c.querySelector('h2').innerHTML = '';
+    c.querySelector('h2').append(t);
+    if (zt) { const sm = document.createElement('small'); sm.textContent = zt; c.querySelector('h2').append(sm); }
+    c.querySelector('p.en').textContent = x; c.querySelector('p.zh').textContent = zx; c.classList.toggle('hide', !t);
+  }, [title, text, zhTitle, zhText]),
   badge: (text) => p.evaluate((t) => { const e = document.querySelector('#demo .badge'); e.textContent = t; e.classList.toggle('hide', !t); }, text),
   hand: (which, emoji, x, y, show = true, instant = false) => p.evaluate(([w, em, x, y, s, inst]) => {
     const e = document.querySelector(`#demo .hand-${w}`);
@@ -108,16 +117,16 @@ const [g0x, g0y] = await norm('.float-side.left .item >> nth=0');
 const [g3x, g3y] = await norm('.float-side.left .item >> nth=3');
 const [h1x, h1y] = await norm('.float-side.right .item >> nth=1');
 const [spx, spy] = await norm('[data-effect="spotlight"]');
-const FACE = [0.5, 0.42];
+const FACE = [0.5, 0.515];
 const reset = async () => { await ui.hand('a', '✋', 0, 0, false, true); await ui.hand('b', '✋', 0, 0, false, true); await simHand(null); };
 
 const scenes = {
   async title() {
-    await ui.card(`<h1>Welcome to Studio Store</h1><p>You shop with your hands in front of the camera.</p><p>No mouse or keyboard needed.</p><div class="row">✋ 🤏 🙌</div>`);
+    await ui.card(`<h1>Welcome to Studio Store</h1><p>You shop with your hands in front of the camera.</p><p>No mouse or keyboard needed.</p><p class="zh">歡迎來到 Studio Store：在鏡頭前用雙手購物，不需要滑鼠或鍵盤。</p><div class="row">✋ 🤏 🙌</div>`);
     await wait(4200);
   },
   async swipe() {
-    await ui.card(''); await ui.badge('1 / 6'); await ui.cap('Swipe to browse', 'Move an open hand left or right. The highlight moves to the next product.');
+    await ui.card(''); await ui.badge('1 / 6'); await ui.cap('Swipe to browse', 'Move an open hand left or right. The highlight moves to the next product.', '揮手瀏覽', '張開手掌左右揮動，選取框會移到下一個商品。');
     for (let k = 0; k < 2; k++) {
       await glide(0.62, 0.62, 0.38, 0.62, 0.2, 700, '✋'); await p.keyboard.press('ArrowRight'); await wait(500);
       await glide(0.38, 0.62, 0.62, 0.62, 0.2, 700, '✋'); await p.keyboard.press('ArrowRight'); await wait(500);
@@ -125,7 +134,7 @@ const scenes = {
     await reset(); await wait(500);
   },
   async pinch() {
-    await ui.badge('2 / 6'); await ui.cap('Pinch to try on', 'Point at a product, pinch your thumb and index finger, and bring it to your face.');
+    await ui.badge('2 / 6'); await ui.cap('Pinch to try on', 'Point at a product, pinch your thumb and index finger, and bring it to your face.', '捏取試戴', '手指對準商品，拇指和食指捏住，拖到臉上就能試戴。');
     for (const [x, y] of [[g0x, g0y], [h1x, h1y]]) {
       await glide(0.5, 0.75, x, y, 0.2, 900, '✋'); await wait(350);
       await simHand(x, y, 0.01); await ui.hand('a', '🤏', ...page(x, y).map((v, i) => v + (i ? 0.06 : 0.02)), true, true); await wait(450);
@@ -135,42 +144,39 @@ const scenes = {
     await reset(); await wait(600);
   },
   async color() {
-    await ui.badge('3 / 6'); await ui.cap('Raise one hand to change color', 'Left hand above your head: sunglasses color. Right hand: hat color.');
+    await ui.badge('3 / 6'); await ui.cap('Raise one hand to change color', 'Left hand above your head: sunglasses color. Right hand: hat color.', '舉單手換顏色', '舉左手換墨鏡顏色，舉右手換帽子顏色。');
     for (let k = 0; k < 2; k++) {
-      await ui.hand('a', '✋', 0.3, 0.85, true, true); await wait(120); await ui.hand('a', '✋', 0.38, 0.2); await wait(700); await p.keyboard.press('u'); await wait(700);
+      await ui.hand('a', '✋', 0.3, 0.85, true, true); await wait(120); await ui.hand('a', '✋', 0.4, 0.26); await wait(700); await p.keyboard.press('u'); await wait(700);
       await ui.hand('a', '✋', 0.3, 0.85, false); await wait(400);
-      await ui.hand('b', '✋', 0.7, 0.85, true, true); await wait(120); await ui.hand('b', '✋', 0.62, 0.2); await wait(700); await p.keyboard.press('i'); await wait(700);
+      await ui.hand('b', '✋', 0.7, 0.85, true, true); await wait(120); await ui.hand('b', '✋', 0.6, 0.26); await wait(700); await p.keyboard.press('i'); await wait(700);
       await ui.hand('b', '✋', 0.7, 0.85, false); await wait(400);
     }
     await reset(); await wait(300);
   },
   async light() {
-    await ui.badge('4 / 6'); await ui.cap('Raise both hands to change the light', 'Both hands above your head. Each raise switches to the next light.');
+    await ui.badge('4 / 6'); await ui.cap('Raise both hands to change the light', 'Both hands above your head. Each raise switches to the next light.', '舉雙手換燈光', '雙手舉過頭，每舉一次換下一種燈光。');
     for (let k = 0; k < 3; k++) {
       await ui.hand('a', '✋', 0.32, 0.85, true, true); await ui.hand('b', '✋', 0.68, 0.85, true, true); await wait(120);
-      await ui.hand('a', '✋', 0.38, 0.18); await ui.hand('b', '✋', 0.62, 0.18); await wait(750); await p.keyboard.press('b'); await wait(800);
+      await ui.hand('a', '✋', 0.4, 0.24); await ui.hand('b', '✋', 0.6, 0.24); await wait(750); await p.keyboard.press('b'); await wait(800);
       await ui.hand('a', '✋', 0.32, 0.85, false); await ui.hand('b', '✋', 0.68, 0.85, false); await wait(450);
     }
     await reset(); await wait(300);
   },
   async effects() {
-    await ui.badge('5 / 6'); await ui.cap('Start a store effect', 'Pinch an effect at the top, then do its gesture. Spotlight: raise one hand.');
-    await glide(0.5, 0.7, spx, spy, 0.2, 900, '✋'); await wait(300);
-    await ui.hand('a', '🤏', ...page(spx, spy).map((v, i) => v + (i ? 0.06 : 0.02)), true, true);
-    await simHand(null); await wait(500);
-    await ui.hand('a', '✋', 0.6, 0.85, true, true); await wait(60); await ui.hand('a', '✋', 0.6, 0.2);
-    await p.click('[data-effect="spotlight"]'); await wait(450); await p.keyboard.press('i'); await wait(2800);
-    await ui.cap('Start a store effect', 'Window display: pinch again. Light show: raise both hands.');
-    await ui.hand('a', '✋', 0.6, 0.85, false); await wait(300);
-    await ui.hand('a', '✋', 0.32, 0.85, true, true); await ui.hand('b', '✋', 0.68, 0.85, true, true); await wait(60);
-    await ui.hand('a', '✋', 0.38, 0.18); await ui.hand('b', '✋', 0.62, 0.18);
-    await p.click('[data-effect="light_show"]'); await wait(450); await p.keyboard.press('b'); await wait(3000);
+    await ui.badge('5 / 6'); await ui.cap('Pinch an effect to start it', 'Pinch Spotlight, Window display or Light show at the top.', '捏特效就啟動', '在畫面上方捏一下 Spotlight、Window display 或 Light show。');
+    for (const fx of ['spotlight', 'window_display', 'light_show']) {
+      const [ex, ey] = await norm(`[data-effect="${fx}"]`);
+      await glide(0.5, 0.75, ex, ey, 0.2, 800, '✋'); await wait(250);
+      await ui.hand('a', '🤏', ...page(ex, ey).map((v, i) => v + (i ? 0.06 : 0.02)), true, true);
+      await p.click(`[data-effect="${fx}"]`); await simHand(null); await wait(2600);
+      await ui.hand('a', '✋', 0, 0, false, true);
+    }
     await reset();
-    await ui.cap('Shopping with a partner?', 'Effects start only when you both do the same gesture within one second.'); await wait(3600);
+    await ui.cap('Shopping with a partner?', 'You both pinch the same effect within 2 seconds to start it.', '和同伴一起逛？', '兩個人要在 2 秒內捏同一個特效，才會一起啟動。'); await wait(4200);
   },
   async remove() {
-    await ui.badge('6 / 6'); await ui.cap('Take an item off', 'Pinch the item on your face and drag it back to the shelf.');
-    const top = [0.5, 0.27];
+    await ui.badge('6 / 6'); await ui.cap('Take an item off', 'Pinch the item on your face and drag it back to the shelf.', '拿掉商品', '捏住臉上的商品，拖回貨架就拿掉了。');
+    const top = [0.5, 0.37];
     await glide(0.5, 0.75, top[0], top[1], 0.2, 900, '✋'); await wait(300);
     await simHand(top[0], top[1], 0.01); await ui.hand('a', '🤏', ...page(...top).map((v, i) => v + (i ? 0.06 : 0.02)), true, true); await wait(400);
     await glide(top[0], top[1], h1x, 0.55, 0.01, 1100, '🤏'); await simHand(h1x, 0.55, 0.2); await wait(1400);
@@ -178,7 +184,7 @@ const scenes = {
   },
   async end() {
     await ui.badge(''); await ui.cap('', '');
-    await ui.card(`<h1>You have 5 minutes</h1><p>Browse, try things on and enjoy the store.</p><p>The store ends on its own when time is up.</p>`);
+    await ui.card(`<h1>You have 5 minutes</h1><p>Browse, try things on and enjoy the store.</p><p>The store ends on its own when time is up.</p><p class="zh">你有 5 分鐘可以瀏覽、試戴、享受商店，時間到會自動結束。</p>`);
     await wait(4200);
   },
 };
