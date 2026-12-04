@@ -122,6 +122,9 @@ export class Session {
   private effectClock: EffectClock = freshEffectClock();
   private swatchSig = '';
   private shareLink = '';
+  /** Fixed canvas that copies the try-on mirror each frame; its video track is what the live partner receives. */
+  private shareCanvas: HTMLCanvasElement | null = null;
+  private shareTrack: MediaStreamTrack | null = null;
   private pending: PendingEffect[] = [];
   private lastBasic = new Map<string, number>();
   private reactiveTimers = new Map<string, number>();
@@ -235,11 +238,12 @@ export class Session {
       viewport.appendChild(panel);
     }
     if (this.inbound.sim) {
-      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void; partnerSelect: (name: EffectName) => void; events: () => { type: string; name?: string; source?: string }[] } }).__study4 = {
+      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void; partnerSelect: (name: EffectName) => void; events: () => { type: string; name?: string; source?: string }[]; shareFrame: () => string } }).__study4 = {
         setHand: (hand) => this.setSimHand(hand),
         partnerGesture: (gesture) => this.handleGesture({ gesture, actor: 'partner', hand: 'both', x: 0.7, y: 0.3 }),
         partnerSelect: (name: EffectName) => this.applyEffectInput({ type: 'select', name, actor: 'partner' }),
         events: () => this.log.events,
+        shareFrame: () => this.shareCanvas?.toDataURL('image/png') ?? '',
       };
     }
     this.fit();
@@ -448,6 +452,8 @@ export class Session {
     this.log.push(performance.now(), { type: 'consent_accept', actor: 'participant' });
     this.paintLiveStatus();
     if (this.inbound.sim) {
+      // Sim: no camera, but the partner still receives the simulated try-on view.
+      if (this.link) this.link.setStream(this.outgoingStream(new MediaStream()));
       this.renderWebcam();
       return;
     }
@@ -468,7 +474,7 @@ export class Session {
       if (this.liveAudio && this.stream.getAudioTracks().length > 0 && this.micOn) {
         this.log.push(performance.now(), { type: 'mic_on', actor: 'participant' });
       }
-      this.link?.setStream(this.stream);
+      if (this.link) this.link.setStream(this.outgoingStream(this.stream));
       this.renderWebcam();
     } catch (error) {
       this.log.push(performance.now(), { type: 'camera_denied', actor: 'system' });
@@ -1455,8 +1461,46 @@ export class Session {
     indexedDB.deleteDatabase('study4-clips');
   }
 
+  /**
+   * The partner sees the same try-on view the participant sees (camera + worn products + effects),
+   * un-mirrored like a normal video call, with the participant's own microphone.
+   */
+  private outgoingStream(camera: MediaStream): MediaStream {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 360;
+    if (typeof canvas.captureStream !== 'function') return camera;
+    const track = canvas.captureStream(24).getVideoTracks()[0];
+    if (!track) return camera;
+    this.shareCanvas = canvas;
+    this.shareTrack = track;
+    return new MediaStream([track, ...camera.getAudioTracks()]);
+  }
+
+  private copyToShare(): void {
+    const target = this.shareCanvas;
+    const source = this.canvas();
+    if (!target || !source || source.width < 2 || source.height < 2) return;
+    const width = 640;
+    const height = Math.max(2, Math.round((width * source.height) / source.width));
+    if (target.width !== width || target.height !== height) {
+      target.width = width;
+      target.height = height;
+    }
+    const ctx = target.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.translate(width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(source, 0, 0, width, height);
+    ctx.restore();
+  }
+
   private stopCamera(): void {
     this.stream?.getTracks().forEach((track) => track.stop());
+    this.shareTrack?.stop();
+    this.shareTrack = null;
+    this.shareCanvas = null;
     this.stream = null;
     if (this.video) this.video.srcObject = null;
   }
@@ -1667,6 +1711,7 @@ export class Session {
       hideAfterMs: this.config.session.overlayHideMs,
       lifting: this.carryFromWorn ? this.carrying : null,
     });
+    this.copyToShare();
     if (this.phase === 'webcam') this.noteFace(this.inbound.sim ? true : drawn.faceVisible, performance.now());
     if (this.phase === 'store' && state.stageToken !== this.capturedToken) {
       this.capturedToken = state.stageToken;
