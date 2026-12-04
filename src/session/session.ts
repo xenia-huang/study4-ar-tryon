@@ -97,6 +97,7 @@ export class Session {
   private webcamTimer = 0;
   private webcamPassed = false;
   private carrying: string | null = null;
+  private carryFromWorn = false;
   private handPoint: { x: number; y: number; closed: boolean } | null = null;
   private suppressPinchFallback = false;
   private pinchHeld = false;
@@ -296,6 +297,7 @@ export class Session {
     else if (id === 'continue-survey' && this.handoffUrl) location.replace(this.handoffUrl);
     else if (id === 'end-store') this.endStore('researcher');
     else if (button?.dataset.emoji) this.sendEmoji(button.dataset.emoji);
+    else if (button?.dataset.remove === 'sunglasses' || button?.dataset.remove === 'hats') this.removeWorn(button.dataset.remove, 'chip');
     else if (button?.dataset.discard != null) this.discardClip(Number(button.dataset.discard));
     else if (button?.dataset.save != null) this.saveClip(Number(button.dataset.save));
     else if (button?.dataset.suggestion) this.saveSuggestion(button.dataset.suggestion);
@@ -656,6 +658,7 @@ export class Session {
           ${effectChip('light_show', 'Light show')}
         </div>
         ${emoji}
+        <div class="remove-chips" data-removes hidden></div>
         <div class="color-picker" data-colors hidden>
           <p data-color-caption>Color</p>
           <div data-swatches></div>
@@ -665,7 +668,7 @@ export class Session {
           ${task}
           <p class="your-look" data-target="look"><span data-look></span></p>
           <p class="lighting" data-lighting></p>
-          <p class="gesture-legend">Swipe browses · Pinch tries on · One hand color · Both hands light</p>
+          <p class="gesture-legend">Swipe browses · Pinch tries on · Drag a worn item off, or tap ×, to remove it · One hand color · Both hands light</p>
           ${practice ? '' : `<button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>`}
           <p data-clip-msg></p>
           <div data-discards></div>
@@ -1353,6 +1356,7 @@ export class Session {
     if (lost) lost.hidden = faceOk;
     this.markShelf(this.storeState);
     this.paintSwatches(this.storeState);
+    this.paintRemoves(this.storeState);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     const sig = JSON.stringify(this.storeState.colorIndex);
@@ -1404,6 +1408,7 @@ export class Session {
     const look = this.q('[data-look]');
     if (look) look.textContent = lookText(state, this.config.catalog, this.config.copy.yourLookEmpty);
     this.paintSwatches(state);
+    this.paintRemoves(state);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     this.markShelf(state);
@@ -1452,6 +1457,7 @@ export class Session {
       now: performance.now(),
       smoothAlpha: this.config.session.smoothAlpha,
       hideAfterMs: this.config.session.overlayHideMs,
+      lifting: this.carryFromWorn ? this.carrying : null,
     });
     if (this.phase === 'webcam') this.noteFace(this.inbound.sim ? true : drawn.faceVisible, performance.now());
     if (this.phase === 'store' && state.stageToken !== this.capturedToken) {
@@ -1713,31 +1719,55 @@ export class Session {
     const emojiHit = point ? this.hitData(point, '[data-emoji]', 'emoji') : null;
     const effectHit = point ? this.hitData(point, '[data-effect]', 'effect') as EffectName | null : null;
     const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
+    const removeHit = point ? this.hitData(point, '[data-remove]', 'remove') : null;
+    let blocked = false;
     if (justClosed && !this.carrying) {
       if (swatchHit) {
         const [itemId, indexText] = swatchHit.split('|');
         this.chooseColor(itemId, Number(indexText));
         this.suppressPinchFallback = true;
+        blocked = true;
+      } else if (removeHit === 'sunglasses' || removeHit === 'hats') {
+        this.removeWorn(removeHit, 'chip');
+        this.suppressPinchFallback = true;
+        blocked = true;
       } else if (emojiHit) {
         this.sendEmoji(emojiHit);
         this.suppressPinchFallback = true;
+        blocked = true;
       } else if (effectHit) {
         this.selectEffect(effectHit);
         this.suppressPinchFallback = true;
+        blocked = true;
       }
     }
-    const hit = point && !emojiHit && !effectHit && !swatchHit ? hitShelf(point.x, point.y, this.shelfRects(), 0.05) : null;
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    const wornRects: ShelfRect[] = (['sunglasses', 'hats'] as const).flatMap((slot) => {
+      const box = this.mirror.hitRects[slot];
+      const id = state.worn[slot];
+      if (!box || !id) return [];
+      return [{ id, x: box.x, y: box.y, w: box.w, h: box.h }];
+    });
+    const clear = !blocked && !emojiHit && !effectHit && !swatchHit && !removeHit;
+    const hit = point && clear ? hitShelf(point.x, point.y, this.shelfRects(), 0.05) : null;
+    const wornHit = point && clear ? hitShelf(point.x, point.y, wornRects, 0.03) : null;
     const onFace = point ? overFace(point.x, point.y, faceReleaseZone(face)) : false;
     if (point) this.paintHover(point);
     const next = stepCarry({
       carrying: this.carrying,
+      fromWorn: this.carryFromWorn,
       point,
       hit,
+      wornHit,
       onFace,
       closeDist: this.config.gestures.pinchMaxWidthFrac,
       openDist: this.config.gestures.pinchReleaseFrac,
     });
-    if (next.event) {
+    if (next.event === 'remove' && next.itemId) {
+      const worn = itemById(this.config.catalog, next.itemId);
+      if (worn) this.removeWorn(worn.category, 'drag');
+      this.suppressPinchFallback = true;
+    } else if (next.event) {
       this.suppressPinchFallback = true;
       this.log.push(performance.now(), {
         type: next.event,
@@ -1749,6 +1779,7 @@ export class Session {
       if (next.event === 'wear' && next.itemId) this.wearCarried(next.itemId);
     }
     this.carrying = next.carrying;
+    this.carryFromWorn = next.fromWorn;
     this.handPoint = point ? { x: point.x, y: point.y, closed: point.dist < this.config.gestures.pinchReleaseFrac } : null;
     this.paintGrab();
   }
@@ -1804,6 +1835,34 @@ export class Session {
       const name = item.colors[index]?.label ?? '';
       return `<div class="swatch-row">${buttons}<span>${esc(item.name)} · ${esc(name)}</span></div>`;
     }).join('');
+  }
+
+  private removeWorn(slot: 'sunglasses' | 'hats', method: 'drag' | 'chip'): void {
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    const itemId = state.worn[slot];
+    if (!itemId) return;
+    applyIntent(state, { action: 'remove', itemId }, this.config.catalog);
+    this.log.push(performance.now(), {
+      type: 'remove',
+      actor: 'participant',
+      slot,
+      item: itemId,
+      method,
+    });
+    if (this.phase === 'store') this.syncStore();
+    else this.syncPractice();
+  }
+
+  private paintRemoves(state: StoreState): void {
+    const box = this.q<HTMLElement>('[data-removes]');
+    if (!box) return;
+    const slots = (['sunglasses', 'hats'] as const).filter((slot) => state.worn[slot]);
+    const sig = slots.join(',');
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.hidden = slots.length === 0;
+    const label = { sunglasses: 'Glasses', hats: 'Hat' };
+    box.innerHTML = slots.map((slot) => `<button type="button" class="remove-chip" data-remove="${slot}">× ${label[slot]}</button>`).join('');
   }
 
   private wearCarried(itemId: string): void {

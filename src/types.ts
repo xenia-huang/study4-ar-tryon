@@ -48,6 +48,10 @@ export interface CatalogItem {
   assetColor?: string;
   /** Point in the PNG, 0–1, that sits on the eyes or the top of the head. */
   anchor?: [number, number];
+  /** Fraction down a hat PNG where the brim meets the hairline. */
+  brim?: number;
+  /** Hat width as a multiple of the face width. */
+  wearScale?: number;
   colors: Colorway[];
 }
 

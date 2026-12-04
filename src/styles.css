@@ -280,6 +280,24 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .store[data-light="bright"] { --ambience: rgba(255, 244, 210, 0.55); }
 .store .mirror { box-shadow: inset 0 0 90px 36px var(--ambience, transparent); }
 .gesture-legend { font-size: 11px; color: var(--inkSoft); line-height: 1.3; }
+.remove-chips {
+  position: absolute;
+  left: 21%;
+  bottom: 34%;
+  z-index: 4;
+  display: flex;
+  gap: 8px;
+}
+.remove-chips[hidden] { display: none !important; }
+.remove-chip {
+  background: white;
+  border: 0;
+  border-radius: 999px;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-weight: 750;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.16);
+}
 .color-picker {
   position: absolute;
   left: 21%;

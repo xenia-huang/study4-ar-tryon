@@ -1,5 +1,5 @@
 import type { Catalog, CatalogItem } from '../types';
-import { paintCatalogItem } from './drawItems';
+import { paintCatalogItem, productAspect } from './drawItems';
 import type { StoreState } from './state';
 import { itemById } from './state';
 
@@ -39,6 +39,8 @@ export interface MirrorFrame {
   now: number;
   smoothAlpha: number;
   hideAfterMs: number;
+  /** Item id currently pinched off the face, so it is not also drawn as worn. */
+  lifting: string | null;
 }
 
 export class MirrorView {
@@ -114,17 +116,26 @@ export class MirrorView {
     const roll = smooth(this.slot('roll'), anchors.roll, alpha);
     const yaw = smooth(this.slot('yaw'), anchors.yaw, alpha);
     const faceW = smooth(this.slot('face'), anchors.faceWidth, alpha);
+    const forehead = smooth(this.slot('forehead'), anchors.foreheadY, alpha);
+    const faceH = smooth(this.slot('faceH'), anchors.faceHeight, alpha);
     const hat = wornItem(frame, 'hats');
     const glasses = wornItem(frame, 'sunglasses');
-    const placed = placementFromAnchors({ ...anchors, eyeX: cx, eyeY: cy, roll, yaw, faceWidth: faceW });
-    if (hat) {
+    const placed = placementFromAnchors({ ...anchors, eyeX: cx, eyeY: cy, foreheadY: forehead, faceHeight: faceH, roll, yaw, faceWidth: faceW });
+    if (hat && frame.lifting !== hat.id) {
       const color = hat.colors[frame.state.colorIndex[hat.id] ?? 0]?.hex ?? '#333';
+      const scale = hat.wearScale ?? 1.2;
+      const hatWidth = faceW * scale;
+      const aspect = productAspect(hat);
+      const brim = hat.brim ?? 0.86;
+      const hatY = hatOrigin(forehead, faceH, hatWidth, aspect, brim);
       ctx.save();
-      ctx.translate(placed.hatX, placed.hatY);
+      ctx.translate(placed.hatX, hatY);
       ctx.rotate(roll);
-      paintCatalogItem(ctx, hat, color, placed.hatWidth);
+      paintCatalogItem(ctx, { ...hat, anchor: [0.5, brim] }, color, hatWidth);
       ctx.restore();
-      this.hitRects.hats = displayRect(cx, placed.hatY, placed.hatWidth, placed.hatWidth * 0.55, w, h);
+      const dh = hatWidth * aspect;
+      const top = hatY - brim * dh;
+      this.hitRects.hats = displayRect(cx, top + dh / 2, hatWidth, Math.max(dh, hatWidth * 0.45), w, h);
     }
     if (glasses) {
       const color = glasses.colors[frame.state.colorIndex[glasses.id] ?? 0]?.hex ?? '#333';
@@ -193,10 +204,27 @@ interface Anchors {
   eyeX: number;
   eyeY: number;
   foreheadY: number;
+  faceHeight: number;
   roll: number;
   yaw: number;
   faceWidth: number;
   eyeSpan: number;
+}
+
+/**
+ * Y of the hat's hairline contact.
+ * The crown is at least 0.42 face-heights above landmark 10. The brim stays at the hairline
+ * when the image is tall enough to reach it from that crown.
+ */
+export function hatOrigin(foreheadY: number, faceHeight: number, hatWidth: number, aspect: number, brim: number): number {
+  const height = Math.max(0, faceHeight);
+  const hairline = foreheadY - height * 0.05;
+  if (!(aspect > 0) || !(brim > 0) || !(hatWidth > 0)) return foreheadY - height * 0.42;
+  let hatY = hairline;
+  const top = hatY - brim * hatWidth * aspect;
+  const minTop = foreheadY - height * 0.42;
+  if (top > minTop) hatY -= top - minTop;
+  return hatY;
 }
 
 /** True when a decoded webcam frame was copied onto the mirror. */
@@ -228,7 +256,7 @@ export function tryOnPlacement(
 
 function placementFromAnchors(anchors: Anchors): TryOnPlacement {
   const faceW = anchors.faceWidth;
-  const hatWidth = faceW * 1.12;
+  const hatWidth = faceW * 1.2;
   // Outer-canthus distance is already most of a frame. 2.5× that span covered the forehead.
   const glassesWidth = Math.min(faceW * 1.18, Math.max(faceW * 0.86, anchors.eyeSpan * 1.38));
   return {
@@ -236,7 +264,7 @@ function placementFromAnchors(anchors: Anchors): TryOnPlacement {
     glassesY: anchors.eyeY,
     glassesWidth,
     hatX: anchors.eyeX + anchors.yaw * faceW * 0.06,
-    hatY: anchors.foreheadY + faceW * 0.04,
+    hatY: hatOrigin(anchors.foreheadY, anchors.faceHeight, hatWidth, 0.8, 0.86),
     hatWidth,
   };
 }
@@ -273,19 +301,21 @@ function readAnchors(
   const right = px(263);
   const nose = px(1);
   const forehead = px(10);
+  const chin = px(152);
   const cheekL = px(234);
   const cheekR = px(454);
   const eyeX = (left.x + right.x) / 2;
   const eyeY = (left.y + right.y) / 2;
   const roll = uprightRoll(left, right);
   const faceWidth = Math.hypot(cheekL.x - cheekR.x, cheekL.y - cheekR.y);
+  const faceHeight = Math.max(faceWidth * 0.2, chin.y - forehead.y);
   const geometricYaw = faceWidth > 1 ? (nose.x - eyeX) / faceWidth : 0;
   let yaw = geometricYaw;
   if (matrix && matrix.length >= 16) {
     const matrixYaw = Math.atan2(matrix[8], matrix[10]);
     if (Number.isFinite(matrixYaw) && Math.abs(matrixYaw) < 1.4) yaw = matrixYaw;
   }
-  return { eyeX, eyeY, foreheadY: forehead.y, roll, yaw, faceWidth, eyeSpan: Math.hypot(left.x - right.x, left.y - right.y) };
+  return { eyeX, eyeY, foreheadY: forehead.y, faceHeight, roll, yaw, faceWidth, eyeSpan: Math.hypot(left.x - right.x, left.y - right.y) };
 }
 
 function wornItem(frame: MirrorFrame, rail: 'sunglasses' | 'hats'): CatalogItem | undefined {

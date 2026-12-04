@@ -429,13 +429,13 @@ test('worn overlay matches the chosen color and keeps it after a swap', async ({
   await page.evaluate(() => window.__study4.setHand(null));
   await frames(page);
   await expect(page.locator('[data-look]')).toContainText('Gray');
-  const gray = await sampleMirror(page, 0.32, 0.18, 0.36, 0.16);
+  const gray = await sampleMirror(page, 0.34, 0.0, 0.32, 0.16);
   await page.screenshot({ path: `${shots}/worn-fedora-before.png` });
 
   await page.keyboard.press('KeyU');
   await frames(page);
   await expect(page.locator('[data-look]')).toContainText('Black');
-  const black = await sampleMirror(page, 0.32, 0.18, 0.36, 0.16);
+  const black = await sampleMirror(page, 0.34, 0.0, 0.32, 0.16);
   expect(black.r + black.g + black.b).toBeLessThan(gray.r + gray.g + gray.b - 12);
   await page.screenshot({ path: `${shots}/worn-fedora-after.png` });
 
@@ -447,7 +447,7 @@ test('worn overlay matches the chosen color and keeps it after a swap', async ({
   await frames(page);
   await expect(page.locator('[data-item-id="hat-fedora"]')).toHaveClass(/is-worn/);
   await expect(page.locator('[data-look]')).toContainText('Black');
-  const blackAgain = await sampleMirror(page, 0.32, 0.18, 0.36, 0.16);
+  const blackAgain = await sampleMirror(page, 0.34, 0.0, 0.32, 0.16);
   expect(Math.abs((blackAgain.r + blackAgain.g + blackAgain.b) - (black.r + black.g + black.b))).toBeLessThan(8);
   await page.screenshot({ path: `${shots}/worn-fedora-swap-back.png` });
 });
@@ -520,6 +520,43 @@ test('new product photos show on the rails and on the face', async ({ page }) =>
   expect(tortoise.r).toBeGreaterThan(black.r + 12);
   expect(tortoise.r).toBeGreaterThan(tortoise.b + 8);
   await page.screenshot({ path: `${shots}/photos-oversized-tortoise.png` });
+});
+
+test('hats sit on the crown and a worn item can be removed', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'hats', cond: 'IH', storeMs: '300000' }));
+  await practice(page);
+  for (const id of ['hat-fedora', 'hat-cap', 'hat-beret'] as const) {
+    await pinchShelf(page, id, 0.02);
+    await releaseHand(page);
+    await page.evaluate(() => window.__study4.setHand(null));
+    await frames(page);
+    await expect(page.locator(`[data-item-id="${id}"]`)).toHaveClass(/is-worn/);
+    await page.screenshot({ path: `${shots}/hat-seat-${id}.png` });
+    const eyes = await sampleMirror(page, 0.36, 0.4, 0.28, 0.1);
+    const crown = await sampleMirror(page, 0.4, 0.0, 0.2, 0.14);
+    expect(Math.abs((crown.r + crown.g + crown.b) - (eyes.r + eyes.g + eyes.b))).toBeGreaterThan(40);
+  }
+  await expect(page.locator('[data-remove="hats"]')).toBeVisible();
+  await page.screenshot({ path: `${shots}/remove-chip.png` });
+  await pinchControl(page, '[data-remove="hats"]');
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-item-id="hat-beret"]')).not.toHaveClass(/is-worn/);
+  await expect(page.locator('[data-look]')).not.toContainText('Beret');
+  await page.screenshot({ path: `${shots}/remove-after-chip.png` });
+
+  await pinchShelf(page, 'hat-fedora', 0.02);
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await page.evaluate(() => {
+    window.__study4.setHand({ rawX: 0.28, rawY: 0.1, pinch: 0.02 });
+    window.__study4.setHand({ rawX: 0.92, rawY: 0.88, pinch: 0.2 });
+  });
+  await frames(page);
+  await expect(page.locator('[data-item-id="hat-fedora"]')).not.toHaveClass(/is-worn/);
+  await page.screenshot({ path: `${shots}/remove-after-drag.png` });
 });
 
 test('posts the full log when embedded', async ({ page }) => {
