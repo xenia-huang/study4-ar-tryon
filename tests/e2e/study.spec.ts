@@ -359,6 +359,106 @@ async function pinchShelf(page: Page, itemId: string, pinch: number): Promise<vo
   }, { itemId, pinch });
 }
 
+test('worn overlay matches the chosen color and keeps it after a swap', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'color-face', cond: 'IH', storeMs: '300000' }));
+  await practice(page);
+
+  await pinchShelf(page, 'sunglass-aviator', 0.02);
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-look]')).toContainText('Gold');
+  const gold = await sampleMirror(page, 0.3, 0.34, 0.4, 0.16);
+  await page.screenshot({ path: `${shots}/worn-aviator-before.png` });
+
+  await pinchControl(page, '[data-swatch="sunglass-aviator|1"]');
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-look]')).toContainText('Silver');
+  const silver = await sampleMirror(page, 0.3, 0.34, 0.4, 0.16);
+  expect(Math.abs(silver.b - gold.b) + Math.abs(silver.r - gold.r)).toBeGreaterThan(8);
+  await page.screenshot({ path: `${shots}/worn-aviator-after.png` });
+
+  await pinchShelf(page, 'sunglass-wayfarer', 0.02);
+  await releaseHand(page);
+  await expect(page.locator('[data-item-id="sunglass-wayfarer"]')).toHaveClass(/is-worn/);
+  await pinchShelf(page, 'sunglass-aviator', 0.02);
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-item-id="sunglass-aviator"]')).toHaveClass(/is-worn/);
+  await expect(page.locator('[data-look]')).toContainText('Silver');
+  const silverAgain = await sampleMirror(page, 0.3, 0.34, 0.4, 0.16);
+  expect(Math.abs(silverAgain.b - silver.b) + Math.abs(silverAgain.r - silver.r)).toBeLessThan(6);
+  await page.screenshot({ path: `${shots}/worn-aviator-swap-back.png` });
+
+  await pinchShelf(page, 'hat-fedora', 0.02);
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-look]')).toContainText('Gray');
+  const gray = await sampleMirror(page, 0.32, 0.18, 0.36, 0.16);
+  await page.screenshot({ path: `${shots}/worn-fedora-before.png` });
+
+  await page.keyboard.press('KeyU');
+  await frames(page);
+  await expect(page.locator('[data-look]')).toContainText('Black');
+  const black = await sampleMirror(page, 0.32, 0.18, 0.36, 0.16);
+  expect(black.r + black.g + black.b).toBeLessThan(gray.r + gray.g + gray.b - 12);
+  await page.screenshot({ path: `${shots}/worn-fedora-after.png` });
+
+  await pinchShelf(page, 'hat-cap', 0.02);
+  await releaseHand(page);
+  await pinchShelf(page, 'hat-fedora', 0.02);
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-item-id="hat-fedora"]')).toHaveClass(/is-worn/);
+  await expect(page.locator('[data-look]')).toContainText('Black');
+  const blackAgain = await sampleMirror(page, 0.32, 0.18, 0.36, 0.16);
+  expect(Math.abs((blackAgain.r + blackAgain.g + blackAgain.b) - (black.r + black.g + black.b))).toBeLessThan(8);
+  await page.screenshot({ path: `${shots}/worn-fedora-swap-back.png` });
+});
+
+async function frames(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+  }));
+}
+
+async function sampleMirror(page: Page, x: number, y: number, w: number, h: number): Promise<{ r: number; g: number; b: number }> {
+  return page.evaluate(({ x, y, w, h }) => {
+    const canvas = document.querySelector('[data-mirror]');
+    if (!(canvas instanceof HTMLCanvasElement)) return { r: 0, g: 0, b: 0 };
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { r: 0, g: 0, b: 0 };
+    const sx = Math.floor(canvas.width * x);
+    const sy = Math.floor(canvas.height * y);
+    const sw = Math.floor(canvas.width * w);
+    const sh = Math.floor(canvas.height * h);
+    const data = ctx.getImageData(sx, sy, sw, sh).data;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const R = data[i];
+      const G = data[i + 1];
+      const B = data[i + 2];
+      const max = Math.max(R, G, B);
+      const min = Math.min(R, G, B);
+      if (max - min < 12 && R > 140 && R < 220 && G > 120) continue;
+      r += R;
+      g += G;
+      b += B;
+      n += 1;
+    }
+    return n ? { r: r / n, g: g / n, b: b / n } : { r: 0, g: 0, b: 0 };
+  }, { x, y, w, h });
+}
+
 test('posts the full log when embedded', async ({ page }) => {
   await page.goto('/');
   await page.setContent(`<iframe id="frame" style="width:1440px;height:900px" src="${url({ pid: 'frame1', cond: 'IH', storeMs: '2000' }).replace(/^\//, 'http://127.0.0.1:4173/')}"></iframe>`);

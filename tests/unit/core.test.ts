@@ -321,6 +321,11 @@ describe('grab and wear', () => {
     const next = setColorIntent(state, catalog, 'hat-fedora', 1);
     expect(next).toMatchObject({ action: 'color', to: 'black', colorIndex: 1 });
     expect(setColorIntent(state, catalog, 'hat-fedora', 0).noop).toBe(true);
+    applyIntent(state, setColorIntent(state, catalog, 'hat-fedora', 2), catalog);
+    wearSlot(state, catalog, 'hat-cap');
+    wearSlot(state, catalog, 'hat-fedora');
+    expect(state.colorIndex['hat-fedora']).toBe(2);
+    expect(state.worn.hats).toBe('hat-fedora');
   });
 });
 

@@ -62,8 +62,8 @@ function sourceForColor(img: HTMLImageElement, item: CatalogItem, hex: string): 
     if (data[i + 3] < 8) continue;
     const luma = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
     if (!recolorLenses && item.category === 'sunglasses' && luma < 0.22) continue;
-    const gain = 0.22 + luma * 1.12;
-    const keep = 0.18;
+    const gain = 0.18 + luma * 1.2;
+    const keep = 0.08;
     data[i] = Math.min(255, Math.round(tr * gain * (1 - keep) + data[i] * keep));
     data[i + 1] = Math.min(255, Math.round(tg * gain * (1 - keep) + data[i + 1] * keep));
     data[i + 2] = Math.min(255, Math.round(tb * gain * (1 - keep) + data[i + 2] * keep));
