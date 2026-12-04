@@ -7,7 +7,7 @@ import { buildSummary, Logger, slimLog, type SummaryNumbers } from '../log/logge
 import { createPartner, LivePartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
 import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
-import { confirmLabel, freshEffectClock, stepEffect, type EffectClock } from '../effects/activate';
+import { confirmGesture, confirmLabel, effectTitle, freshEffectClock, soloStepPrompt, stepEffect, type EffectClock } from '../effects/activate';
 import { reactiveDelayMs, type PendingEffect } from '../effects/match';
 import { simLandmarks } from '../sim/face';
 import { paintCatalogItem } from '../store/drawItems';
@@ -172,9 +172,10 @@ export class Session {
     root.append(viewport);
     this.shell = { viewport, slot, stage };
     if (this.inbound.sim) {
-      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void } }).__study4 = {
+      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void; events: () => { type: string; name?: string; source?: string }[] } }).__study4 = {
         setHand: (hand) => this.setSimHand(hand),
         partnerGesture: (gesture) => this.handleGesture({ gesture, actor: 'partner', hand: 'both', x: 0.7, y: 0.3 }),
+        events: () => this.log.events,
       };
     }
     this.fit();
@@ -494,7 +495,15 @@ export class Session {
     const next = this.q<HTMLButtonElement>('#tutorial-next');
     const skip = this.q<HTMLButtonElement>('#tutorial-skip');
     if (title && step) title.textContent = done ? this.config.copy.enterStore : step.title;
-    if (body && step) body.textContent = done ? this.config.copy.interstitial : step.body;
+    if (body && step) {
+      let text = done ? this.config.copy.interstitial : step.body;
+      if (!done && step.gesture === 'effect') {
+        text = this.plan.participation === 'individual'
+          ? 'Pinch Spotlight, then raise one hand within two seconds. That starts the effect on your own.'
+          : 'Pinch Spotlight, then raise one hand. Your partner raises one hand too, within two seconds.';
+      }
+      body.textContent = text;
+    }
     if (dots) {
       dots.innerHTML = steps
         .map((_, index) => `<i class="${index < this.tutorialIndex ? 'on' : ''}"></i>`)
@@ -620,7 +629,7 @@ export class Session {
         ${session.emoji.map((code) => `<button type="button" class="emoji" data-emoji="${esc(code)}">${esc(code)}</button>`).join('')}
       </div>`;
     const effectChip = (name: string, label: string) => `
-      <div class="effect-control" data-effect="${name}"><b>${esc(label)}</b><span data-effect-state>Pinch</span></div>`;
+      <div class="effect-control" data-effect="${name}"><b>${esc(label)}</b><span data-effect-state>Pinch</span><i class="step-ring" data-step-ring hidden></i></div>`;
     const debugHud = !practice && this.inbound.hud ? `
       <aside class="hud">
         <span>FPS <b data-fps>0</b></span>
@@ -1613,7 +1622,13 @@ export class Session {
   }
 
   private selectEffect(name: EffectName): void {
+    const pending = this.effectArmed();
+    const solo = this.plan.participation === 'individual' || this.phase === 'tutorial';
     this.swallowPinch = true;
+    if (pending === name && solo && confirmGesture(name) === 'pinch') {
+      this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: 'participant' });
+      return;
+    }
     this.applyEffectInput({ type: 'select', name });
   }
 
@@ -1641,6 +1656,7 @@ export class Session {
         actor: input.type === 'gesture' ? input.actor : 'participant',
         name: entry.name,
         gesture: confirmLabel(entry.name),
+        ...(entry.type === 'effect_triggered' ? { source: step.source } : {}),
       });
     }
     if (step.trigger && step.source) this.fireSelected(step.trigger, step.source);
@@ -1676,15 +1692,20 @@ export class Session {
     const matched = this.effectClock.matchedUntil > now;
     const attempt = this.effectClock.attempt;
     const fresh = !!attempt && now - attempt.at <= this.config.gestures.effectWindowMs;
+    const solo = this.plan.participation === 'individual' || this.phase === 'tutorial';
+    const remain = attempt ? Math.max(0, 1 - (now - attempt.at) / this.config.gestures.effectWindowMs) : 0;
     this.shell.stage.querySelectorAll<HTMLElement>('[data-effect]').forEach((node) => {
-      const armed = fresh && attempt?.name === node.dataset.effect;
-      node.classList.toggle('is-armed', armed);
-      node.classList.toggle('is-matched', matched && armed);
+      const pending = fresh && attempt?.name === node.dataset.effect;
+      node.classList.toggle('is-armed', pending);
+      node.classList.toggle('is-matched', matched && pending);
+      node.style.setProperty('--remain', pending ? String(remain) : '0');
+      const ring = node.querySelector<HTMLElement>('[data-step-ring]');
+      if (ring) ring.hidden = !(pending && solo);
       const state = node.querySelector('[data-effect-state]');
       if (!state || !node.dataset.effect) return;
       const name = node.dataset.effect as EffectName;
-      if (matched && attempt?.name === name) state.textContent = 'Matched';
-      else if (armed) state.textContent = this.plan.participation === 'individual' || this.phase === 'tutorial' ? confirmLabel(name) : 'Waiting for partner';
+      if (matched && attempt?.name === name) state.textContent = solo ? 'Started' : 'Matched';
+      else if (pending) state.textContent = solo ? 'Step 2 of 2' : 'Waiting for partner';
       else state.textContent = 'Pinch';
     });
     const banner = this.q('[data-arm]');
@@ -1692,10 +1713,9 @@ export class Session {
       const show = fresh && !!attempt;
       banner.hidden = !show;
       if (show && attempt) {
-        const need = confirmLabel(attempt.name);
-        banner.textContent = this.plan.participation === 'individual' || this.phase === 'tutorial'
-          ? `${attempt.name === 'spotlight' ? 'Spotlight' : attempt.name === 'light_show' ? 'Light show' : 'Window display'} armed — ${need}`
-          : `${attempt.name === 'spotlight' ? 'Spotlight' : attempt.name === 'light_show' ? 'Light show' : 'Window display'} armed — you and your partner: ${need}`;
+        banner.textContent = solo
+          ? soloStepPrompt(attempt.name)
+          : `${effectTitle(attempt.name)} — you and your partner: ${confirmLabel(attempt.name)}`;
       }
     }
     const match = this.q('[data-match]');
