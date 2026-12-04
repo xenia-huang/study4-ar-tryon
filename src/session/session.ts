@@ -85,6 +85,7 @@ export class Session {
   private confirmPinchOpened = false;
   private sawArmed = false;
   private missedUntil = 0;
+  private lastTriggered: { name: EffectName; source: 'joint' | 'two_step' } | null = null;
   private audioCtx: AudioContext | null = null;
   private speakingTimer = 0;
   private partnerLook: PartnerLook = { sunglasses: null, hats: null, colors: {} };
@@ -683,6 +684,8 @@ export class Session {
     this.storeState = createStoreState();
     this.promptCursor = 0;
     this.pending = [];
+    this.swallowPinch = false;
+    this.confirmPinchOpened = false;
     this.mountChrome('store');
     this.storeStartedPerf = performance.now();
     this.storeStartedAt = isoWithOffset();
@@ -754,6 +757,9 @@ export class Session {
     this.shell.stage.innerHTML = `
       <div class="store mirror-stage${practice ? ' is-practice' : ''} ${this.plan.participation === 'individual' ? 'is-individual' : 'is-together'}">
         <div class="mirror">${this.mirrorHtml()}${debugHud}</div>
+        <div class="fx fx-spot"></div>
+        <div class="fx fx-window"></div>
+        <div class="fx fx-lights"></div>
         <section class="rail float-side left" data-rail="sunglasses"><div class="grid">${items('sunglasses')}</div></section>
         <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div></section>
         <p class="arm-banner" data-arm hidden></p>
@@ -1741,7 +1747,6 @@ export class Session {
     // Tutorial: effects only arm on the effect step; earlier steps never accept the confirm gesture.
     if (this.phase === 'tutorial' && this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture !== 'effect') return;
     const pending = this.effectArmed();
-    const solo = this.plan.participation === 'individual' || this.phase === 'tutorial';
     this.swallowPinch = true;
     if (pending === name && confirmGesture(name) === 'pinch') {
       this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: 'participant' });
@@ -1799,6 +1804,7 @@ export class Session {
       this.poseUntil = now + 1600;
     }
     for (const entry of step.logs) {
+      if (entry.type === 'effect_triggered' && step.source) this.lastTriggered = { name: entry.name, source: step.source };
       this.log.push(now, {
         type: entry.type,
         actor: input.type === 'gesture' ? input.actor : 'participant',
@@ -2257,7 +2263,11 @@ export class Session {
     if (offset) offset.textContent = `Clock offset ${Math.round(info?.offset ?? 0)} ms`;
     if (last) last.textContent = `Last sync ${info?.last || 'none'}`;
     const armed = this.effectClock.attempt;
-    if (attempt) attempt.textContent = armed ? `Attempt ${armed.name} from ${this.attemptFromPartner ? 'partner' : 'self'}` : 'No effect attempt';
+    if (attempt) {
+      const playing = this.lastTriggered ? `Triggered ${this.lastTriggered.name} (${this.lastTriggered.source})` : 'No effect triggered';
+      const pending = armed ? `Attempt ${armed.name} from ${this.attemptFromPartner ? 'partner' : 'self'}` : 'No effect attempt';
+      attempt.textContent = `${pending} · ${playing}`;
+    }
   }
 
   private shelfRects(): ShelfRect[] {
