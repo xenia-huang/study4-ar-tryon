@@ -79,7 +79,7 @@ Randomization stays in the survey. The app runs the code it is given.
 | `JL` | `2` | Joint, same script, **high PSC** (low PSC is deferred) |
 | `IH` | `3` | Individual, high PSC |
 | `IL` | `4` | Individual, **high PSC** (low PSC is deferred) |
-| `WH` | — | Watch-only partner, emoji, cannot change the store, two-step effects, high PSC |
+| `WH` | — | Watch-only partner, emoji, cannot change the store, one-pinch effects, high PSC |
 | `WL` | — | Watch-only, **high PSC** (low PSC is deferred) |
 | `PA` | `A` | Individual, high PSC (pretest reference) |
 | `PJSMOKE` | — | Joint scripted partner, high PSC, for a partner dry run |
@@ -255,3 +255,13 @@ src/gestures/           hand-landmark recognizer
 src/tracking/           MediaPipe wrapper and loss clock
 src/clips/              in-memory recorder and the 3-clip book
 ```
+
+## Video tutorial
+
+`config/session.json` → `tutorialMode: "video"` (default) shows `public/assets/tutorial/gesture_tutorial.mp4` after the webcam check instead of the hands-on practice. Continue unlocks when the video ends; skipping ahead is blocked, replay is allowed. Events: `tutorial_start` (mode video), `tutorial_video_ended`, `tutorial_video_replay`, `tutorial_complete`. Set `tutorialMode: "practice"` to bring back the hands-on tutorial.
+
+The video is filmed from sim mode by `tools/tutorial-video/film.mjs` (dev server on port 4173, then encode each scene folder with ffmpeg).
+
+## Store effects
+
+Pinch an effect option to start it. Individual: one pinch starts it. Joint: both people pinch the same effect within `effectWindowMs` (2000 ms); either person can pinch first. Raising hands never starts an effect. Logged as `effect_attempt` (you first), `effect_partner_attempt` (partner first), `effect_partner_match`, `effect_triggered` with `source` `solo` or `joint`.

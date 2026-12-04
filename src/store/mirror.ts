@@ -101,6 +101,7 @@ export class MirrorView {
       drawSilhouette(ctx, anchors, h);
     }
     ctx.restore();
+    drawLighting(ctx, frame.grade, w, h);
     this.drawEffects(ctx, frame, w, h);
     if (frame.showLandmarks && frame.landmarks) {
       drawDots(ctx, frame.landmarks, w, h, '#2f9d90');
@@ -364,4 +365,27 @@ function drawDots(ctx: CanvasRenderingContext2D, points: { x: number; y: number 
     ctx.arc((1 - point.x) * w, point.y * h, 3, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+/**
+ * Room light over the whole mirror: a tint across the picture plus a stronger glow of the same color
+ * at the edges, so a lighting change is obvious at a glance. `grade` is an rgba() string from session.json.
+ */
+export function drawLighting(ctx: CanvasRenderingContext2D, grade: string, w: number, h: number): void {
+  const match = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+))?\s*\)/.exec(grade || '');
+  if (!match) return;
+  const [r, g, b] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const alpha = match[4] == null ? 1 : Number(match[4]);
+  if (!(alpha > 0.01)) return;
+  ctx.save();
+  // Light wash over the middle keeps product colors readable; the edges carry most of the color.
+  ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha * 0.5})`;
+  ctx.fillRect(0, 0, w, h);
+  const glow = ctx.createRadialGradient(w / 2, h * 0.45, Math.min(w, h) * 0.28, w / 2, h * 0.45, Math.max(w, h) * 0.75);
+  glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
+  glow.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${alpha * 0.9})`);
+  glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, ${Math.min(0.9, alpha * 2.4)})`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
 }

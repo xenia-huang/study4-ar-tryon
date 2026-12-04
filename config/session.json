@@ -1,7 +1,15 @@
 {
   "partnerLabel": "Partner",
-  "emoji": ["👍", "😍", "😂", "👏"],
+  "emoji": [
+    "\ud83d\udc4d",
+    "\ud83d\ude0d",
+    "\ud83d\ude02",
+    "\ud83d\udc4f"
+  ],
   "storeDurationMs": 300000,
+  "tutorialMode": "video",
+  "tutorialVideo": "assets/tutorial/gesture_tutorial_individual.mp4",
+  "tutorialVideoJoint": "assets/tutorial/gesture_tutorial_joint.mp4",
   "tutorialHelpMs": 90000,
   "tutorialSkipMs": 150000,
   "interstitialMs": 12000,
@@ -19,30 +27,30 @@
   "smoothAlpha": 0.38,
   "lighting": [
     {
-      "id": "warm",
-      "label": "Warm",
-      "grade": "rgba(255, 164, 64, 0.32)",
-      "stage": "#d8b48a",
-      "bg": "#cbb89f"
-    },
-    {
       "id": "neutral",
       "label": "Neutral",
-      "grade": "rgba(255, 255, 255, 0.06)",
+      "grade": "rgba(255, 255, 255, 0)",
       "stage": "#c4b39c",
       "bg": "#cfc3b2"
     },
     {
+      "id": "warm",
+      "label": "Warm",
+      "grade": "rgba(255, 140, 30, 0.34)",
+      "stage": "#d8b48a",
+      "bg": "#cbb89f"
+    },
+    {
       "id": "cool",
       "label": "Cool",
-      "grade": "rgba(86, 142, 214, 0.30)",
+      "grade": "rgba(60, 120, 235, 0.34)",
       "stage": "#a9b9c4",
       "bg": "#b7c3c8"
     },
     {
       "id": "bright",
       "label": "Bright",
-      "grade": "rgba(255, 252, 245, 0.45)",
+      "grade": "rgba(255, 250, 225, 0.32)",
       "stage": "#efe4d2",
       "bg": "#e7dccb"
     }

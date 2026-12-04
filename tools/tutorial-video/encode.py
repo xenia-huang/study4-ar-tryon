@@ -1,0 +1,37 @@
+# Encode each captured scene with a caption band under the 1280x720 picture, then build both versions.
+import json, os, subprocess, sys
+FR = '/home/claude/video/frames'
+OUT = '/home/claude/video'
+caps = json.load(open(f'{FR}/captions.json'))
+caps.setdefault('title', {'title': 'Studio Store', 'zhTitle': '手勢教學', 'text': 'How to shop with your hands', 'zhText': '用雙手在鏡頭前購物'})
+caps.setdefault('end', {'title': 'Ready?', 'zhTitle': '準備好了嗎？', 'text': 'Your 5 minutes start in the store.', 'zhText': '進入商店後開始計時 5 分鐘。'})
+scenes = ['title', 'swipe', 'pinch', 'color', 'light', 'partner', 'effects', 'remove', 'end']
+def esc(path): return path.replace(':', r'\:')
+for s in scenes:
+    c = caps[s]
+    files = {}
+    for key, text in [('l1', f"{c['title']}   {c.get('zhTitle','')}".strip()), ('l2', c.get('text', '')), ('l3', c.get('zhText', ''))]:
+        f = f'{FR}/{s}/{key}.txt'; open(f, 'w').write(text); files[key] = f
+    d = 0.0
+    for line in open(f'{FR}/{s}/list.ffconcat'):
+        if line.startswith('duration'): d += float(line.split()[1])
+    fo = max(0, d - 0.3)
+    font_b = '/home/claude/video/fonts/NotoSansCJKtc-Bold.otf'; font_r = '/home/claude/video/fonts/NotoSansCJKtc-Regular.otf'
+    draw = (
+        f"drawtext=fontfile='{font_b}':textfile='{esc(files['l1'])}':fontsize=42:fontcolor=white:x=(w-text_w)/2:y=738,"
+        f"drawtext=fontfile='{font_r}':textfile='{esc(files['l2'])}':fontsize=27:fontcolor=0xf3e7d8:x=(w-text_w)/2:y=794,"
+        f"drawtext=fontfile='{font_r}':textfile='{esc(files['l3'])}':fontsize=27:fontcolor=0xffd9b0:x=(w-text_w)/2:y=834"
+    )
+    vf = f"fps=30,scale=1280:720,pad=1280:880:0:0:color=0x1c1815,{draw},format=yuv420p,fade=t=in:st=0:d=0.3,fade=t=out:st={fo:.3f}:d=0.3"
+    tmp = f'{OUT}/tmp_{s}.mp4'
+    r = subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', f'{FR}/{s}/list.ffconcat', '-vf', vf, '-t', f'{d:.3f}',
+                        '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-r', '30', tmp])
+    if r.returncode: sys.exit(f'failed {s}')
+    os.replace(tmp, f'{OUT}/scene_{s}.mp4')
+for name, lst in [('individual', [x for x in scenes if x != 'partner']), ('joint', scenes)]:
+    listfile = f'{OUT}/{name}.txt'
+    open(listfile, 'w').write(''.join(f"file 'scene_{x}.mp4'\n" for x in lst))
+    tmp = f'{OUT}/tmp_{name}.mp4'
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listfile, '-c', 'copy', '-movflags', '+faststart', tmp], check=True)
+    os.replace(tmp, f'{OUT}/gesture_tutorial_{name}.mp4')
+    print(name, subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f'{OUT}/gesture_tutorial_{name}.mp4'], capture_output=True, text=True).stdout.strip())

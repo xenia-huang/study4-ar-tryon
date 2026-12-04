@@ -12,7 +12,7 @@ export interface SummaryNumbers {
   gesturesN: number;
   effectsN: number;
   jointEffectsN: number;
-  twoStepEffectsN: number;
+  soloEffectsN: number;
   clipsSaved: number;
   clipsMarked: number;
   emojiSent: number;
@@ -73,7 +73,7 @@ export function buildSummary(events: StudyEvent[], extra: Partial<SummaryNumbers
     gesturesN: storeGestures.length,
     effectsN: effects.length,
     jointEffectsN: effects.filter((event) => event.source === 'joint').length,
-    twoStepEffectsN: effects.filter((event) => event.source === 'two_step').length,
+    soloEffectsN: effects.filter((event) => event.source === 'solo').length,
     clipsSaved: extra.clipsSaved,
     clipsMarked: events.filter((event) => event.type === 'clip_mark').length,
     emojiSent: events.filter((event) => event.type === 'emoji' && event.actor === 'participant').length,

@@ -4,6 +4,7 @@ export type Phase =
   | 'consent'
   | 'webcam'
   | 'tutorial'
+  | 'tutorial_video'
   | 'interstitial'
   | 'store'
   | 'clips'
@@ -26,7 +27,7 @@ export type BlockReason =
   | 'timeout'
   | 'other';
 export type SessionStatus = 'complete' | 'incomplete' | 'blocked';
-export type ActionSource = 'solo' | 'joint' | 'two_step' | 'replay';
+export type ActionSource = 'solo' | 'joint' | 'replay';
 export type PoseName = 'idle' | 'wave' | 'swipe' | 'pinch' | 'one_up' | 'both_up';
 
 export interface Colorway {
@@ -113,6 +114,11 @@ export interface SessionConfig {
   partnerLabel: string;
   emoji: string[];
   storeDurationMs: number;
+  /** 'video': watch the gesture video instead of the hands-on practice. */
+  tutorialMode?: 'video' | 'practice';
+  tutorialVideo?: string;
+  /** Joint conditions: the same video plus the partner rule. */
+  tutorialVideoJoint?: string;
   tutorialHelpMs: number;
   tutorialSkipMs: number;
   interstitialMs: number;
@@ -175,6 +181,10 @@ export interface CopyConfig {
   widen: string;
   nothingToColor: string;
   nothingToColorGlasses: string;
+  tutorialVideoTitle: string;
+  tutorialVideoBody: string;
+  tutorialVideoReplay: string;
+  tutorialVideoWait: string;
   nothingToColorHat: string;
   stageEmpty: string;
   clipFull: string;

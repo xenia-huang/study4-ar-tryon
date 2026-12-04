@@ -180,7 +180,7 @@ function paintGlass(ctx: CanvasRenderingContext2D, id: string, hex: string): voi
   ctx.lineWidth = 4;
   ctx.strokeStyle = hex;
   ctx.fillStyle = mix(hex, 0.42);
-  if (id.endsWith('wayfarer')) {
+  if (id.endsWith('wayfarer') || id.endsWith('rectangle')) {
     roundRect(ctx, -50, -18, 40, 32, 5);
     roundRect(ctx, 10, -18, 40, 32, 5);
     bridge(ctx);
