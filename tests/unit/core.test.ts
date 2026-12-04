@@ -304,7 +304,44 @@ describe('try-on placement', () => {
     expect(large!.glassesWidth).toBeGreaterThan(small!.glassesWidth * 1.4);
     expect(large!.hatWidth).toBeGreaterThan(small!.hatWidth * 1.4);
     const faceW = Math.hypot((0.58 - 0.42) * 640, 0);
-    expect(small!.glassesWidth).toBeLessThan(faceW * 1.25);
+    expect(small!.glassesWidth).toBeCloseTo(faceW, 3);
+  });
+
+  it('centers glasses on the eyes at the temple span and ignores yaw', () => {
+    const marks = faceLandmarks({ eyeL: 0.62, eyeR: 0.38, eyeY: 0.42, cheekL: 0.72, cheekR: 0.28, foreheadY: 0.28 });
+    marks[127] = { x: 0.74, y: 0.4 };
+    marks[356] = { x: 0.26, y: 0.4 };
+    const matrix = new Array(16).fill(0);
+    matrix[10] = 1;
+    matrix[8] = Math.tan(0.4);
+    const placed = tryOnPlacement(marks, 640, 480, matrix);
+    expect(placed!.glassesX).toBeCloseTo(0.5 * 640, 3);
+    expect(placed!.glassesY).toBeCloseTo(0.42 * 480, 3);
+    expect(placed!.glassesWidth).toBeCloseTo(0.48 * 640, 3);
+    expect(placed!.hatX).not.toBeCloseTo(placed!.glassesX, 1);
+  });
+
+  it('follows the mirrored eye line at plus and minus 10 degrees', () => {
+    const width = 640;
+    const height = 480;
+    for (const degrees of [10, -10, 0]) {
+      const rad = (degrees * Math.PI) / 180;
+      const half = 100;
+      const dy = Math.tan(rad) * half;
+      const screenL = { x: 320 - half, y: 200 - dy };
+      const screenR = { x: 320 + half, y: 200 + dy };
+      const marks = faceLandmarks({
+        eyeL: (width - screenL.x) / width,
+        eyeR: (width - screenR.x) / width,
+        eyeY: 200 / height,
+        eyeLy: screenL.y / height,
+        eyeRy: screenR.y / height,
+        cheekL: 0.72,
+        cheekR: 0.28,
+        foreheadY: 0.28,
+      });
+      expect(faceRoll(marks, width, height)).toBeCloseTo(-rad, 2);
+    }
   });
 
   it('keeps a level face upright when the eye order is reversed', () => {

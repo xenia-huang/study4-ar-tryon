@@ -786,3 +786,148 @@ test('posts the full log when embedded', async ({ page }) => {
   expect(Array.isArray(data.log.events)).toBe(true);
   expect(data.summary.clips).toBe(0);
 });
+
+test('sunglasses and the hat follow the mirrored eye line', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.goto(url({ pid: 'roll-face', cond: 'IH', storeMs: '120000' }));
+  const rolls = await page.evaluate(async () => {
+    const { faceRoll, tryOnPlacement } = await import('/src/store/mirror.ts');
+    const glasses = await loadPng('/assets/products/sunglass-rectangle.png');
+    const cap = await loadPng('/assets/products/hat-cap.png');
+    const host = document.createElement('div');
+    host.id = 'roll-board';
+    host.style.cssText = 'position:fixed;inset:0;z-index:80;background:#241e1a;display:flex;gap:14px;padding:18px;align-items:center;justify-content:center';
+    document.body.append(host);
+    const measured: number[] = [];
+    for (const degrees of [0, 10, -10]) {
+      const canvas = document.createElement('canvas');
+      canvas.id = degrees < 0 ? 'roll-minus10' : `roll-${degrees}`;
+      canvas.width = 340;
+      canvas.height = 480;
+      canvas.style.cssText = 'width:340px;height:480px;border-radius:16px';
+      host.append(canvas);
+      measured.push(drawRolledFace(canvas, degrees, glasses, cap, faceRoll, tryOnPlacement));
+    }
+    return measured;
+
+    function loadPng(src: string): Promise<HTMLImageElement> {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error(src));
+        img.src = src;
+      });
+    }
+
+    function drawRolledFace(
+      canvas: HTMLCanvasElement,
+      degrees: number,
+      glasses: HTMLImageElement,
+      cap: HTMLImageElement,
+      readRoll: (marks: { x: number; y: number }[], w: number, h: number) => number | null,
+      place: (marks: { x: number; y: number }[], w: number, h: number) => { glassesX: number; glassesY: number; glassesWidth: number; hatX: number } | null,
+    ): number {
+      const w = canvas.width;
+      const h = canvas.height;
+      const rad = (degrees * Math.PI) / 180;
+      const mid = w / 2;
+      const eyeY = 230;
+      const eyeHalf = 54;
+      const templeHalf = 92;
+      const slope = Math.tan(rad);
+      const at = (half: number) => ({
+        left: { x: mid - half, y: eyeY - slope * half },
+        right: { x: mid + half, y: eyeY + slope * half },
+      });
+      const eyes = at(eyeHalf);
+      const temples = at(templeHalf);
+      const marks = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.45 }));
+      const video = (screen: { x: number; y: number }) => ({ x: (w - screen.x) / w, y: screen.y / h });
+      marks[33] = video(eyes.left);
+      marks[263] = video(eyes.right);
+      marks[127] = video(temples.left);
+      marks[356] = video(temples.right);
+      marks[1] = video({ x: mid, y: eyeY + 28 });
+      marks[10] = video({ x: mid, y: eyeY - 78 });
+      marks[152] = video({ x: mid, y: eyeY + 120 });
+      marks[234] = video({ x: mid - 100, y: eyeY + 20 });
+      marks[454] = video({ x: mid + 100, y: eyeY + 20 });
+      const roll = readRoll(marks, w, h) ?? 0;
+      const placed = place(marks, w, h);
+      const ctx = canvas.getContext('2d');
+      if (!ctx || !placed) return roll;
+      ctx.fillStyle = '#cbb9a4';
+      ctx.fillRect(0, 0, w, h);
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      const vx = (marks[33].x + marks[263].x) / 2 * w;
+      const vy = (marks[33].y + marks[263].y) / 2 * h;
+      ctx.translate(vx, vy);
+      ctx.rotate(roll);
+      ctx.fillStyle = '#e3b898';
+      ctx.beginPath();
+      ctx.ellipse(0, 18, 108, 138, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f4f1ec';
+      ctx.beginPath();
+      ctx.ellipse(-eyeHalf, 0, 22, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(eyeHalf, 0, 22, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3a2a22';
+      ctx.beginPath();
+      ctx.arc(-eyeHalf, 0, 6, 0, Math.PI * 2);
+      ctx.arc(eyeHalf, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#2f6f86';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-150, 0);
+      ctx.lineTo(150, 0);
+      ctx.stroke();
+      ctx.restore();
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      ctx.translate(placed.glassesX, placed.glassesY);
+      ctx.rotate(roll);
+      const dw = placed.glassesWidth;
+      const dh = dw * (glasses.naturalHeight / glasses.naturalWidth);
+      ctx.drawImage(glasses, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      ctx.translate(vx, vy);
+      ctx.rotate(roll);
+      const hw = 210;
+      const hh = hw * (cap.naturalHeight / cap.naturalWidth);
+      ctx.drawImage(cap, -hw / 2, -150 - hh * 0.26, hw, hh);
+      ctx.restore();
+      ctx.fillStyle = '#2b2622';
+      ctx.font = '700 18px sans-serif';
+      ctx.fillText(degrees > 0 ? `+${degrees}°` : `${degrees}°`, 16, 32);
+      return roll;
+    }
+  });
+  const deg = Math.PI / 180;
+  expect(rolls[0]).toBeCloseTo(0, 2);
+  expect(rolls[1]).toBeCloseTo(-10 * deg, 2);
+  expect(rolls[2]).toBeCloseTo(10 * deg, 2);
+  await page.locator('#roll-0').screenshot({ path: `${shots}/glasses-roll-0.png` });
+  await page.locator('#roll-10').screenshot({ path: `${shots}/glasses-roll-plus10.png` });
+  await page.locator('#roll-minus10').screenshot({ path: `${shots}/glasses-roll-minus10.png` });
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'roll-shelf', cond: 'IH', storeMs: '120000' }));
+  await page.locator('#allow').click();
+  await expect(page.locator('#webcam-next')).toBeEnabled();
+  await page.locator('#webcam-next').click();
+  await page.locator('[data-tutorial-video]').evaluate((node) => {
+    if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+  });
+  await page.locator('#tutorial-video-next').click();
+  await page.locator('#enter-store').click();
+  await expect(page.locator('[data-phase="store"]')).toBeVisible();
+  await expect(page.locator('[data-item-id="sunglass-rectangle"]')).toBeVisible();
+  await page.locator('.store').screenshot({ path: `${shots}/glasses-shelf.png` });
+});
