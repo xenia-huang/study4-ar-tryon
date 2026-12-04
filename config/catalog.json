@@ -1,0 +1,138 @@
+{
+  "sunglasses": [
+    {
+      "id": "sunglass-aviator",
+      "name": "Aviator",
+      "category": "sunglasses",
+      "asset": null,
+      "colors": [
+        { "id": "gold", "label": "Gold", "hex": "#c6a15b" },
+        { "id": "silver", "label": "Silver", "hex": "#d5dbe0" },
+        { "id": "black", "label": "Black", "hex": "#2c2c2c" }
+      ]
+    },
+    {
+      "id": "sunglass-wayfarer",
+      "name": "Wayfarer",
+      "category": "sunglasses",
+      "asset": null,
+      "colors": [
+        { "id": "black", "label": "Black", "hex": "#242424" },
+        { "id": "tortoise", "label": "Tortoise", "hex": "#8a5a32" },
+        { "id": "clear", "label": "Clear", "hex": "#efe8dc" }
+      ]
+    },
+    {
+      "id": "sunglass-round",
+      "name": "Round",
+      "category": "sunglasses",
+      "asset": null,
+      "colors": [
+        { "id": "gold", "label": "Gold", "hex": "#c6a15b" },
+        { "id": "black", "label": "Black", "hex": "#2c2c2c" },
+        { "id": "rose", "label": "Rose", "hex": "#c9848a" }
+      ]
+    },
+    {
+      "id": "sunglass-cateye",
+      "name": "Cat-eye",
+      "category": "sunglasses",
+      "asset": null,
+      "colors": [
+        { "id": "black", "label": "Black", "hex": "#242424" },
+        { "id": "cream", "label": "Cream", "hex": "#f0e2c8" },
+        { "id": "red", "label": "Red", "hex": "#b6403a" }
+      ]
+    },
+    {
+      "id": "sunglass-sport",
+      "name": "Sport shield",
+      "category": "sunglasses",
+      "asset": null,
+      "colors": [
+        { "id": "black", "label": "Black", "hex": "#242424" },
+        { "id": "neon", "label": "Neon", "hex": "#b6e04a" },
+        { "id": "white", "label": "White", "hex": "#f4f4f4" }
+      ]
+    },
+    {
+      "id": "sunglass-oversized",
+      "name": "Oversized square",
+      "category": "sunglasses",
+      "asset": null,
+      "colors": [
+        { "id": "black", "label": "Black", "hex": "#242424" },
+        { "id": "amber", "label": "Amber", "hex": "#d0893a" },
+        { "id": "pink", "label": "Pink", "hex": "#e7a0b4" }
+      ]
+    }
+  ],
+  "hats": [
+    {
+      "id": "hat-cap",
+      "name": "Cap",
+      "category": "hats",
+      "asset": null,
+      "colors": [
+        { "id": "navy", "label": "Navy", "hex": "#2c3e62" },
+        { "id": "black", "label": "Black", "hex": "#2a2a2a" },
+        { "id": "khaki", "label": "Khaki", "hex": "#c2ae78" }
+      ]
+    },
+    {
+      "id": "hat-fedora",
+      "name": "Fedora",
+      "category": "hats",
+      "asset": null,
+      "colors": [
+        { "id": "brown", "label": "Brown", "hex": "#6e4b32" },
+        { "id": "black", "label": "Black", "hex": "#2a2a2a" },
+        { "id": "cream", "label": "Cream", "hex": "#f3e6cf" }
+      ]
+    },
+    {
+      "id": "hat-beanie",
+      "name": "Beanie",
+      "category": "hats",
+      "asset": null,
+      "colors": [
+        { "id": "charcoal", "label": "Charcoal", "hex": "#3e4650" },
+        { "id": "rust", "label": "Rust", "hex": "#a24b32" },
+        { "id": "forest", "label": "Forest", "hex": "#2f6a4a" }
+      ]
+    },
+    {
+      "id": "hat-bucket",
+      "name": "Bucket hat",
+      "category": "hats",
+      "asset": null,
+      "colors": [
+        { "id": "khaki", "label": "Khaki", "hex": "#c2ae78" },
+        { "id": "black", "label": "Black", "hex": "#2a2a2a" },
+        { "id": "olive", "label": "Olive", "hex": "#6d7344" }
+      ]
+    },
+    {
+      "id": "hat-western",
+      "name": "Western",
+      "category": "hats",
+      "asset": null,
+      "colors": [
+        { "id": "brown", "label": "Brown", "hex": "#7a5132" },
+        { "id": "black", "label": "Black", "hex": "#2a2a2a" },
+        { "id": "tan", "label": "Tan", "hex": "#d7c09a" }
+      ]
+    },
+    {
+      "id": "hat-beret",
+      "name": "Beret",
+      "category": "hats",
+      "asset": null,
+      "colors": [
+        { "id": "black", "label": "Black", "hex": "#2a2a2a" },
+        { "id": "burgundy", "label": "Burgundy", "hex": "#7d3048" },
+        { "id": "navy", "label": "Navy", "hex": "#2c3e62" }
+      ]
+    }
+  ]
+}

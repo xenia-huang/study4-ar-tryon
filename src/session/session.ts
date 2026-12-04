@@ -1,0 +1,1583 @@
+import { ClipBook } from '../clips/book';
+import { ClipRecorder } from '../clips/recorder';
+import { planCondition } from '../conditions';
+import { evaluateGate, readEnv, type GateResult } from '../gate';
+import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognizer';
+import { buildSummary, Logger, slimLog, type SummaryNumbers } from '../log/logger';
+import { createPartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
+import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
+import { effectPoint, findMatch, reactiveDelayMs, type PendingEffect } from '../effects/match';
+import { simLandmarks } from '../sim/face';
+import { paintItem } from '../store/drawItems';
+import { MirrorView } from '../store/mirror';
+import {
+  anyWorn,
+  applyIntent,
+  browseIntent,
+  colorIntent,
+  createStoreState,
+  effectIntent,
+  itemById,
+  lightingIntent,
+  lookText,
+  pinchIntent,
+  selectedId,
+  type StoreState,
+} from '../store/state';
+import { buildHandoffUrl, isValidPid, postMessageTarget, type SummaryParams } from '../survey/url';
+import { LossClock } from '../tracking/loss';
+import { Tracker, type TrackFrame } from '../tracking/tracker';
+import type {
+  ActionIntent,
+  ActionSource,
+  Actor,
+  AppConfig,
+  BlockReason,
+  GestureEvent,
+  GestureName,
+  Inbound,
+  Phase,
+  PoseName,
+  Rail,
+  ScriptAction,
+  SessionStatus,
+} from '../types';
+import { assetUrl, browserName, formatRemaining, hashSeed, isoWithOffset, mulberry32 } from '../util';
+
+interface CommitMeta {
+  actor: Actor;
+  source: ActionSource;
+  x: number;
+  y: number;
+  label?: string;
+}
+
+export class Session {
+  private readonly plan;
+  private readonly resolved: ResolvedPsc;
+  private readonly log: Logger;
+  private readonly recognizer = new GestureRecognizer();
+  private readonly mirror = new MirrorView();
+  private readonly tracker = new Tracker();
+  private readonly recorder = new ClipRecorder();
+  private readonly book: ClipBook;
+  private readonly faceClock: LossClock;
+  private readonly handClock: LossClock;
+  private readonly rand: () => number;
+  private partner: PartnerAdapter;
+  private shell!: { viewport: HTMLElement; slot: HTMLElement; stage: HTMLElement };
+  private phase: Phase = 'boot';
+  private storeState: StoreState = createStoreState();
+  private practiceState: StoreState = createStoreState();
+  private stream: MediaStream | null = null;
+  private video: HTMLVideoElement | null = null;
+  private latest: TrackFrame | null = null;
+  private looping = false;
+  private loopRaf = 0;
+  private storeStartedPerf = 0;
+  private storeEndAt = 0;
+  private storeTimer = 0;
+  private tutorialStarted = 0;
+  private tutorialIndex = 0;
+  private tutorialOk = [false, false, false, false];
+  private tutok = false;
+  private tutorialMs = 0;
+  private helpTimer = 0;
+  private skipTimer = 0;
+  private helpVisible = false;
+  private skipVisible = false;
+  private faceStableSince: number | null = null;
+  private webcamPassed = false;
+  private pending: PendingEffect[] = [];
+  private lastBasic = new Map<string, number>();
+  private reactiveTimers = new Map<string, number>();
+  private actionCount = 0;
+  private viewportBlocked = false;
+  private pose: PoseName = 'idle';
+  private poseUntil = 0;
+  private selfEmoji: { code: string; until: number } | null = null;
+  private partnerEmoji: { code: string; until: number } | null = null;
+  private toast: { text: string; until: number } | null = null;
+  private jointPrompt: { text: string; until: number } | null = null;
+  private prompt = { id: '', text: '' };
+  private promptCursor = 0;
+  private clipMessage = '';
+  private showLandmarks = false;
+  private firstTryOnPerf: number | null = null;
+  private firstEffectPerf: number | null = null;
+  private firstStagePerf: number | null = null;
+  private markPerf: number[] = [];
+  private capturedToken = 0;
+  private endingStore = false;
+  private handedOff = false;
+  private blockReason: BlockReason | null = null;
+  private frozenStoreMs = 0;
+  private frozenLostMs = 0;
+  private frozenHandMs = 0;
+  private stageUrl = '';
+  private iconSig = '';
+  private completed = false;
+  private handoffUrl = '';
+  private summary!: SummaryNumbers;
+  private rootLog: Record<string, unknown> = {};
+  private storeStartedAt: string | null = null;
+  private storeEndedAt: string | null = null;
+  private gate: GateResult;
+  private destroyed = false;
+
+  constructor(
+    private readonly config: AppConfig,
+    private readonly inbound: Inbound,
+    private readonly pid: string,
+  ) {
+    this.plan = planCondition(inbound.condRaw, config.psc.lowProfile);
+    this.resolved = resolveSessionPsc(this.plan, config.psc);
+    this.log = new Logger(performance.now());
+    this.book = new ClipBook(config.session.maxClips, config.session.clipDurationMs);
+    this.faceClock = new LossClock(config.psc.trackingLostGraceMs);
+    this.handClock = new LossClock(0);
+    this.rand = mulberry32(hashSeed(pid));
+    this.partner = createPartner(this.plan.participation, config.script.actions, (action) => this.onScript(action));
+    this.gate = inbound.sim ? { ok: true } : evaluateGate(readEnv());
+  }
+
+  mount(root: HTMLElement): void {
+    root.innerHTML = '';
+    const viewport = document.createElement('div');
+    viewport.className = 'viewport';
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    const stage = document.createElement('div');
+    stage.className = 'stage';
+    for (const [key, value] of Object.entries(this.config.brand.colors)) stage.style.setProperty(`--${key}`, value);
+    slot.append(stage);
+    viewport.append(slot);
+    root.append(viewport);
+    this.shell = { viewport, slot, stage };
+    this.fit();
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('keydown', this.onKey);
+    stage.addEventListener('click', this.onClick);
+    window.addEventListener('popstate', this.onPop);
+    history.pushState({ study4: 1 }, '');
+    document.title = this.config.brand.name;
+    this.log.push(performance.now(), { type: 'session_start', actor: 'system', cond: this.plan.code, pid: this.pid });
+  }
+
+  start(): void {
+    if (!isValidPid(this.pid)) {
+      const message = this.inbound.pid ? this.config.copy.invalidPid : this.config.copy.missingPid;
+      this.renderBlocked('other', message);
+      return;
+    }
+    const saved = readDone(this.pid, this.plan.code);
+    if (saved?.status === 'complete') {
+      this.renderResume(saved);
+      return;
+    }
+    if (!this.gate.ok) {
+      this.log.push(performance.now(), { type: 'gate_fail', actor: 'system', reason: this.gate.reason });
+      this.renderBlocked(this.gate.reason, this.gateMessage(this.gate.reason));
+      return;
+    }
+    if (!this.plan.runnable) {
+      const reason: BlockReason = this.plan.block === 'bad_cond' ? 'bad_cond' : 'other';
+      this.log.push(performance.now(), { type: 'gate_fail', actor: 'system', reason, detail: this.plan.block });
+      const message = this.plan.block === 'psc_disabled' ? this.config.copy.pscDisabled : this.config.copy.badCond;
+      this.renderBlocked(reason, message);
+      return;
+    }
+    this.renderConsent();
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.looping = false;
+    cancelAnimationFrame(this.loopRaf);
+    window.clearTimeout(this.storeTimer);
+    window.clearTimeout(this.helpTimer);
+    window.clearTimeout(this.skipTimer);
+    for (const timer of this.reactiveTimers.values()) window.clearTimeout(timer);
+    this.tracker.close();
+    this.stopCamera();
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('popstate', this.onPop);
+  }
+
+  private fit = (): void => {
+    const scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    this.shell.slot.style.width = `${1280 * scale}px`;
+    this.shell.slot.style.height = `${720 * scale}px`;
+    this.shell.stage.style.transform = `scale(${scale})`;
+  };
+
+  private onResize = (): void => {
+    this.fit();
+    if (this.phase !== 'store') return;
+    const blocked = window.innerWidth < this.config.session.viewportMinWidth || window.innerHeight < this.config.session.viewportMinHeight;
+    if (blocked !== this.viewportBlocked) {
+      this.viewportBlocked = blocked;
+      this.log.push(performance.now(), {
+        type: blocked ? 'viewport_blocked' : 'viewport_ok',
+        actor: 'system',
+        size: [window.innerWidth, window.innerHeight],
+      });
+      this.syncStore();
+    }
+  };
+
+  private onPop = (): void => {
+    history.pushState({ study4: 1 }, '');
+    if (this.completed) this.renderResume(readDone(this.pid, this.plan.code));
+  };
+
+  private onKey = (event: KeyboardEvent): void => {
+    if (!this.inbound.sim) return;
+    if (this.phase !== 'tutorial' && this.phase !== 'store') return;
+    if (this.phase === 'store' && this.viewportBlocked) return;
+    const map: Record<string, () => void> = {
+      ArrowLeft: () => this.inject({ gesture: 'swipe', direction: 'prev' }),
+      ArrowRight: () => this.inject({ gesture: 'swipe', direction: 'next' }),
+      KeyP: () => this.inject({ gesture: 'pinch' }),
+      KeyU: () => this.inject({ gesture: 'one_hand' }),
+      KeyB: () => this.inject({ gesture: 'two_hands' }),
+      KeyS: () => this.inject({ gesture: 'pinch', target: { kind: 'stage' } }),
+      KeyM: () => this.markClip(),
+      KeyE: () => { if (this.inbound.researcher) this.endStore('researcher'); },
+      Digit1: () => this.sendEmoji(this.config.session.emoji[0]),
+      Digit2: () => this.sendEmoji(this.config.session.emoji[1]),
+      Digit3: () => this.sendEmoji(this.config.session.emoji[2]),
+      Digit4: () => this.sendEmoji(this.config.session.emoji[3]),
+    };
+    const run = map[event.code];
+    if (!run) return;
+    event.preventDefault();
+    run();
+  };
+
+  private onClick = (event: MouseEvent): void => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    const button = target.closest('button');
+    const id = button?.id;
+    if (id === 'allow') void this.allowCamera();
+    else if (id === 'leave') void this.handoff('incomplete', 'abandoned');
+    else if (id === 'return-blocked') void this.handoff('blocked', this.blockReason ?? 'other');
+    else if (id === 'webcam-next' && this.webcamPassed) this.renderTutorial();
+    else if (id === 'tutorial-next') this.finishTutorial();
+    else if (id === 'tutorial-skip') this.finishTutorial();
+    else if (id === 'enter-store') this.startStore();
+    else if (id === 'clip-btn') this.markClip();
+    else if (id === 'confirm-clips') void this.finishClips();
+    else if (id === 'download-log') this.downloadLog(false);
+    else if (id === 'continue-survey' && this.handoffUrl) location.replace(this.handoffUrl);
+    else if (id === 'end-store') this.endStore('researcher');
+    else if (button?.dataset.emoji) this.sendEmoji(button.dataset.emoji);
+    else if (button?.dataset.discard != null) this.discardClip(Number(button.dataset.discard));
+    else if (button?.dataset.save != null) this.saveClip(Number(button.dataset.save));
+    else if (button?.dataset.suggestion) this.saveSuggestion(button.dataset.suggestion);
+    else if (button?.dataset.restart === '1') this.restart();
+    else if (this.inbound.sim && this.phase === 'store' && !this.viewportBlocked) {
+      const item = target.closest<HTMLElement>('[data-item-id]');
+      if (item?.dataset.itemId) {
+        this.inject({ gesture: 'pinch', itemId: item.dataset.itemId });
+        return;
+      }
+      if (target.closest('[data-target="stage"]')) this.inject({ gesture: 'pinch', target: { kind: 'stage' } });
+    }
+    if ((target as HTMLInputElement).dataset?.landmarks != null || target.closest('[data-landmarks-toggle]')) {
+      const input = this.q<HTMLInputElement>('[data-landmarks-toggle]');
+      this.showLandmarks = !!input?.checked;
+    }
+  };
+
+  private inject(partial: Partial<GestureEvent> & { gesture: GestureName }): void {
+    const gesture: GestureEvent = {
+      gesture: partial.gesture,
+      actor: 'participant',
+      hand: partial.gesture === 'two_hands' ? 'both' : 'right',
+      x: partial.x ?? 0.55,
+      y: partial.y ?? 0.42,
+      direction: partial.direction,
+      target: partial.target,
+      itemId: partial.itemId,
+    };
+    if (this.phase === 'tutorial') this.noteTutorial(gesture.gesture);
+    else this.handleGesture(gesture);
+  }
+
+  private renderConsent(): void {
+    this.setPhase('consent');
+    const leave = this.inbound.returnUrl ? `<button type="button" class="ghost" id="leave">${esc(this.config.copy.leave)}</button>` : '';
+    const sim = this.inbound.sim ? `<p class="note">Simulation mode: the camera stays off.</p>` : '';
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="card">
+        ${this.brandLockup()}
+        <h1>${esc(this.config.copy.consentHeading)}</h1>
+        <p>${esc(this.config.copy.consentLead)}</p>
+        <p>${esc(this.config.copy.consentNext)}</p>
+        ${sim}
+        <div class="row">${leave}<button type="button" class="primary" id="allow">${esc(this.config.copy.allowCamera)}</button></div>
+      </section>`);
+  }
+
+  private async allowCamera(): Promise<void> {
+    this.log.push(performance.now(), { type: 'consent_accept', actor: 'participant' });
+    if (this.inbound.sim) {
+      this.renderWebcam();
+      return;
+    }
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+      this.log.push(performance.now(), { type: 'camera_granted', actor: 'system' });
+      this.renderWebcam();
+    } catch (error) {
+      this.log.push(performance.now(), { type: 'camera_denied', actor: 'system' });
+      const missing = error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'NotReadableError');
+      this.renderBlocked('camera', missing ? this.config.copy.cameraMissing : this.config.copy.cameraDenied);
+    }
+  }
+
+  private renderWebcam(): void {
+    this.setPhase('webcam');
+    this.webcamPassed = false;
+    this.faceStableSince = null;
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="split">
+        <div class="card">
+          ${this.brandLockup()}
+          <h1>${esc(this.config.copy.webcamHeading)}</h1>
+          <p data-face-state>${esc(this.config.copy.lookingForFace)}</p>
+          <p class="note">${esc(this.config.copy.lightingHint)}</p>
+          <button type="button" class="primary" id="webcam-next" disabled>${esc(this.config.copy.continue)}</button>
+        </div>
+        <div class="mirror preview">${this.mirrorHtml()}</div>
+      </section>`);
+    this.attachPreview();
+    if (!this.inbound.sim && this.video && this.stream) {
+      this.video.srcObject = this.stream;
+      void this.video.play();
+      void this.ensureTracker()
+        .then(() => {
+          if (this.video && this.phase === 'webcam') this.tracker.start(this.video, (frame) => this.onTrack(frame));
+        })
+        .catch(() => {
+          this.log.push(performance.now(), { type: 'error', actor: 'system', message: 'model_load_failed' });
+          this.renderBlocked('other', this.config.copy.modelsFailed);
+        });
+    }
+    this.startLoop();
+  }
+
+  private noteFace(ok: boolean, now: number): void {
+    const state = this.q('[data-face-state]');
+    const button = this.q<HTMLButtonElement>('#webcam-next');
+    if (!ok) {
+      this.faceStableSince = null;
+      this.webcamPassed = false;
+      if (state) state.textContent = this.config.copy.lookingForFace;
+      if (button) button.disabled = true;
+      return;
+    }
+    if (this.faceStableSince == null) this.faceStableSince = now;
+    const need = this.inbound.stableMs ?? this.config.session.webcamStableMs;
+    if (now - this.faceStableSince >= need) {
+      if (!this.webcamPassed) {
+        this.webcamPassed = true;
+        this.log.push(now, { type: 'webcam_check_pass', actor: 'system', ms: Math.round(now - this.faceStableSince) });
+      }
+      if (state) state.textContent = this.config.copy.faceDetected;
+      if (button) button.disabled = false;
+    }
+  }
+
+  private renderTutorial(): void {
+    this.setPhase('tutorial');
+    this.tutorialStarted = performance.now();
+    this.tutorialIndex = 0;
+    this.tutorialOk = [false, false, false, false];
+    this.helpVisible = false;
+    this.skipVisible = false;
+    this.log.push(this.tutorialStarted, { type: 'tutorial_start', actor: 'system' });
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="split practice">
+        <div class="card">
+          <p class="eyebrow">${esc(this.config.copy.practiceEyebrow)}</p>
+          <h1 data-step-title></h1>
+          <p data-step-body></p>
+          <div class="dots" data-dots></div>
+          <p class="check" data-check hidden>${esc(this.config.copy.tutorialDone)}</p>
+          <div class="help" data-help hidden>
+            <p>${esc(this.config.copy.tutorialHelp)}</p>
+            ${helpSvg()}
+          </div>
+          ${this.inbound.sim ? `<p class="note">${esc(this.config.copy.simKeys)}</p>` : ''}
+          <div class="row">
+            <button type="button" class="primary" id="tutorial-next" disabled>${esc(this.config.copy.continue)}</button>
+            <button type="button" class="ghost" id="tutorial-skip" hidden>${esc(this.config.copy.continueAnyway)}</button>
+          </div>
+        </div>
+        <div class="mirror preview">${this.mirrorHtml()}</div>
+      </section>`);
+    this.attachPreview();
+    this.renderTutorialStep(false);
+    this.log.push(performance.now(), {
+      type: 'tutorial_step',
+      actor: 'system',
+      gesture: this.config.copy.tutorialSteps[0]?.gesture,
+    });
+    window.clearTimeout(this.helpTimer);
+    window.clearTimeout(this.skipTimer);
+    this.helpTimer = window.setTimeout(() => {
+      this.helpVisible = this.tutorialIndex < 4;
+      this.renderTutorialStep(false);
+    }, this.config.session.tutorialHelpMs);
+    this.skipTimer = window.setTimeout(() => {
+      this.skipVisible = this.tutorialIndex < 4;
+      this.renderTutorialStep(false);
+    }, this.config.session.tutorialSkipMs);
+    if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
+    this.startLoop();
+  }
+
+  private renderTutorialStep(justSucceeded: boolean): void {
+    const steps = this.config.copy.tutorialSteps;
+    const done = this.tutorialIndex >= steps.length;
+    const step = steps[Math.min(this.tutorialIndex, steps.length - 1)];
+    const title = this.q('[data-step-title]');
+    const body = this.q('[data-step-body]');
+    const dots = this.q('[data-dots]');
+    const check = this.q('[data-check]');
+    const help = this.q('[data-help]');
+    const next = this.q<HTMLButtonElement>('#tutorial-next');
+    const skip = this.q<HTMLButtonElement>('#tutorial-skip');
+    if (title && step) title.textContent = done ? this.config.copy.enterStore : step.title;
+    if (body && step) body.textContent = done ? this.config.copy.interstitial : step.body;
+    if (dots) {
+      dots.innerHTML = steps
+        .map((_, index) => `<i class="${index < this.tutorialIndex ? 'on' : ''}"></i>`)
+        .join('');
+    }
+    if (check) check.hidden = !justSucceeded;
+    if (help) help.hidden = !(this.helpVisible && !done);
+    if (next) next.disabled = !done;
+    if (skip) skip.hidden = !(this.skipVisible && !done);
+  }
+
+  private noteTutorial(gesture: GestureName): void {
+    const step = this.config.copy.tutorialSteps[this.tutorialIndex];
+    if (!step || step.gesture !== gesture) return;
+    const catalog = this.config.catalog;
+    if (gesture === 'swipe') applyIntent(this.practiceState, browseIntent(this.practiceState, catalog, 'sunglasses', 'next'), catalog);
+    if (gesture === 'pinch') {
+      applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, 'sunglass-aviator'), catalog);
+    }
+    if (gesture === 'one_hand') {
+      if (!anyWorn(this.practiceState)) {
+        applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, 'sunglass-aviator'), catalog);
+      }
+      const color = colorIntent(this.practiceState, catalog);
+      if (!color.noop) applyIntent(this.practiceState, color, catalog);
+    }
+    if (gesture === 'two_hands') applyIntent(this.practiceState, lightingIntent(this.practiceState, this.config.session), catalog);
+    this.tutorialOk[this.tutorialIndex] = true;
+    this.log.push(performance.now(), { type: 'tutorial_gesture_ok', actor: 'participant', gesture });
+    this.tutorialIndex += 1;
+    if (this.tutorialIndex < this.config.copy.tutorialSteps.length) {
+      this.log.push(performance.now(), {
+        type: 'tutorial_step',
+        actor: 'system',
+        gesture: this.config.copy.tutorialSteps[this.tutorialIndex].gesture,
+      });
+    }
+    this.tutok = this.tutorialOk.every(Boolean);
+    this.renderTutorialStep(true);
+  }
+
+  private finishTutorial(): void {
+    if (this.tutorialIndex < 4 && !this.skipVisible) return;
+    this.tutok = this.tutorialOk.every(Boolean);
+    this.tutorialMs = Math.round(performance.now() - this.tutorialStarted);
+    window.clearTimeout(this.helpTimer);
+    window.clearTimeout(this.skipTimer);
+    this.log.push(performance.now(), { type: 'tutorial_complete', actor: 'system', tutok: this.tutok });
+    this.renderInterstitial();
+  }
+
+  private renderInterstitial(): void {
+    this.setPhase('interstitial');
+    const partner = this.plan.participation === 'individual' ? '' : `<p>${esc(this.config.copy.interstitialPartner)}</p>`;
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="card">
+        ${this.brandLockup()}
+        <h1>${esc(this.config.copy.interstitial)}</h1>
+        ${partner}
+        <button type="button" class="primary" id="enter-store">${esc(this.config.copy.enterStore)}</button>
+      </section>`);
+    window.setTimeout(() => {
+      if (this.phase === 'interstitial') this.startStore();
+    }, this.config.session.interstitialMs);
+  }
+
+  private startStore(): void {
+    if (this.phase === 'store') return;
+    this.setPhase('store');
+    this.storeState = createStoreState();
+    this.promptCursor = 0;
+    this.pending = [];
+    this.mountStore();
+    this.storeStartedPerf = performance.now();
+    this.storeStartedAt = isoWithOffset();
+    const duration = this.inbound.storeMs ?? this.config.session.storeDurationMs;
+    this.storeEndAt = this.storeStartedPerf + duration;
+    this.log.setPhase('store', this.storeStartedPerf);
+    this.log.push(this.storeStartedPerf, { type: 'store_start', actor: 'system' });
+    this.updatePrompts(0);
+    this.partner.start(this.storeStartedPerf);
+    const canvas = this.canvas();
+    if (canvas) this.recorder.start(canvas);
+    if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
+    window.clearTimeout(this.storeTimer);
+    this.storeTimer = window.setTimeout(() => this.endStore(), duration);
+    this.syncStore();
+    this.startLoop();
+  }
+
+  private mountStore(): void {
+    const copy = this.config.copy;
+    const session = this.config.session;
+    const items = (rail: 'sunglasses' | 'hats') => this.config.catalog[rail].map((item) => `
+      <button type="button" class="item" data-item-id="${esc(item.id)}" data-rail="${item.category}">
+        <canvas data-icon="${esc(item.id)}" width="160" height="100"></canvas>
+        <span>${esc(item.name)}</span>
+      </button>`).join('');
+    const partner = this.plan.participation === 'individual' ? '' : `
+      <aside class="partner">
+        <div class="partner-top"><span>${esc(session.partnerLabel)}</span><i class="dot"></i></div>
+        <div class="avatar pose-idle" data-avatar>
+          <svg viewBox="0 0 120 150" aria-hidden="true">
+            <g class="arm l"><path d="M58 78 L34 118"/></g>
+            <g class="arm r"><path d="M62 78 L86 118"/></g>
+            <path class="body" d="M38 86 Q60 74 82 86 L92 142 H28 Z"/>
+            <circle class="head" cx="60" cy="52" r="18"/>
+          </svg>
+        </div>
+        <p class="toast" data-toast hidden></p>
+        <p class="float-emoji" data-partner-emoji hidden></p>
+      </aside>`;
+    const emoji = this.plan.participation === 'individual' ? '' : `
+      <div class="emoji-bar">
+        ${session.emoji.map((code) => `<button type="button" class="emoji" data-emoji="${esc(code)}">${esc(code)}</button>`).join('')}
+      </div>`;
+    const hud = this.inbound.hud ? `
+      <aside class="hud">
+        <span>FPS <b data-fps>0</b></span>
+        <span>Face <b data-hud-face>no</b></span>
+        <span>Hands <b data-hud-hands>0</b></span>
+        <span>Lost <b data-hud-lost>0</b>%</span>
+        <label>Landmarks <input type="checkbox" data-landmarks-toggle /></label>
+        <button type="button" id="end-store">End store now</button>
+      </aside>` : '';
+    this.shell.stage.innerHTML = `
+      <div class="store ${this.plan.participation === 'individual' ? 'is-individual' : 'is-together'}">
+        <header class="topbar">
+          <div class="brand">${esc(this.config.brand.name)}</div>
+          <div class="top-center">
+            <span class="timer" data-timer>5:00</span>
+            <div class="prompts">
+              <p class="prompt" data-prompt></p>
+              <p class="joint" data-joint hidden></p>
+            </div>
+          </div>
+          <div class="lighting" data-lighting></div>
+        </header>
+        <div class="body">
+          <section class="rail" data-rail="sunglasses"><h2>Sunglasses</h2><div class="grid">${items('sunglasses')}</div></section>
+          <div class="mirror">${this.mirrorHtml()}${hud}</div>
+          <section class="rail" data-rail="hats"><h2>Hats</h2><div class="grid">${items('hats')}</div></section>
+        </div>
+        <footer class="bottom">
+          <div class="your-look" data-target="look"><h2>Your look</h2><p data-look></p><p class="self-emoji" data-self-emoji hidden></p></div>
+          <div class="stage-wrap" data-target="stage"><div class="stage-oval"><img alt="" data-stage-img hidden /></div>${emoji}</div>
+          ${partner}
+        </footer>
+        <div class="clip-row">
+          <button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>
+          <p data-clip-msg></p>
+          <div data-discards></div>
+        </div>
+        <div class="blocker" data-blocker hidden><p>${esc(copy.widen)}</p></div>
+      </div>`;
+    this.attachPreview();
+    this.paintIcons();
+  }
+
+  private updatePrompts(tMs: number): void {
+    const prompts = this.config.prompts.prompts;
+    while (this.promptCursor < prompts.length && prompts[this.promptCursor].tMs <= tMs) {
+      const item = prompts[this.promptCursor];
+      const text = this.plan.participation === 'joint' && item.jointExtra ? `${item.text} ${item.jointExtra}` : item.text;
+      this.prompt = { id: item.id, text };
+      this.log.push(performance.now(), { type: 'prompt_shown', actor: 'system', id: item.id, text });
+      this.promptCursor += 1;
+    }
+  }
+
+  private onScript(action: ScriptAction): void {
+    const now = performance.now();
+    this.pose = action.pose ?? poseFor(action.action);
+    this.poseUntil = now + 1600;
+    const touches = partnerActionTouchesStore(action, this.partner.kind);
+    this.log.push(now, {
+      type: 'partner_action',
+      actor: 'partner',
+      scriptTMs: action.tMs,
+      action: action.action,
+      gesture: action.gesture,
+      itemId: action.itemId,
+      rail: action.rail,
+      applied: touches || action.action === 'emoji' || action.action === 'present',
+    });
+    if (action.action === 'present') {
+      this.toast = { text: this.config.copy.partnerJoined, until: now + 2000 };
+      this.syncStore();
+      return;
+    }
+    if (action.action === 'emoji' && action.code) {
+      this.partnerEmoji = { code: action.code, until: now + 1600 };
+      this.log.push(now, { type: 'emoji', actor: 'partner', code: action.code });
+      this.syncStore();
+      return;
+    }
+    if (action.action === 'idle') {
+      this.syncStore();
+      return;
+    }
+    if (!touches) {
+      this.syncStore();
+      return;
+    }
+    if (action.prompt && this.plan.participation === 'joint') {
+      this.jointPrompt = { text: action.prompt, until: now + 5000 };
+      this.log.push(now, { type: 'prompt_shown', actor: 'partner', id: `joint-${action.gesture ?? action.action}`, text: action.prompt });
+    }
+    if (action.action === 'gesture' && action.gesture) {
+      this.handleGesture({
+        gesture: action.gesture,
+        actor: 'partner',
+        hand: action.gesture === 'two_hands' ? 'both' : 'right',
+        x: 0.72,
+        y: 0.34,
+        itemId: action.itemId,
+      });
+      return;
+    }
+    if (action.action === 'browse' && action.rail) {
+      this.commit(browseIntent(this.storeState, this.config.catalog, action.rail, action.direction ?? 'next'), {
+        actor: 'partner',
+        source: 'solo',
+        x: 0.7,
+        y: 0.4,
+      });
+    } else if (action.action === 'tryon' && action.itemId) {
+      this.commit(pinchIntent(this.storeState, this.config.catalog, action.itemId), { actor: 'partner', source: 'solo', x: 0.62, y: 0.4, label: 'Try on' });
+    } else if (action.action === 'remove' && action.itemId) {
+      this.commit({ action: 'remove', itemId: action.itemId, from: action.itemId, to: '' }, { actor: 'partner', source: 'solo', x: 0.62, y: 0.4 });
+    } else if (action.action === 'color') {
+      const intent = colorIntent(this.storeState, this.config.catalog);
+      if (!intent.noop) this.commit(intent, { actor: 'partner', source: 'solo', x: 0.68, y: 0.3, label: 'Color' });
+    } else if (action.action === 'lighting') {
+      const intent = lightingIntent(this.storeState, this.config.session);
+      this.commit(intent, { actor: 'partner', source: 'solo', x: 0.5, y: 0.28, label: intent.to });
+    }
+  }
+
+  private handleGesture(gesture: GestureEvent): void {
+    if (this.phase !== 'store') return;
+    if (gesture.actor === 'participant' && this.viewportBlocked) return;
+    if (gesture.actor === 'partner') this.clearReactive(gesture.gesture);
+    const tMs = this.storeNow();
+    this.log.push(performance.now(), {
+      type: 'gesture',
+      actor: gesture.actor,
+      gesture: gesture.gesture,
+      hand: gesture.hand,
+      x: Math.round(gesture.x * 1000) / 1000,
+      y: Math.round(gesture.y * 1000) / 1000,
+    });
+    if (gesture.gesture === 'swipe') {
+      if (!this.cooldownOk(gesture.actor, 'swipe', tMs)) return;
+      const rail = gesture.rail ?? this.railForSwipe(gesture);
+      this.commit(browseIntent(this.storeState, this.config.catalog, rail, gesture.direction ?? 'next'), {
+        actor: gesture.actor,
+        source: 'solo',
+        x: gesture.x,
+        y: gesture.y,
+        label: gesture.direction === 'prev' ? 'Previous' : 'Next',
+      });
+      return;
+    }
+    if (gesture.gesture === 'pinch') {
+      const target = this.resolveTarget(gesture);
+      if (target?.kind === 'stage' || target?.kind === 'look') {
+        if (anyWorn(this.storeState)) {
+          this.commit(effectIntent('window_display'), { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: 'Window display' });
+        } else if (gesture.actor === 'participant') this.hint(this.config.copy.stageEmpty);
+        return;
+      }
+      const matched = this.consumeMatch(gesture, tMs);
+      if (matched) {
+        if (anyWorn(this.storeState)) {
+          this.commit(effectIntent('window_display'), { actor: gesture.actor, source: matched.source, x: matched.x, y: matched.y, label: 'Window display' });
+        }
+        return;
+      }
+      if (this.cooldownOk(gesture.actor, 'pinch', tMs) && target && 'itemId' in target) {
+        this.commit(pinchIntent(this.storeState, this.config.catalog, target.itemId), {
+          actor: gesture.actor,
+          source: 'solo',
+          x: gesture.x,
+          y: gesture.y,
+          label: 'Try on',
+        });
+      }
+      this.remember(gesture, tMs);
+      this.maybeReactive(gesture, false);
+      return;
+    }
+    const matched = this.consumeMatch(gesture, tMs);
+    if (matched) {
+      const name = gesture.gesture === 'one_hand' ? 'spotlight' : 'light_show';
+      this.commit(effectIntent(name), {
+        actor: gesture.actor,
+        source: matched.source,
+        x: matched.x,
+        y: matched.y,
+        label: name === 'spotlight' ? 'Spotlight' : 'Light show',
+      });
+      return;
+    }
+    if (this.cooldownOk(gesture.actor, gesture.gesture, tMs)) {
+      if (gesture.gesture === 'one_hand') {
+        const intent = colorIntent(this.storeState, this.config.catalog);
+        if (intent.noop) {
+          if (gesture.actor === 'participant') this.hint(this.config.copy.nothingToColor);
+        } else this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: 'Color' });
+      } else {
+        const intent = lightingIntent(this.storeState, this.config.session);
+        this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: intent.to });
+      }
+    }
+    this.remember(gesture, tMs);
+    this.maybeReactive(gesture, false);
+  }
+
+  private consumeMatch(gesture: GestureEvent, tMs: number): { source: 'joint' | 'two_step'; x: number; y: number } | null {
+    if (gesture.gesture === 'pinch' && !anyWorn(this.storeState)) return null;
+    const previous = findMatch(this.plan.participation, this.pending, gesture.gesture, gesture.actor, tMs, this.config.gestures.effectWindowMs);
+    if (!previous) return null;
+    this.pending = this.pending.filter((item) => item.gesture !== gesture.gesture);
+    const point = effectPoint(gesture.actor, { x: gesture.x, y: gesture.y }, previous);
+    return { source: this.plan.participation === 'joint' ? 'joint' : 'two_step', x: point.x, y: point.y };
+  }
+
+  private remember(gesture: GestureEvent, tMs: number): void {
+    this.pending.push({ gesture: gesture.gesture, actor: gesture.actor, tMs, x: gesture.x, y: gesture.y });
+    this.pending = this.pending.filter((item) => tMs - item.tMs <= this.config.gestures.effectWindowMs + 50);
+  }
+
+  private maybeReactive(gesture: GestureEvent, matched: boolean): void {
+    const delay = reactiveDelayMs({
+      enabled: this.config.psc.reactiveJoin && this.plan.participation === 'joint',
+      actor: gesture.actor,
+      matched,
+      gesture: gesture.gesture,
+      rand: this.rand,
+      minMs: this.config.psc.reactiveJoinMinMs,
+      maxMs: this.config.psc.reactiveJoinMaxMs,
+    });
+    if (delay == null || this.reactiveTimers.has(gesture.gesture)) return;
+    const timer = window.setTimeout(() => {
+      this.reactiveTimers.delete(gesture.gesture);
+      if (this.phase !== 'store') return;
+      this.log.push(performance.now(), { type: 'partner_action', actor: 'partner', action: 'gesture', gesture: gesture.gesture, reactive: true });
+      this.handleGesture({ gesture: gesture.gesture, actor: 'partner', hand: 'both', x: 0.72, y: 0.32 });
+    }, delay);
+    this.reactiveTimers.set(gesture.gesture, timer);
+  }
+
+  private clearReactive(gesture: string): void {
+    const timer = this.reactiveTimers.get(gesture);
+    if (timer) window.clearTimeout(timer);
+    this.reactiveTimers.delete(gesture);
+  }
+
+  private cooldownOk(actor: string, gesture: string, tMs: number): boolean {
+    const key = `${actor}:${gesture}`;
+    const last = this.lastBasic.get(key);
+    if (last != null && tMs - last < this.config.gestures.basicCooldownMs) return false;
+    this.lastBasic.set(key, tMs);
+    return true;
+  }
+
+  private commit(intent: ActionIntent, meta: CommitMeta): void {
+    if (intent.noop) return;
+    const outcome = applyPsc(intent, {
+      params: this.resolved.params,
+      rand: mulberry32(hashSeed(`${this.pid}:${this.actionCount}`)),
+      actionIndex: this.actionCount,
+    });
+    this.actionCount += 1;
+    runAfterPscDelay(outcome, () => {
+      if (this.phase !== 'store' || this.destroyed) return;
+      const actual = outcome.actual;
+      const rect = this.canvas()?.getBoundingClientRect();
+      const x = clamp01(meta.x + outcome.jitterX / Math.max(1, rect?.width ?? 640));
+      const y = clamp01(meta.y + outcome.jitterY / Math.max(1, rect?.height ?? 360));
+      if (actual.action === 'effect' && actual.effect) this.playEffect(actual.effect, x, y, meta.label);
+      else {
+        applyIntent(this.storeState, actual, this.config.catalog);
+        if (actual.action === 'tryon' && this.firstTryOnPerf == null) this.firstTryOnPerf = performance.now();
+        if (meta.label) this.addLabel(meta.label, x, y);
+      }
+      const fields = {
+        actor: meta.actor,
+        intended: outcome.intended,
+        actual,
+        itemId: actual.itemId ?? null,
+        from: actual.from ?? null,
+        to: actual.to ?? null,
+        delayMs: outcome.delayMs,
+        jitterX: outcome.jitterX,
+        jitterY: outcome.jitterY,
+        consistent: outcome.consistent,
+        source: meta.source,
+        configuredDelayMs: outcome.configured.responseDelayMs,
+        configuredJitterPx: outcome.configured.locationJitterPx,
+        configuredConsistency: outcome.configured.consistency,
+      };
+      const now = performance.now();
+      this.log.push(now, { type: 'action', action: actual.action, ...fields });
+      if (actual.action === 'effect' && actual.effect) {
+        this.log.push(now, { type: 'effect', name: actual.effect, action: 'effect', ...fields });
+      }
+      this.syncStore();
+    });
+  }
+
+  private playEffect(name: 'spotlight' | 'window_display' | 'light_show', x: number, y: number, label?: string): void {
+    const now = performance.now();
+    if (this.firstEffectPerf == null) this.firstEffectPerf = now;
+    const duration = name === 'window_display' ? 1400 : this.config.session.effectDurationMs[name];
+    this.storeState.effects.push({ name, x, y, startedAt: now, durationMs: duration });
+    if (name === 'window_display') {
+      this.storeState.stageToken += 1;
+      if (this.firstStagePerf == null) this.firstStagePerf = now;
+    }
+    this.addLabel(label ?? name, x, y);
+  }
+
+  private addLabel(text: string, x: number, y: number): void {
+    this.storeState.labels.push({ text, x, y, until: performance.now() + 900 });
+  }
+
+  private hint(text: string): void {
+    this.storeState.hint = text;
+    this.storeState.hintUntil = performance.now() + 1800;
+    this.syncStore();
+  }
+
+  private endStore(kind?: 'researcher'): void {
+    if (this.phase !== 'store' || this.endingStore) return;
+    this.endingStore = true;
+    window.clearTimeout(this.storeTimer);
+    this.partner.tick(performance.now());
+    this.partner.stop();
+    const now = performance.now();
+    if (this.faceClock.update(true, now) === 'end') {
+      this.log.push(now, { type: 'tracking_lost_end', actor: 'system', quality: 1 });
+    }
+    this.handClock.update(true, now);
+    this.frozenStoreMs = Math.round(now - this.storeStartedPerf);
+    this.frozenLostMs = Math.round(this.faceClock.total(now));
+    this.frozenHandMs = Math.round(this.handClock.total(now));
+    this.storeEndedAt = isoWithOffset();
+    this.log.push(now, { type: 'store_end', actor: 'system', note: kind === 'researcher' ? 'researcher_end' : undefined });
+    this.tracker.stop();
+    void this.recorder.stop().finally(() => {
+      if (!this.destroyed) this.renderClips();
+    });
+  }
+
+  private markClip(): void {
+    if (this.phase !== 'store' || this.viewportBlocked) return;
+    const tMs = this.storeNow();
+    const result = this.book.mark(tMs);
+    if (!result.ok) {
+      this.clipMessage = this.config.copy.clipFull;
+      this.syncStore();
+      return;
+    }
+    this.markPerf.push(performance.now());
+    const mark = this.book.marks[result.index];
+    this.log.push(performance.now(), {
+      type: 'clip_mark',
+      actor: 'participant',
+      index: result.index,
+      startTMs: mark.startTMs,
+      durationMs: mark.durationMs,
+    });
+    this.clipMessage = '';
+    this.syncStore();
+  }
+
+  private discardClip(index: number): void {
+    if (!this.book.discard(index)) return;
+    this.markPerf.splice(index, 1);
+    this.log.push(performance.now(), { type: 'clip_delete', actor: 'participant', index });
+    this.clipMessage = '';
+    this.syncStore();
+  }
+
+  private renderClips(): void {
+    this.setPhase('clips');
+    this.looping = false;
+    const suggestions = this.book.marks.length ? [] : this.suggestions();
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="card wide">
+        <h1>${esc(this.config.copy.clipsHeading)}</h1>
+        <p>${esc(this.config.copy.clipsBody)}</p>
+        <p data-clip-copy>${esc(this.book.marks.length ? this.config.copy.clipsMarked : this.config.copy.clipsEmpty)}</p>
+        <div class="clip-grid" data-clip-grid></div>
+        <p class="note" data-clip-count></p>
+        <div class="row">
+          <button type="button" class="primary" id="confirm-clips">${esc(this.config.copy.confirmClips)}</button>
+          <span data-clip-timeout></span>
+        </div>
+      </section>`);
+    this.paintClipGrid(suggestions);
+    const limit = this.inbound.clipsMs ?? this.config.session.clipsPhaseMs;
+    const end = performance.now() + limit;
+    const tick = () => {
+      if (this.phase !== 'clips') return;
+      const left = Math.max(0, end - performance.now());
+      const node = this.q('[data-clip-timeout]');
+      if (node) node.textContent = formatRemaining(left);
+      if (left <= 0) void this.finishClips();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  private suggestions(): { id: string; label: string; perf: number }[] {
+    const rows = [
+      { id: 'tryon', label: 'First try-on', perf: this.firstTryOnPerf },
+      { id: 'effect', label: 'First special effect', perf: this.firstEffectPerf },
+      { id: 'stage', label: 'First look on the stage', perf: this.firstStagePerf },
+    ];
+    return rows.filter((row): row is { id: string; label: string; perf: number } => row.perf != null && this.recorder.covers(row.perf));
+  }
+
+  private paintClipGrid(suggestions: { id: string; label: string; perf: number }[]): void {
+    const grid = this.q('[data-clip-grid]');
+    if (!grid) return;
+    const cards = this.book.marks.map((mark, index) => {
+      const perf = this.markPerf[index];
+      const blob = perf ? this.recorder.build(perf - this.config.session.clipDurationMs, perf) : null;
+      const url = blob ? URL.createObjectURL(blob) : '';
+      return `<article class="clip-card">
+        ${url ? `<video src="${url}" controls playsinline></video>` : '<p>Clip preview is unavailable.</p>'}
+        <div class="row">
+          <button type="button" data-save="${index}" ${mark.saved ? 'disabled' : ''}>${esc(mark.saved ? this.config.copy.savedClip : this.config.copy.saveClip)}</button>
+          ${mark.saved ? '' : `<button type="button" class="ghost" data-discard="${index}">${esc(this.config.copy.deleteClip)}</button>`}
+        </div>
+      </article>`;
+    });
+    const ideas = suggestions.map((item) => `<article class="clip-card"><h3>${esc(item.label)}</h3><button type="button" data-suggestion="${esc(item.id)}">${esc(this.config.copy.saveClip)}</button></article>`);
+    grid.innerHTML = [...cards, ...ideas].join('') || '<p>No clips yet.</p>';
+    const count = this.q('[data-clip-count]');
+    if (count) count.textContent = `Saved ${this.book.savedCount} of ${this.config.session.maxClips}`;
+  }
+
+  private saveClip(index: number): void {
+    const perf = this.markPerf[index];
+    if (perf == null) return;
+    const blob = this.recorder.build(perf - this.config.session.clipDurationMs, perf);
+    if (!blob) return;
+    downloadBlob(blob, `study4-${this.pid}-clip-${index + 1}.webm`);
+    if (this.book.save(index)) {
+      const mark = this.book.marks[index];
+      this.log.push(performance.now(), { type: 'clip_save', actor: 'participant', index, startTMs: mark.startTMs, durationMs: mark.durationMs });
+    }
+    this.paintClipGrid(this.book.marks.length ? [] : this.suggestions());
+  }
+
+  private saveSuggestion(id: string): void {
+    const moment = this.suggestions().find((item) => item.id === id);
+    if (!moment || this.book.marks.length >= this.config.session.maxClips) return;
+    const storeT = Math.max(0, moment.perf - this.storeStartedPerf);
+    const marked = this.book.mark(storeT);
+    if (!marked.ok) return;
+    this.markPerf.push(moment.perf);
+    const mark = this.book.marks[marked.index];
+    this.log.push(performance.now(), { type: 'clip_mark', actor: 'participant', index: marked.index, startTMs: mark.startTMs, durationMs: mark.durationMs });
+    this.saveClip(marked.index);
+  }
+
+  private async finishClips(): Promise<void> {
+    if (this.phase !== 'clips') return;
+    await this.handoff('complete', null);
+  }
+
+  private async handoff(status: SessionStatus, reason: BlockReason | null): Promise<void> {
+    if (this.handedOff) return;
+    this.handedOff = true;
+    this.completed = status === 'complete';
+    this.setPhase('handoff');
+    this.looping = false;
+    this.partner.stop();
+    this.tracker.stop();
+    const now = performance.now();
+    const summary = buildSummary(this.log.events, {
+      tutok: this.tutok,
+      tutorialMs: this.tutorialMs,
+      storeMs: this.frozenStoreMs,
+      storeStartedAt: this.storeStartedAt,
+      storeEndedAt: this.storeEndedAt,
+      trackingLostMs: this.frozenLostMs,
+      handLostMs: this.frozenHandMs,
+      clipsSaved: this.book.savedCount,
+    });
+    summary.trackingLostPct = summary.storeMs > 0 ? Math.round((1000 * summary.trackingLostMs) / summary.storeMs) / 10 : 0;
+    this.summary = summary;
+    this.log.push(now, { type: 'session_end', actor: 'system', cond: this.plan.code, pid: this.pid });
+    const partnerType = this.plan.participation === 'joint' ? 'scripted' : this.plan.participation === 'watch' ? 'watch' : 'none';
+    this.rootLog = {
+      specVersion: 1,
+      appVersion: __APP_VERSION__,
+      exportedAt: isoWithOffset(),
+      pid: this.pid,
+      rid: this.inbound.rid,
+      cond: this.plan.code,
+      participation: this.plan.participation,
+      pscProfile: this.resolved.appliedProfile,
+      pscAssigned: this.resolved.assignedProfile,
+      pscDeferred: this.resolved.deferred,
+      pscImplementation: this.resolved.implementation,
+      lowProfileConfigured: this.config.psc.lowProfile,
+      partnerType,
+      partnerScriptId: this.config.script.id,
+      reactiveJoin: this.config.psc.reactiveJoin,
+      brandId: this.config.brand.id,
+      status,
+      reason,
+      simulation: this.inbound.sim,
+      ua: { browser: browserName(navigator.userAgent), viewport: [window.innerWidth, window.innerHeight] },
+      summary,
+      events: this.log.events,
+    };
+    const slim = slimLog({ ...this.rootLog, events: undefined }, this.log.events);
+    const params = this.summaryParams(status, reason);
+    const built = this.inbound.returnUrl ? buildHandoffUrl(this.inbound.returnUrl, params, slim) : null;
+    this.handoffUrl = built?.url ?? '';
+    if (status === 'complete') writeDone(this.pid, this.plan.code, params);
+    try {
+      sessionStorage.setItem('study4.lastLog', JSON.stringify(this.rootLog));
+    } catch {
+      /* The download button still has the in-memory log. */
+    }
+    if (window.parent !== window) {
+      window.parent.postMessage(
+        {
+          type: 'study4-complete',
+          version: 1,
+          pid: this.pid,
+          cond: this.plan.code,
+          status,
+          summary: publicSummary(summary, this.log.events.length),
+          log: this.rootLog,
+        },
+        postMessageTarget(this.inbound.returnUrl),
+      );
+    }
+    this.renderHandoff(status, reason);
+    if (status === 'complete') this.downloadLog(true);
+    this.releaseMedia();
+    if (this.handoffUrl) {
+      const wait = this.inbound.handoffMs ?? this.config.session.handoffDelayMs;
+      window.setTimeout(() => {
+        if (this.handoffUrl) location.replace(this.handoffUrl);
+      }, wait);
+    }
+  }
+
+  private summaryParams(status: SessionStatus, reason: BlockReason | null): SummaryParams {
+    const summary = this.summary;
+    return {
+      pid: this.pid,
+      rid: this.inbound.rid ?? undefined,
+      cond: this.plan.code || this.inbound.condRaw || 'NA',
+      status,
+      reason: reason ?? undefined,
+      clips: summary?.clipsSaved ?? 0,
+      tracklost: (summary?.trackingLostPct ?? 0).toFixed(1),
+      storems: summary?.storeMs ?? 0,
+      tutok: summary?.tutok ? 1 : 0,
+      events: this.log.events.length,
+      gestures: summary?.gesturesN ?? 0,
+      effects: summary?.effectsN ?? 0,
+      jointfx: summary?.jointEffectsN ?? 0,
+    };
+  }
+
+  private renderHandoff(status: SessionStatus, reason: BlockReason | null): void {
+    const params = this.summaryParams(status, reason);
+    const rows = Object.entries(params)
+      .filter((entry) => entry[1] != null && entry[0] !== 'rid')
+      .map(([key, value]) => `<div><span>${esc(key)}</span><b>${esc(String(value))}</b></div>`)
+      .join('');
+    const returning = this.handoffUrl ? `<p>${esc(this.config.copy.returning)}</p><p class="note">${esc(this.config.copy.redirectStuck)}</p>` : `<p>${esc(this.config.copy.returnFallback)}</p>`;
+    const link = this.handoffUrl ? `<a class="primary link" id="continue-survey" href="${esc(this.handoffUrl)}">${esc(this.config.copy.continueSurvey)}</a>` : '';
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="card wide">
+        ${this.brandLockup()}
+        <h1>${esc(status === 'complete' ? (this.handoffUrl ? this.config.copy.returning : this.config.copy.completeHeading) : 'Session ended')}</h1>
+        ${returning}
+        <div class="summary">${rows}</div>
+        <div class="row">
+          <button type="button" class="primary" id="download-log">${esc(this.config.copy.downloadLog)}</button>
+          ${link}
+        </div>
+      </section>`);
+  }
+
+  private renderBlocked(reason: BlockReason, message: string): void {
+    this.blockReason = reason;
+    const back = this.inbound.returnUrl ? `<button type="button" class="primary" id="return-blocked">${esc(this.config.copy.returnToSurvey)}</button>` : '';
+    this.shell.stage.dataset.reason = reason;
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="card">
+        ${this.brandLockup()}
+        <h1>Cannot continue</h1>
+        <p>${esc(message)}</p>
+        ${back}
+      </section>`);
+    this.shell.stage.dataset.blockReason = reason;
+  }
+
+  private renderResume(saved: SummaryParams | null): void {
+    this.setPhase('resume');
+    const restart = this.inbound.researcher ? `<button type="button" class="ghost" data-restart="1">Researcher: start over</button>` : '';
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="card">
+        ${this.brandLockup()}
+        <h1>${esc(this.config.copy.resumeHeading)}</h1>
+        <p>${esc(this.config.copy.resumeBody)}</p>
+        <div class="row">
+          ${saved && this.inbound.returnUrl ? `<a class="primary link" href="${esc(buildHandoffUrl(this.inbound.returnUrl, saved, { note: 'resume' }).url)}">${esc(this.config.copy.returnToSurvey)}</a>` : ''}
+          <button type="button" class="primary" id="download-log">${esc(this.config.copy.downloadLog)}</button>
+          ${restart}
+        </div>
+      </section>`);
+  }
+
+  private restart(): void {
+    clearDone(this.pid, this.plan.code);
+    location.reload();
+  }
+
+  private downloadLog(auto: boolean): void {
+    const payload = this.rootLog.events ? this.rootLog : readLastLog();
+    if (!payload) return;
+    const stamp = isoWithOffset().replace(/[:.]/g, '').slice(0, 15);
+    downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `study4-${this.pid}-${this.plan.code || 'NA'}-${stamp}.json`);
+    if (!auto) this.log.push(performance.now(), { type: 'log_download', actor: 'participant' });
+  }
+
+  private releaseMedia(): void {
+    this.stopCamera();
+    this.recorder.clear();
+    this.stageUrl = '';
+    const databases = indexedDB.databases?.bind(indexedDB);
+    if (databases) {
+      void databases().then((list) => {
+        for (const db of list) {
+          if (db.name?.startsWith('study4')) indexedDB.deleteDatabase(db.name);
+        }
+      });
+    }
+    indexedDB.deleteDatabase('study4-clips');
+  }
+
+  private stopCamera(): void {
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
+    if (this.video) this.video.srcObject = null;
+  }
+
+  private sendEmoji(code: string | undefined): void {
+    if (!code || this.phase !== 'store' || this.viewportBlocked || this.plan.participation === 'individual') return;
+    this.selfEmoji = { code, until: performance.now() + 1600 };
+    this.log.push(performance.now(), { type: 'emoji', actor: 'participant', code });
+    this.syncStore();
+  }
+
+  private syncStore(): void {
+    if (this.phase !== 'store') return;
+    const now = performance.now();
+    this.storeState.effects = this.storeState.effects.filter((effect) => now - effect.startedAt < effect.durationMs);
+    this.storeState.labels = this.storeState.labels.filter((label) => label.until > now);
+    if (this.poseUntil < now) this.pose = 'idle';
+    const light = this.config.session.lighting[this.storeState.lightingIndex % this.config.session.lighting.length];
+    this.shell.stage.style.background = light.bg;
+    const timer = this.q('[data-timer]');
+    if (timer) timer.textContent = formatRemaining(this.storeEndAt - now);
+    const prompt = this.q('[data-prompt]');
+    if (prompt) prompt.textContent = this.prompt.text;
+    const joint = this.q('[data-joint]');
+    if (joint) {
+      const show = !!this.jointPrompt && this.jointPrompt.until > now;
+      joint.hidden = !show;
+      joint.textContent = show ? this.jointPrompt?.text ?? '' : '';
+    }
+    const lighting = this.q('[data-lighting]');
+    if (lighting) lighting.textContent = `Lighting: ${light.label}`;
+    const look = this.q('[data-look]');
+    const hint = this.storeState.hint && this.storeState.hintUntil > now ? this.storeState.hint : '';
+    if (look) look.textContent = hint || lookText(this.storeState, this.config.catalog, this.config.copy.yourLookEmpty);
+    const avatar = this.q('[data-avatar]');
+    if (avatar) avatar.className = `avatar pose-${this.pose}`;
+    const toast = this.q('[data-toast]');
+    if (toast) {
+      const show = !!this.toast && this.toast.until > now;
+      toast.hidden = !show;
+      toast.textContent = show ? this.toast?.text ?? '' : '';
+    }
+    this.showEmoji('[data-self-emoji]', this.selfEmoji, now);
+    this.showEmoji('[data-partner-emoji]', this.partnerEmoji, now);
+    const left = this.q('[data-clip-left]');
+    if (left) left.textContent = String(Math.max(0, this.config.session.maxClips - this.book.marks.length));
+    const msg = this.q('[data-clip-msg]');
+    if (msg) msg.textContent = this.clipMessage;
+    const discards = this.q('[data-discards]');
+    if (discards) {
+      discards.innerHTML = this.clipMessage
+        ? this.book.marks.map((_, index) => `<button type="button" data-discard="${index}">Discard clip ${index + 1}</button>`).join('')
+        : '';
+    }
+    const blocker = this.q<HTMLElement>('[data-blocker]');
+    if (blocker) blocker.hidden = !this.viewportBlocked;
+    const labels = this.q('[data-labels]');
+    if (labels) {
+      labels.innerHTML = this.storeState.labels
+        .map((label) => `<span class="float" style="left:${label.x * 100}%;top:${label.y * 100}%">${esc(label.text)}</span>`)
+        .join('');
+    }
+    const lost = this.q('[data-lost]');
+    const faceOk = this.inbound.sim ? true : !!this.latest?.faceLandmarks;
+    if (lost) lost.hidden = faceOk;
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-item-id]').forEach((node) => {
+      const id = node.dataset.itemId ?? '';
+      const rail = node.dataset.rail as Rail;
+      node.classList.toggle('is-selected', this.storeState.focus === rail && selectedId(this.storeState, this.config.catalog, rail) === id);
+      node.classList.toggle('is-worn', this.storeState.worn[rail] === id);
+    });
+    const oval = this.q<HTMLElement>('.stage-oval');
+    if (oval) oval.style.background = light.stage;
+    const sig = JSON.stringify(this.storeState.colorIndex);
+    if (sig !== this.iconSig) {
+      this.iconSig = sig;
+      this.paintIcons();
+    }
+    if (this.inbound.researcher) {
+      const fps = this.q('[data-fps]');
+      const face = this.q('[data-hud-face]');
+      const hands = this.q('[data-hud-hands]');
+      const lostPct = this.q('[data-hud-lost]');
+      if (fps) fps.textContent = String(this.latest?.fps ?? (this.inbound.sim ? 30 : 0));
+      if (face) face.textContent = faceOk ? 'yes' : 'no';
+      if (hands) hands.textContent = String(this.latest?.hands.length ?? 0);
+      const total = this.storeStartedPerf ? this.faceClock.total(now) : 0;
+      const denom = Math.max(1, now - this.storeStartedPerf);
+      if (lostPct) lostPct.textContent = (Math.round((1000 * total) / denom) / 10).toFixed(1);
+    }
+  }
+
+  private showEmoji(selector: string, emoji: { code: string; until: number } | null, now: number): void {
+    const node = this.q(selector);
+    if (!node) return;
+    const show = !!emoji && emoji.until > now;
+    node.hidden = !show;
+    node.textContent = show ? emoji?.code ?? '' : '';
+  }
+
+  private paintIcons(): void {
+    this.shell.stage.querySelectorAll<HTMLCanvasElement>('[data-icon]').forEach((canvas) => {
+      const item = itemById(this.config.catalog, canvas.dataset.icon);
+      if (!item) return;
+      const color = item.colors[(this.phase === 'store' ? this.storeState : this.practiceState).colorIndex[item.id] ?? 0];
+      const ctx = canvas.getContext('2d');
+      if (!ctx || !color) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2 + 6);
+      paintItem(ctx, item.id, color.hex, canvas.width * 0.86);
+      ctx.restore();
+    });
+  }
+
+  private drawMirror = (): void => {
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    const light = this.config.session.lighting[state.lightingIndex % this.config.session.lighting.length];
+    const landmarks = this.inbound.sim ? simLandmarks() : (this.latest?.faceLandmarks ?? null);
+    const drawn = this.mirror.draw({
+      sim: this.inbound.sim,
+      landmarks,
+      matrix: this.latest?.matrix ?? null,
+      hands: this.latest?.hands ?? [],
+      showLandmarks: this.showLandmarks,
+      state,
+      catalog: this.config.catalog,
+      grade: light.grade,
+      now: performance.now(),
+      smoothAlpha: this.config.session.smoothAlpha,
+      hideAfterMs: this.config.session.overlayHideMs,
+    });
+    if (this.phase === 'webcam') this.noteFace(this.inbound.sim ? true : drawn.faceVisible, performance.now());
+    if (this.phase === 'store' && state.stageToken !== this.capturedToken) {
+      this.capturedToken = state.stageToken;
+      const canvas = this.canvas();
+      const img = this.q<HTMLImageElement>('[data-stage-img]');
+      if (canvas && img) {
+        this.stageUrl = canvas.toDataURL('image/jpeg', 0.72);
+        img.src = this.stageUrl;
+        img.hidden = false;
+      }
+    }
+  };
+
+  private loop = (): void => {
+    if (!this.looping) return;
+    const now = performance.now();
+    if (this.phase === 'store') {
+      this.partner.tick(now);
+      this.updatePrompts(this.storeNow());
+      this.syncStore();
+      if (now >= this.storeEndAt) {
+        this.endStore();
+        return;
+      }
+    }
+    this.drawMirror();
+    this.loopRaf = requestAnimationFrame(this.loop);
+  };
+
+  private startLoop(): void {
+    if (this.looping) return;
+    this.looping = true;
+    this.loopRaf = requestAnimationFrame(this.loop);
+  }
+
+  private onTrack(frame: TrackFrame): void {
+    this.latest = frame;
+    const now = performance.now();
+    if (this.phase === 'store') {
+      const faceOk = !!frame.faceLandmarks;
+      const faceEvent = this.faceClock.update(faceOk, now);
+      if (faceEvent === 'start') this.log.push(now, { type: 'tracking_lost_start', actor: 'system', quality: 0 });
+      if (faceEvent === 'end') this.log.push(now, { type: 'tracking_lost_end', actor: 'system', quality: 1 });
+      this.handClock.update(frame.hands.length > 0, now);
+      const sampleEvery = this.config.session.trackingSampleMs;
+      const last = this.log.events.filter((event) => event.type === 'tracking_sample').at(-1);
+      if (!last || now - this.storeStartedPerf - last.tMs >= sampleEvery) {
+        this.log.push(now, { type: 'tracking_sample', actor: 'system', face: faceOk, hands: frame.hands.length, fps: frame.fps });
+      }
+    }
+    if (this.phase === 'tutorial' || this.phase === 'store') {
+      const face = frame.faceLandmarks ? { nose: frame.faceLandmarks[1], chin: frame.faceLandmarks[152] } : null;
+      const gestures = this.recognizer.update({ now, hands: frame.hands, face, thresholds: this.config.gestures });
+      for (const gesture of gestures) this.routeRecognized(gesture);
+    }
+  }
+
+  private routeRecognized(gesture: RecognizedGesture): void {
+    if (this.phase === 'tutorial') {
+      this.noteTutorial(gesture.gesture);
+      return;
+    }
+    this.handleGesture({ ...gesture, actor: 'participant' });
+  }
+
+  private railForSwipe(gesture: GestureEvent): Rail {
+    const canvas = this.canvas();
+    if (!canvas) return this.storeState.focus;
+    const rect = canvas.getBoundingClientRect();
+    const clientX = rect.left + gesture.x * rect.width;
+    const clientY = rect.top + gesture.y * rect.height;
+    const rail = document.elementFromPoint(clientX, clientY)?.closest('[data-rail]')?.getAttribute('data-rail');
+    if (rail === 'sunglasses' || rail === 'hats') return rail;
+    const local = (clientX - rect.left) / Math.max(1, rect.width);
+    if (local < 0.33) return 'sunglasses';
+    if (local > 0.67) return 'hats';
+    return this.storeState.focus;
+  }
+
+  private resolveTarget(gesture: GestureEvent): GestureEvent['target'] {
+    if (gesture.itemId) return { kind: 'item', itemId: gesture.itemId };
+    if (gesture.target) return gesture.target;
+    const canvas = this.canvas();
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const clientX = rect.left + gesture.x * rect.width;
+    const clientY = rect.top + gesture.y * rect.height;
+    const el = document.elementFromPoint(clientX, clientY);
+    const itemId = el?.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
+    if (itemId) return { kind: 'item', itemId };
+    if (el?.closest('[data-target="stage"]')) return { kind: 'stage' };
+    if (el?.closest('[data-target="look"]')) return { kind: 'look' };
+    for (const rail of ['sunglasses', 'hats'] as const) {
+      const box = this.mirror.hitRects[rail];
+      const worn = this.storeState.worn[rail];
+      if (worn && box && gesture.x >= box.x && gesture.x <= box.x + box.w && gesture.y >= box.y && gesture.y <= box.y + box.h) {
+        return { kind: 'worn', itemId: worn };
+      }
+    }
+    if (el?.closest('.mirror')) return { kind: 'highlight', itemId: selectedId(this.storeState, this.config.catalog) };
+    return null;
+  }
+
+  private async ensureTracker(): Promise<void> {
+    const base = assetUrl('models/wasm').replace(/\/$/, '');
+    await this.tracker.init(base, assetUrl('models/face_landmarker.task'), assetUrl('models/hand_landmarker.task'), this.config.psc.minFaceConfidence);
+  }
+
+  private attachPreview(): void {
+    const canvas = this.canvas();
+    if (canvas) this.mirror.attach(canvas);
+    this.video = this.q<HTMLVideoElement>('video.camera');
+    if (this.video && this.stream) {
+      this.video.srcObject = this.stream;
+      void this.video.play().catch(() => undefined);
+    }
+  }
+
+  private mirrorHtml(): string {
+    const badge = this.inbound.sim ? '<p class="sim-badge">Simulation mode: no camera</p>' : '';
+    return `<video class="camera" playsinline autoplay muted></video><canvas data-mirror></canvas><div class="labels" data-labels></div><p class="lost" data-lost hidden>${esc(this.config.copy.trackingLost)}</p>${badge}`;
+  }
+
+  private frame(html: string): string {
+    return html;
+  }
+
+  private brandLockup(): string {
+    return `<p class="brand">${esc(this.config.brand.name)}</p>`;
+  }
+
+  private gateMessage(reason: 'browser' | 'mobile' | 'insecure'): string {
+    if (reason === 'mobile') return this.config.copy.useDesktop;
+    if (reason === 'insecure') return this.config.copy.httpsRequired;
+    return this.config.copy.useChrome;
+  }
+
+  private setPhase(phase: Phase): void {
+    this.phase = phase;
+    this.log.setPhase(phase, performance.now());
+    this.shell.stage.dataset.phase = phase;
+    this.shell.stage.dataset.cond = this.plan.code;
+    this.shell.stage.dataset.participation = this.plan.participation;
+  }
+
+  private storeNow(): number {
+    return Math.max(0, performance.now() - this.storeStartedPerf);
+  }
+
+  private canvas(): HTMLCanvasElement | null {
+    return this.q<HTMLCanvasElement>('[data-mirror]');
+  }
+
+  private q<T extends Element = HTMLElement>(selector: string): T | null {
+    return this.shell.stage.querySelector<T>(selector);
+  }
+}
+
+function esc(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function poseFor(action: ScriptAction['action']): PoseName {
+  if (action === 'present') return 'wave';
+  if (action === 'lighting') return 'both_up';
+  if (action === 'color') return 'one_up';
+  if (action === 'tryon' || action === 'remove' || action === 'gesture') return 'pinch';
+  if (action === 'browse') return 'swipe';
+  return 'idle';
+}
+
+function helpSvg(): string {
+  return `<svg class="help-figure" viewBox="0 0 120 80" aria-hidden="true"><path d="M20 50 C40 20 80 20 100 50" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="48" r="6"/></svg>`;
+}
+
+function doneKey(pid: string, cond: string): string {
+  return `study4:done:${pid}:${cond}`;
+}
+
+function writeDone(pid: string, cond: string, params: SummaryParams): void {
+  sessionStorage.setItem(doneKey(pid, cond), JSON.stringify(params));
+}
+
+function readDone(pid: string, cond: string): SummaryParams | null {
+  const raw = sessionStorage.getItem(doneKey(pid, cond));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as SummaryParams;
+  } catch {
+    return null;
+  }
+}
+
+function clearDone(pid: string, cond: string): void {
+  sessionStorage.removeItem(doneKey(pid, cond));
+}
+
+function readLastLog(): Record<string, unknown> | null {
+  const raw = sessionStorage.getItem('study4.lastLog');
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function publicSummary(summary: SummaryNumbers, events: number): Record<string, number | boolean> {
+  return {
+    clips: summary.clipsSaved,
+    tracklost: summary.trackingLostPct,
+    storems: summary.storeMs,
+    tutok: summary.tutok ? 1 : 0,
+    events,
+    gestures: summary.gesturesN,
+    effects: summary.effectsN,
+    jointfx: summary.jointEffectsN,
+  };
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}

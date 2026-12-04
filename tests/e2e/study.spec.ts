@@ -1,0 +1,165 @@
+import { readFileSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { expect, test, type Page } from '@playwright/test';
+
+const key = JSON.parse(readFileSync('config/local.json', 'utf8')).researcherKey as string;
+const shots = 'docs/screenshots';
+
+function url(query: Record<string, string>): string {
+  const params = new URLSearchParams({ key, sim: '1', stableMs: '150', handoffMs: '60000', ...query });
+  return `/?${params.toString()}`;
+}
+
+async function practice(page: Page): Promise<void> {
+  await page.locator('#allow').click();
+  await expect(page.locator('#webcam-next')).toBeEnabled();
+  await page.locator('#webcam-next').click();
+  await expect(page.locator('[data-phase="tutorial"]')).toBeVisible();
+  for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) {
+    await page.keyboard.press(code);
+  }
+  await expect(page.locator('#tutorial-next')).toBeEnabled();
+  await page.locator('#tutorial-next').click();
+  await page.locator('#enter-store').click();
+  await expect(page.locator('[data-phase="store"]')).toBeVisible();
+}
+
+test.beforeAll(async () => {
+  await mkdir(shots, { recursive: true });
+});
+
+test('tutorial, joint store, individual store, effects, and handoff', async ({ page }) => {
+  await page.goto(url({ pid: 'shot-joint', cond: 'JH', storeMs: '300000' }));
+  await expect(page.locator('.brand').first()).toHaveText('Studio Store');
+  await page.screenshot({ path: `${shots}/01-consent.png` });
+  await page.locator('#allow').click();
+  await expect(page.locator('#webcam-next')).toBeEnabled();
+  await page.locator('#webcam-next').click();
+  await expect(page.locator('[data-step-title]')).toContainText('Swipe');
+  await page.screenshot({ path: `${shots}/02-tutorial.png` });
+  for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
+  await page.locator('#tutorial-next').click();
+  await page.locator('#enter-store').click();
+  await expect(page.locator('.partner')).toBeVisible();
+  await expect(page.locator('.emoji-bar')).toBeVisible();
+  await expect(page.locator('.prompt')).toContainText('Browse the rails');
+  await expect(page.locator('.sim-badge')).toBeVisible();
+  await page.screenshot({ path: `${shots}/03-store-joint.png` });
+
+  await page.goto(url({ pid: 'shot-individual', cond: 'IH', storeMs: '300000' }));
+  await practice(page);
+  await expect(page.locator('.partner')).toHaveCount(0);
+  await expect(page.locator('.emoji-bar')).toHaveCount(0);
+  await page.screenshot({ path: `${shots}/04-store-individual.png` });
+  await page.keyboard.press('KeyP');
+  await page.keyboard.press('KeyU');
+  await page.waitForTimeout(350);
+  await page.keyboard.press('KeyU');
+  await page.waitForTimeout(250);
+  await expect(page.locator('.float').filter({ hasText: 'Spotlight' })).toBeVisible();
+  await page.screenshot({ path: `${shots}/05-effect-spotlight.png` });
+  await page.keyboard.press('KeyB');
+  await page.waitForTimeout(350);
+  await page.keyboard.press('KeyB');
+  await page.waitForTimeout(250);
+  await expect(page.locator('.float').filter({ hasText: 'Light show' })).toBeVisible();
+  await page.screenshot({ path: `${shots}/06-effect-lightshow.png` });
+  await page.keyboard.press('KeyE');
+  await expect(page.getByRole('heading', { name: 'Save highlight clips' })).toBeVisible();
+  await page.screenshot({ path: `${shots}/07-clips.png` });
+  await page.locator('#confirm-clips').click();
+  await expect(page.locator('.summary')).toContainText('complete');
+  await expect(page.locator('#continue-survey')).toHaveCount(0);
+  const log = await page.evaluate(() => sessionStorage.getItem('study4.lastLog'));
+  expect(log).toBeTruthy();
+  const parsed = JSON.parse(log ?? '{}') as { events: { type: string; source?: string; name?: string; delayMs?: number }[]; summary: { effectsN: number; tutok: boolean } };
+  expect(parsed.summary.tutok).toBe(true);
+  expect(parsed.summary.effectsN).toBeGreaterThanOrEqual(2);
+  expect(parsed.events.some((event) => event.type === 'effect' && event.name === 'spotlight' && event.source === 'two_step' && event.delayMs === 0)).toBe(true);
+  expect(JSON.stringify(parsed)).not.toContain('data:image');
+  await page.screenshot({ path: `${shots}/08-end.png` });
+});
+
+test('joint task redirects with the summary contract', async ({ page }) => {
+  await page.goto(url({
+    pid: 'p-redirect',
+    cond: 'jl',
+    storeMs: '2500',
+    handoffMs: '400',
+    return: 'https://example.com/survey?keep=1',
+  }));
+  await practice(page);
+  await expect(page.locator('.partner')).toBeVisible();
+  if (await page.locator('[data-phase="store"]').count()) await page.keyboard.press('KeyE');
+  await page.locator('#confirm-clips').click();
+  await page.waitForURL(/example\.com\/survey/);
+  const landed = new URL(page.url());
+  expect(landed.searchParams.get('keep')).toBe('1');
+  expect(landed.searchParams.get('cond')).toBe('JL');
+  expect(landed.searchParams.get('status')).toBe('complete');
+  expect(landed.searchParams.get('pid')).toBe('p-redirect');
+  expect(landed.searchParams.get('clips')).toBe('0');
+  expect(landed.searchParams.get('tracklost')).toBeTruthy();
+});
+
+test('blocks a bad condition, a phone, and a denied camera', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(`/?pid=p1&return=https%3A%2F%2Fexample.com%2Fback`);
+  await expect(page.locator('h1')).toHaveText('Cannot continue');
+  await expect(page.locator('#return-blocked')).toBeVisible();
+  await context.close();
+
+  const phone = await browser.newContext({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+    viewport: { width: 390, height: 844 },
+  });
+  const mobile = await phone.newPage();
+  await mobile.goto('/?pid=p2&cond=JH&return=https%3A%2F%2Fexample.com%2Fback');
+  await expect(mobile.locator('h1')).toHaveText('Cannot continue');
+  await expect(mobile.getByText(/laptop or desktop/)).toBeVisible();
+  await phone.close();
+
+  const denied = await browser.newContext();
+  const camera = await denied.newPage();
+  await camera.goto('/?pid=p3&cond=IH&return=https%3A%2F%2Fexample.com%2Fback');
+  await camera.locator('#allow').click();
+  await expect(camera.getByText(/camera/i)).toBeVisible();
+  await expect(camera.locator('#return-blocked')).toBeVisible();
+  await denied.close();
+});
+
+test('debug page is key-gated and can load the models', async ({ page }) => {
+  await page.goto('/debug.html');
+  await expect(page.getByText('Researcher key')).toBeVisible();
+  await page.goto('/debug.html?key=wrong-key');
+  await expect(page.getByRole('heading', { name: 'This page is not available.' })).toBeVisible();
+  await page.goto(`/debug.html?key=${key}`);
+  await expect(page.getByRole('heading', { name: 'Researcher debug' })).toBeVisible();
+  await page.locator('#check-models').click();
+  await expect(page.locator('#model-status')).toContainText('loaded', { timeout: 60000 });
+});
+
+test('posts the full log when embedded', async ({ page }) => {
+  await page.setContent(`<iframe id="frame" style="width:1440px;height:900px" src="${url({ pid: 'frame1', cond: 'IH', storeMs: '2000' }).replace(/^\//, 'http://127.0.0.1:4173/')}"></iframe>`);
+  const frame = page.frameLocator('#frame');
+  const payload = page.evaluate(() => new Promise((resolve) => {
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'study4-complete') resolve(event.data);
+    });
+  }));
+  await frame.locator('#allow').click();
+  await expect(frame.locator('#webcam-next')).toBeEnabled();
+  await frame.locator('#webcam-next').click();
+  await frame.locator('[data-step-title]').click();
+  for (const code of ['ArrowRight', 'KeyP', 'KeyU', 'KeyB']) await page.keyboard.press(code);
+  await frame.locator('#tutorial-next').click();
+  await frame.locator('#enter-store').click();
+  await frame.locator('.mirror').click();
+  await page.keyboard.press('KeyE');
+  await frame.locator('#confirm-clips').click();
+  const data = await payload as { type: string; log: { events: unknown[] }; summary: { clips: number } };
+  expect(data.type).toBe('study4-complete');
+  expect(Array.isArray(data.log.events)).toBe(true);
+  expect(data.summary.clips).toBe(0);
+});

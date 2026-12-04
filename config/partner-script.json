@@ -1,0 +1,50 @@
+{
+  "id": "joint-default-v1",
+  "actions": [
+    { "tMs": 800, "action": "present", "pose": "wave" },
+    { "tMs": 7000, "action": "browse", "rail": "hats", "direction": "next", "pose": "swipe" },
+    { "tMs": 13000, "action": "browse", "rail": "hats", "direction": "next", "pose": "swipe" },
+    { "tMs": 20000, "action": "browse", "rail": "sunglasses", "direction": "next", "pose": "swipe" },
+    { "tMs": 28000, "action": "tryon", "itemId": "hat-cap", "pose": "pinch" },
+    { "tMs": 38000, "action": "emoji", "code": "👍" },
+    { "tMs": 48000, "action": "browse", "rail": "sunglasses", "direction": "next", "pose": "swipe" },
+    { "tMs": 56000, "action": "tryon", "itemId": "sunglass-aviator", "pose": "pinch" },
+    { "tMs": 68000, "action": "color", "pose": "one_up" },
+    {
+      "tMs": 80000,
+      "action": "gesture",
+      "gesture": "one_hand",
+      "pose": "one_up",
+      "prompt": "Your partner is raising one hand — join them to shine the spotlight."
+    },
+    { "tMs": 94000, "action": "browse", "rail": "hats", "direction": "prev", "pose": "swipe" },
+    { "tMs": 104000, "action": "emoji", "code": "😍" },
+    { "tMs": 116000, "action": "lighting", "pose": "both_up" },
+    { "tMs": 128000, "action": "browse", "rail": "sunglasses", "direction": "next", "pose": "swipe" },
+    { "tMs": 138000, "action": "tryon", "itemId": "sunglass-round", "pose": "pinch" },
+    { "tMs": 150000, "action": "emoji", "code": "😂" },
+    {
+      "tMs": 164000,
+      "action": "gesture",
+      "gesture": "two_hands",
+      "pose": "both_up",
+      "prompt": "Your partner is raising both hands — join them to start the light show."
+    },
+    { "tMs": 178000, "action": "browse", "rail": "hats", "direction": "next", "pose": "swipe" },
+    { "tMs": 190000, "action": "color", "pose": "one_up" },
+    { "tMs": 202000, "action": "tryon", "itemId": "hat-beret", "pose": "pinch" },
+    { "tMs": 214000, "action": "emoji", "code": "👏" },
+    {
+      "tMs": 228000,
+      "action": "gesture",
+      "gesture": "pinch",
+      "itemId": "sunglass-wayfarer",
+      "pose": "pinch",
+      "prompt": "Your partner is pinching an item — join them to open the window display."
+    },
+    { "tMs": 244000, "action": "browse", "rail": "sunglasses", "direction": "prev", "pose": "swipe" },
+    { "tMs": 258000, "action": "lighting", "pose": "both_up" },
+    { "tMs": 272000, "action": "idle", "pose": "idle" },
+    { "tMs": 286000, "action": "emoji", "code": "👍" }
+  ]
+}

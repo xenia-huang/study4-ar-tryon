@@ -1,0 +1,284 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { canonicalizeCond, planCondition } from '../../src/conditions';
+import { evaluateGate } from '../../src/gate';
+import { makeHand, GestureRecognizer } from '../../src/gestures/recognizer';
+import { buildSummary, Logger } from '../../src/log/logger';
+import { createPartner, LivePartner, partnerActionTouchesStore } from '../../src/partner/adapters';
+import { applyPsc, resolveSessionPsc } from '../../src/psc/pipeline';
+import { effectPoint, findMatch, reactiveDelayMs } from '../../src/effects/match';
+import { ClipBook } from '../../src/clips/book';
+import { LossClock } from '../../src/tracking/loss';
+import { buildHandoffUrl, parseInbound, summarySearchParams } from '../../src/survey/url';
+import { formatRemaining } from '../../src/util';
+import {
+  applyIntent,
+  browseIntent,
+  colorIntent,
+  createStoreState,
+  lightingIntent,
+  pinchIntent,
+} from '../../src/store/state';
+import type { AppConfig, GestureThresholds, PscConfig } from '../../src/types';
+
+const gestures = JSON.parse(readFileSync('config/gestures.json', 'utf8')) as GestureThresholds;
+const psc = JSON.parse(readFileSync('config/psc.json', 'utf8')) as PscConfig;
+const catalog = JSON.parse(readFileSync('config/catalog.json', 'utf8')) as AppConfig['catalog'];
+const session = JSON.parse(readFileSync('config/session.json', 'utf8')) as AppConfig['session'];
+const script = JSON.parse(readFileSync('config/partner-script.json', 'utf8')) as AppConfig['script'];
+
+describe('conditions', () => {
+  it('canonicalizes aliases', () => {
+    expect(canonicalizeCond('jl')).toBe('JL');
+    expect(canonicalizeCond('2')).toBe('JL');
+    expect(canonicalizeCond('A')).toBe('PA');
+    expect(canonicalizeCond('pjsMOKE')).toBe('PJSMOKE');
+    expect(canonicalizeCond('nope')).toBeNull();
+  });
+
+  it('maps the 2x2 and blocks unimplemented pretest profiles', () => {
+    expect(planCondition('JH', 'C')).toMatchObject({ participation: 'joint', assignedProfile: 'A', runnable: true });
+    expect(planCondition('JL', 'C')).toMatchObject({ participation: 'joint', assignedProfile: 'C', runnable: true });
+    expect(planCondition('IH', 'C')).toMatchObject({ participation: 'individual', assignedProfile: 'A' });
+    expect(planCondition('4', 'B')).toMatchObject({ code: 'IL', assignedProfile: 'B' });
+    expect(planCondition('WH', 'C')).toMatchObject({ participation: 'watch', assignedProfile: 'A' });
+    expect(planCondition('WL', 'C')).toMatchObject({ participation: 'watch', assignedProfile: 'C' });
+    expect(planCondition('PB', 'C').block).toBe('psc_disabled');
+    expect(planCondition('PC', 'C').runnable).toBe(false);
+    expect(planCondition('PD', 'C').runnable).toBe(false);
+    expect(planCondition('PA', 'C')).toMatchObject({ participation: 'individual', assignedProfile: 'A', runnable: true });
+    expect(planCondition('', 'C').block).toBe('bad_cond');
+  });
+});
+
+describe('gate', () => {
+  const desktop = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+  const edge = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0';
+  it('allows desktop Chrome and Edge on HTTPS', () => {
+    expect(evaluateGate({ userAgent: desktop, width: 1440, coarsePointer: false, secure: true, hasGetUserMedia: true })).toEqual({ ok: true });
+    expect(evaluateGate({ userAgent: edge, width: 1440, coarsePointer: false, secure: true, hasGetUserMedia: true })).toEqual({ ok: true });
+  });
+  it('blocks mobile, insecure, and non-Chromium browsers', () => {
+    expect(evaluateGate({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1', width: 390, coarsePointer: true, secure: true, hasGetUserMedia: true }).ok).toBe(false);
+    expect(evaluateGate({ userAgent: desktop, width: 800, coarsePointer: true, secure: true, hasGetUserMedia: true })).toMatchObject({ reason: 'mobile' });
+    expect(evaluateGate({ userAgent: desktop, width: 1440, coarsePointer: false, secure: false, hasGetUserMedia: true })).toMatchObject({ reason: 'insecure' });
+    expect(evaluateGate({ userAgent: 'Mozilla/5.0 Firefox/121.0', width: 1440, coarsePointer: false, secure: true, hasGetUserMedia: true })).toMatchObject({ reason: 'browser' });
+  });
+});
+
+describe('survey url', () => {
+  it('ignores sim and duration overrides without the researcher key', () => {
+    const inbound = parseInbound('https://study.example/?pid=abc&cond=jh&sim=1&storeMs=2000&key=nope&return=https%3A%2F%2Fsurvey.example%2Fnext%3Fkeep%3D1', 'study4-dev');
+    expect(inbound.researcher).toBe(false);
+    expect(inbound.sim).toBe(false);
+    expect(inbound.storeMs).toBeNull();
+    expect(inbound.returnUrl).toBe('https://survey.example/next?keep=1');
+  });
+
+  it('keeps clips and tracklost when the compressed log would overflow', () => {
+    const summary = summarySearchParams({
+      pid: 'abc',
+      cond: 'JH',
+      status: 'complete',
+      clips: 2,
+      tracklost: '12.4',
+      storems: 300000,
+      tutok: 1,
+      events: 10,
+      gestures: 4,
+      effects: 1,
+      jointfx: 1,
+    }, 'omit');
+    expect(summary.clips).toBe('2');
+    expect(summary.tracklost).toBe('12.4');
+    const huge = { noise: Array.from({ length: 1800 }, () => Math.floor(Math.random() * 36).toString(36)).join('') };
+    const built = buildHandoffUrl('https://survey.example/next?keep=1&pid=old', {
+      pid: 'abc', cond: 'JH', status: 'complete', clips: 2, tracklost: '12.4', storems: 300012, tutok: 1, events: 400, gestures: 20, effects: 3, jointfx: 2,
+    }, huge, 400);
+    expect(built.log).toBe('omit');
+    const url = new URL(built.url);
+    expect(url.searchParams.get('pid')).toBe('abc');
+    expect(url.searchParams.get('keep')).toBe('1');
+    expect(url.searchParams.get('clips')).toBe('2');
+    expect(url.searchParams.get('tracklost')).toBe('12.4');
+    expect(url.searchParams.get('log')).toBe('omit');
+  });
+});
+
+describe('psc hook', () => {
+  it('passes low-PSC numbers through and still applies high PSC', () => {
+    const plan = planCondition('JL', 'C');
+    const resolved = resolveSessionPsc(plan, psc);
+    expect(resolved.assignedProfile).toBe('C');
+    expect(resolved.params.responseDelayMs).toBe(1000);
+    expect(resolved.params.locationJitterPx).toBe(80);
+    expect(resolved.deferred).toBe(true);
+    const outcome = applyPsc(
+      { action: 'color', itemId: 'hat-cap', from: 'navy', to: 'black', colorIndex: 1 },
+      { params: resolved.params, rand: () => 0.01, actionIndex: 3 },
+    );
+    expect(outcome.delayMs).toBe(0);
+    expect(outcome.jitterX).toBe(0);
+    expect(outcome.jitterY).toBe(0);
+    expect(outcome.consistent).toBe(true);
+    expect(outcome.actual).toEqual(outcome.intended);
+    expect(outcome.configured.responseDelayMs).toBe(1000);
+  });
+
+  it('uses the same applied profile for JH and JL', () => {
+    expect(resolveSessionPsc(planCondition('JH', 'C'), psc).appliedProfile).toBe('A');
+    expect(resolveSessionPsc(planCondition('JL', 'C'), psc).appliedProfile).toBe('A');
+  });
+});
+
+describe('gestures', () => {
+  it('detects a horizontal swipe in mirrored display space', () => {
+    const recognizer = new GestureRecognizer();
+    let found = null;
+    for (let step = 0; step <= 4; step += 1) {
+      const x = 0.2 + step * 0.08;
+      const hands = [makeHand({ 0: { x, y: 0.7 }, 4: { x: x - 0.08, y: 0.62 }, 8: { x, y: 0.5 } })];
+      const events = recognizer.update({ now: step * 80, hands, face: { nose: { x: 0.5, y: 0.4 }, chin: { x: 0.5, y: 0.7 } }, thresholds: gestures });
+      found = events.find((event) => event.gesture === 'swipe') ?? found;
+    }
+    expect(found?.gesture).toBe('swipe');
+    expect(found?.direction).toBe('prev');
+  });
+
+  it('fires one hand only after the hold, and both hands take priority', () => {
+    const recognizer = new GestureRecognizer();
+    const face = { nose: { x: 0.5, y: 0.45 }, chin: { x: 0.5, y: 0.7 } };
+    const raised = makeHand({ handedness: 'Right', 0: { x: 0.7, y: 0.2 }, 4: { x: 0.74, y: 0.28 }, 8: { x: 0.66, y: 0.28 } });
+    const down = makeHand({ handedness: 'Left', 0: { x: 0.3, y: 0.85 }, 4: { x: 0.34, y: 0.9 }, 8: { x: 0.26, y: 0.9 } });
+    expect(recognizer.update({ now: 0, hands: [raised, down], face, thresholds: gestures })).toEqual([]);
+    const fired = recognizer.update({ now: 300, hands: [raised, down], face, thresholds: gestures });
+    expect(fired.map((event) => event.gesture)).toContain('one_hand');
+    const both = new GestureRecognizer();
+    const other = makeHand({ handedness: 'Left', 0: { x: 0.3, y: 0.2 }, 4: { x: 0.34, y: 0.28 }, 8: { x: 0.26, y: 0.28 } });
+    both.update({ now: 0, hands: [raised, other], face, thresholds: gestures });
+    const two = both.update({ now: 320, hands: [raised, other], face, thresholds: gestures });
+    expect(two.map((event) => event.gesture)).toEqual(['two_hands']);
+  });
+});
+
+describe('effects and partner', () => {
+  it('matches a partner gesture in joint mode and a repeat in individual mode', () => {
+    const pending = [{ gesture: 'two_hands' as const, actor: 'partner' as const, tMs: 1000, x: 0.7, y: 0.3 }];
+    expect(findMatch('joint', pending, 'two_hands', 'participant', 1600, 1000)?.actor).toBe('partner');
+    expect(findMatch('individual', pending, 'two_hands', 'participant', 1600, 1000)).toBeNull();
+    const solo = [{ gesture: 'one_hand' as const, actor: 'participant' as const, tMs: 1000, x: 0.4, y: 0.2 }];
+    expect(findMatch('individual', solo, 'one_hand', 'participant', 1700, 1000)).toBeTruthy();
+    expect(findMatch('watch', solo, 'one_hand', 'participant', 1700, 1000)).toBeTruthy();
+    expect(effectPoint('partner', { x: 0.2, y: 0.2 }, solo[0])).toEqual({ x: 0.4, y: 0.2 });
+  });
+
+  it('keeps reactive join off unless asked', () => {
+    expect(reactiveDelayMs({ enabled: false, actor: 'participant', matched: false, gesture: 'one_hand', rand: () => 0, minMs: 300, maxMs: 800 })).toBeNull();
+    expect(reactiveDelayMs({ enabled: true, actor: 'participant', matched: false, gesture: 'one_hand', rand: () => 0, minMs: 300, maxMs: 800 })).toBe(300);
+  });
+
+  it('shares one script across joint conditions and lets watch-only ignore the store', () => {
+    const seen: number[] = [];
+    const partner = createPartner('joint', script.actions, (action) => seen.push(action.tMs));
+    partner.start(0);
+    partner.tick(300000);
+    expect(seen).toEqual(script.actions.map((action) => action.tMs));
+    expect(script.actions.filter((action) => action.action === 'tryon').length).toBeGreaterThanOrEqual(2);
+    expect(script.actions.filter((action) => action.action === 'emoji').length).toBeGreaterThanOrEqual(2);
+    expect(new Set(script.actions.filter((action) => action.action === 'browse').map((action) => action.rail))).toEqual(new Set(['hats', 'sunglasses']));
+    const prompted = script.actions.filter((action) => action.action === 'gesture' && action.prompt);
+    expect(prompted.map((action) => action.gesture).sort()).toEqual(['one_hand', 'pinch', 'two_hands']);
+    expect(partnerActionTouchesStore(script.actions[1], 'scripted')).toBe(true);
+    expect(partnerActionTouchesStore(script.actions[1], 'watch')).toBe(false);
+    expect(new LivePartner().kind).toBe('live');
+  });
+});
+
+describe('store, clips, tracking, log', () => {
+  it('wears one sunglass and one hat, cycles color and light, and toggles off', () => {
+    const state = createStoreState();
+    applyIntent(state, pinchIntent(state, catalog, 'sunglass-aviator'), catalog);
+    applyIntent(state, pinchIntent(state, catalog, 'hat-beret'), catalog);
+    expect(state.worn).toEqual({ sunglasses: 'sunglass-aviator', hats: 'hat-beret' });
+    applyIntent(state, pinchIntent(state, catalog, 'sunglass-round'), catalog);
+    expect(state.worn.sunglasses).toBe('sunglass-round');
+    const color = colorIntent(state, catalog);
+    applyIntent(state, color, catalog);
+    expect(color.from).not.toBe(color.to);
+    const before = state.lightingIndex;
+    applyIntent(state, lightingIntent(state, session), catalog);
+    expect(state.lightingIndex).toBe((before + 1) % session.lighting.length);
+    expect(session.lighting.map((item) => item.label)).toEqual(['Warm', 'Neutral', 'Cool', 'Bright']);
+    applyIntent(state, pinchIntent(state, catalog, 'hat-beret'), catalog);
+    expect(state.worn.hats).toBeNull();
+    const browse = browseIntent(state, catalog, 'hats', 'next');
+    applyIntent(state, browse, catalog);
+    expect(browse.from).not.toBe(browse.to);
+  });
+
+  it('caps clips at three and counts a save once', () => {
+    const book = new ClipBook(3, 8000);
+    expect(book.mark(10000).ok).toBe(true);
+    expect(book.mark(20000).ok).toBe(true);
+    expect(book.mark(30000).ok).toBe(true);
+    expect(book.mark(40000)).toMatchObject({ ok: false, reason: 'full' });
+    expect(book.discard(0)).toBe(true);
+    expect(book.mark(45000).ok).toBe(true);
+    expect(book.save(0)).toBe(true);
+    expect(book.save(0)).toBe(false);
+    expect(book.savedCount).toBe(1);
+  });
+
+  it('ignores face loss shorter than the grace and does not use hand loss', () => {
+    const face = new LossClock(200);
+    expect(face.update(false, 0)).toBeNull();
+    expect(face.update(true, 100)).toBeNull();
+    expect(face.total(100)).toBe(0);
+    expect(face.update(false, 100)).toBeNull();
+    expect(face.update(false, 300)).toBe('start');
+    expect(face.update(true, 5300)).toBe('end');
+    expect(face.total(5300)).toBe(5200);
+    const hands = new LossClock(0);
+    expect(hands.update(false, 0)).toBe('start');
+    expect(hands.total(1000)).toBe(1000);
+  });
+
+  it('builds a summary with the required fields and no media', () => {
+    const logger = new Logger(0);
+    logger.setPhase('store', 0);
+    logger.push(10, { type: 'gesture', actor: 'participant', gesture: 'pinch', hand: 'right', x: 0.2, y: 0.4 });
+    logger.push(20, {
+      type: 'action', actor: 'participant', action: 'tryon', itemId: 'hat-cap', from: '', to: 'hat-cap',
+      delayMs: 0, jitterX: 0, jitterY: 0, consistent: true, source: 'solo', intended: { action: 'tryon' }, actual: { action: 'tryon' },
+    });
+    logger.push(30, {
+      type: 'effect', actor: 'participant', name: 'spotlight', action: 'effect', source: 'joint',
+      delayMs: 0, jitterX: 0, jitterY: 0, consistent: true, intended: { action: 'effect' }, actual: { action: 'effect' },
+    });
+    const summary = buildSummary(logger.events, {
+      tutok: true, tutorialMs: 1000, storeMs: 300000, storeStartedAt: null, storeEndedAt: null,
+      trackingLostMs: 60000, handLostMs: 10, clipsSaved: 2,
+    });
+    expect(summary.trackingLostPct).toBe(20);
+    expect(summary.gesturesN).toBe(1);
+    expect(summary.effectsN).toBe(1);
+    expect(summary.jointEffectsN).toBe(1);
+    expect(summary.itemsTriedN).toBe(1);
+    expect(summary.meanDelayMsApplied).toBe(0);
+    expect(JSON.stringify(logger.events)).not.toContain('data:image');
+  });
+
+  it('does not hardcode the store name in source', () => {
+    const files = walk('src').filter((file) => file.endsWith('.ts') || file.endsWith('.css'));
+    const hits = files.filter((file) => readFileSync(file, 'utf8').includes('Studio Store'));
+    expect(hits).toEqual([]);
+  });
+});
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? walk(path) : [path];
+  });
+}

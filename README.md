@@ -1,1 +1,235 @@
-# study4-ar-tryon
+# Study 4 AR try-on
+
+Browser app for the Study 4 experiment: a sunglasses-and-hats try-on store with a scripted partner, four gestures, three special effects, a five-minute timer, local highlight clips, and an event log handed back to the survey.
+
+This repository is the **high-PSC baseline**. Every condition that runs responds immediately, at the gesture, and the same way every time. Low PSC (delay, location jitter, inconsistent mapping, and yoked replay) is config and a single hook, not behavior yet. See [Deferred](#deferred).
+
+The store name, colors, catalog, gesture thresholds, timer lengths, prompts, and partner script are JSON files under `config/`. The app fetches them at startup, so a reload picks up edits in local development. A production build copies `config/` into the static output; replace those files and reload, or rebuild.
+
+## Run locally
+
+Requires Node 22+.
+
+```bash
+npm ci
+cp config/local.example.json config/local.json
+# set researcherKey in config/local.json, then:
+npm run dev
+```
+
+Open `http://127.0.0.1:5173/`. The camera needs a secure page. `localhost` counts. Plain `http://` on any other host is blocked before the camera is requested.
+
+```bash
+npm test          # unit tests
+npm run test:e2e  # browser tests; needs config/local.json
+npm run build     # static site in dist/
+npm run preview   # serve dist/
+```
+
+`config/local.json` is gitignored. The debug key is compiled into the static bundle from that file. It is a gate against casual access, not a secret: anyone can read it out of the JavaScript. Do not reuse a password you use elsewhere.
+
+## Screens
+
+Screenshots in `docs/screenshots/` are from simulation mode (no camera):
+
+| File | Screen |
+| --- | --- |
+| `01-consent.png` | Privacy reminder before the camera starts |
+| `02-tutorial.png` | Gesture practice |
+| `03-store-joint.png` | Store, joint condition, timer at 5:00 |
+| `04-store-individual.png` | Same store with the partner and emoji hidden |
+| `05-effect-spotlight.png` | Spotlight on a worn cap |
+| `06-effect-lightshow.png` | Light show, lighting cycled to Neutral |
+| `07-clips.png` | Highlight clips, including suggested moments |
+| `08-end.png` | Completion screen when the survey return URL is absent |
+
+## URL parameters
+
+Participant link:
+
+```text
+https://<host>/<base>/?pid={PID}&cond={CODE}&return={URL_ENCODED_HTTPS_RETURN}
+```
+
+| Param | Required | Role |
+| --- | --- | --- |
+| `pid` | Yes | Participant id, 1–64 characters, `[A-Za-z0-9_-]` |
+| `cond` | Yes | Condition code below, case-insensitive |
+| `return` | Yes in production | `https:` URL of the survey continuation. Existing query keys are kept. App keys overwrite collisions. |
+| `rid` | No | Second id, echoed back unchanged |
+| `key` | No | Researcher key. `debug=1` alone does nothing. |
+| `sim` | No | `1` with a valid key: no camera, keyboard gestures, silhouette |
+| `storeMs` | No | With a valid key, store length in ms (clamped 1s–300s). Ignored for participants. |
+| `handoffMs` | No | With a valid key, delay before auto-redirect |
+| `clipsMs` | No | With a valid key, highlight-phase length |
+| `stableMs` | No | With a valid key, how long the face must stay visible at the camera check |
+| `hud` | No | `1` with a valid key shows FPS, face, hands, and tracking-lost % |
+
+Unknown parameters are ignored. The return URL is not sent anywhere except the final redirect and, if the app is in an iframe, as the `postMessage` target origin.
+
+Simulation keys (researcher only): `←` `→` swipe, `P` pinch, `U` one hand, `B` both hands, `S` pinch the stage, `M` mark a clip, `E` end the store, `1`–`4` emoji.
+
+## Condition codes
+
+Randomization stays in the survey. The app runs the code it is given.
+
+| Code | Alias | What this build runs |
+| --- | --- | --- |
+| `JH` | `1` | Joint, scripted partner, high PSC |
+| `JL` | `2` | Joint, same script, **high PSC** (low PSC is deferred) |
+| `IH` | `3` | Individual, high PSC |
+| `IL` | `4` | Individual, **high PSC** (low PSC is deferred) |
+| `WH` | — | Watch-only partner, emoji, cannot change the store, two-step effects, high PSC |
+| `WL` | — | Watch-only, **high PSC** (low PSC is deferred) |
+| `PA` | `A` | Individual, high PSC (pretest reference) |
+| `PJSMOKE` | — | Joint scripted partner, high PSC, for a partner dry run |
+| `PB` `PC` `PD` | `B` `C` `D` | Blocked. `status=blocked&reason=other` |
+
+`JL`, `IL`, and `WL` read `lowProfile` from `config/psc.json` (default `C`) and record it as `pscAssigned`. The applied profile is still `A`. The log sets `pscDeferred: true`. Do not use this build to compare high and low PSC.
+
+## What participants do
+
+1. Browser gate. Desktop Chrome or Edge, secure context, camera API present. Phones, tablets, Firefox, and Safari stop here with a return link. Chromium browsers that identify as Chrome are allowed.
+2. Short privacy reminder, then camera permission. Video is requested without audio.
+3. Webcam check. Continue stays off until a face is detected for 2 seconds (`webcamStableMs`).
+4. Practice, same for every condition: swipe, pinch, one hand, both hands, with immediate feedback and no partner. Help appears at 90 seconds. At 150 seconds, **Continue anyway** is offered and `tutok` stays 0 if any step was missed.
+5. A short interstitial, then the store. The countdown starts when the store is interactive. It cannot be skipped. Default length is 5 minutes (`storeDurationMs`).
+6. Highlight clips, up to 60 seconds. Saving is optional and local.
+7. Redirect back to `return` with `location.replace`.
+
+A finished `pid` + `cond` in the same tab does not start the store again. The tab shows the completion screen instead.
+
+## Gestures and effects
+
+| Gesture | Store action | Special effect |
+| --- | --- | --- |
+| Swipe | Next or previous item on a rail | — |
+| Pinch | Try on, or remove if that item is already worn | Window display on the second pinch within 1s, or on a pinch on the stage / Your look, when something is worn |
+| One hand raised | Next color of the active worn item | Spotlight |
+| Both hands raised | Next lighting preset | Light show |
+
+Lighting order is Warm → Neutral → Cool → Bright. One sunglass and one hat can be worn together. A second item in the same category replaces the first.
+
+The basic action happens on the first gesture. In joint conditions the special effect also fires when the participant and the partner do the same effect gesture within 1 second. In individual and watch-only conditions the participant does that gesture twice within 1 second. The second basic action is suppressed. `reactiveJoin` in `config/psc.json` is off; turn it on only from the debug page if a pretest needs the partner to answer an unmatched effect gesture.
+
+## Event log
+
+The log is the only research data the app keeps. It has no video, no images, and no per-frame landmarks. Tracking quality is one sample per second during the store.
+
+Root fields follow spec version 1. This build also writes:
+
+| Field | Meaning |
+| --- | --- |
+| `pscProfile` | Always `A` (the profile actually applied) |
+| `pscAssigned` | Profile the condition would use once low PSC exists |
+| `pscDeferred` | `true` when those differ |
+| `pscImplementation` | `high-baseline` |
+| `lowProfileConfigured` | `config/psc.json` `lowProfile` |
+| `simulation` | Researcher simulation mode |
+| `configuredDelayMs`, `configuredJitterPx`, `configuredConsistency` | Values the PSC hook received. Applied `delayMs` / jitter stay 0 and `consistent` stays true |
+
+On each store `action` and `effect`: `intended`, `actual`, `delayMs`, `jitterX`, `jitterY`, `consistent`, `source` (`solo`, `joint`, or `two_step`).
+
+`summary.trackingLostPct` is face loss during the store only, after a 200 ms grace, one decimal. Hand loss is `handLostMs` and is not the exclusion metric. The app does not exclude anyone; the survey does, at more than 30%.
+
+### Back to the survey
+
+These query parameters are always attached:
+
+`pid`, `rid` (if provided), `cond`, `status` (`complete` | `incomplete` | `blocked`), `reason` (when not complete), `clips` (0–3 downloads), `tracklost`, `storems`, `tutok`, `events`, `gestures`, `effects`, `jointfx`, `log`.
+
+`log` is a deflate + base64url slim JSON (tracking samples removed). If the full URL would be longer than 1800 characters, `log` is the literal `omit`. `clips` and `tracklost` are never dropped.
+
+If the page is inside an iframe, it also `postMessage`s `{ type: "study4-complete", version: 1, ... }` to the return URL's origin, or to `*` if that origin cannot be parsed. The message `log` is the full JSON object.
+
+A **Download session log (JSON)** button is always on the last screen. On `complete`, the file also downloads once. Name: `study4-{pid}-{cond}-{timestamp}.json`.
+
+`status=blocked` reasons: `browser`, `mobile`, `insecure`, `camera`, `bad_cond`, `other`. Leaving before the store finishes sends `incomplete` and `abandoned`.
+
+## Qualtrics
+
+Use one survey link as both the entry and the return. On the first visit there is no `status`. On the way back, `status` is present and the questionnaire starts.
+
+1. In Survey Flow, add embedded data captured from the URL: `pid`, `rid`, `cond`, `status`, `reason`, `clips`, `tracklost`, `storems`, `tutok`, `events`, `gestures`, `effects`, `jointfx`, `log`.
+2. Randomizer sets `cond` to `JH`, `JL`, `IH`, or `IL`.
+3. Branch: if `status` is empty, show the intro, then redirect to the app. If `status` is not empty, skip to the questionnaire.
+4. App URL, with Qualtrics embedded-data pipes:
+
+```text
+https://<host>/<base>/?pid=${e://Field/ResponseID}&rid=${e://Field/ResponseID}&cond=${e://Field/cond}&return=${e://Field/appReturn}
+```
+
+Set `appReturn` to the same survey URL (URL-encoded). A JavaScript redirect on the intro page is more reliable than asking people to click.
+
+5. Optional iframe. Listen for the completion message:
+
+```javascript
+window.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || data.type !== 'study4-complete') return;
+  // Write data.summary.clips, data.summary.tracklost, and the rest
+  // into embedded fields with the question-level Qualtrics API.
+});
+```
+
+`clips` is how many files were saved to the participant's computer (hypothesis H2b). `tracklost` above 30 excludes the session. The app does not compute brand love, willingness to pay, or the completion code. Those stay in the survey.
+
+## Clips and privacy
+
+- The mirror canvas is recorded in memory during the store only. Up to three 8-second marks. A fourth mark asks the participant to discard one.
+- After the store, they can save a mark, or a suggested moment (first try-on, first effect, first stage look) if it is still in the buffer. Only a save counts.
+- Files download through a normal browser download. Nothing is uploaded.
+- On handoff the buffers are dropped, object URLs are revoked, the camera track is stopped, and any IndexedDB database whose name starts with `study4` is deleted. Clips are not written to IndexedDB in this build.
+
+Tracking uses MediaPipe Tasks Vision `FaceLandmarker` and `HandLandmarker` (`@mediapipe/tasks-vision` 1.3.0) with `runningMode: "VIDEO"`, one face, two hands, and facial transformation matrices. The WASM files in `public/models/wasm/` are the single-threaded build. They do not need `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy`, so GitHub Pages can host them. Inference stays on the device. Model requests are same-origin file fetches and do not include video.
+
+The partner is labeled **Partner** (from `config/session.json`), not "another participant."
+
+## Researcher page
+
+`debug.html` without a matching `key` shows a refusal, or a key form if the parameter is missing. A build with no `config/local.json` refuses everyone until you rebuild with a key.
+
+With the key, the page can launch any runnable condition in simulation, edit the partner script for the next launch, load the tracking models without a camera, inspect the brand and catalog, and download the last log from this tab. PSC sliders are stored and appear in the log as configured values. They do not change the store yet. **Export donor timeline** writes a JSON file for a future profile D; importing a donor does not replay it.
+
+## Deploy to GitHub Pages
+
+Do not enable Pages until the hosting account is confirmed. Nothing in this repo turns Pages on.
+
+```bash
+npm ci
+npm run build
+```
+
+`dist/` is the site. It contains `index.html`, `debug.html`, `config/`, and `models/` (WASM, face model, hand model).
+
+For a project site, the relative `base` (`./`) works without editing Vite. Upload `dist/` as the Pages artifact, or push `dist/` to the branch Pages serves. Do not point Pages at the repository root; the source is not the built site.
+
+If a future MediaPipe upgrade ships only a threaded WASM build, GitHub Pages cannot set COOP/COEP. Use another static HTTPS host that can, and keep the app a static site.
+
+MediaPipe Tasks Vision and the `.task` models are Apache-2.0, from the package and from `storage.googleapis.com/mediapipe-models` (face and hand landmarker float16 revision 1).
+
+## Deferred
+
+Not implemented, on purpose, so this baseline stays high PSC:
+
+- Applying `responseDelayMs`, `locationJitterPx`, or `consistency`. The only place that should grow is `applyPsc` in `src/psc/pipeline.ts`. It already receives the assigned profile's numbers, a seeded random function, and the intended action. `runAfterPscDelay` already waits when `delayMs` is greater than 0. This build always returns delay 0, jitter 0, and `consistent: true`.
+- Profiles B, C, and D as different experiences. Their numbers are in `config/psc.json`. `PB`, `PC`, and `PD` are refused so a pretest cannot silently run high PSC.
+- Yoked replay. There is no packaged donor. Export/import on the debug page only stores a file.
+- A live second participant. `LivePartner` in `src/partner/adapters.ts` is a stub: `connect`, `sendGesture`, `sendEmoji`, `onRemote`. No WebRTC and no signaling server.
+
+Also not in this build: GLB try-on (PNG/WebP catalog paths are drawn; `.glb` falls back to the built-in art), clothing, and a real brand. The placeholder brand is whatever `config/brand.json` says.
+
+## Layout
+
+```text
+index.html              participant app
+debug.html              researcher page
+config/                 brand, catalog, psc, gestures, session, prompts, script, copy
+public/models/          face_landmarker.task, hand_landmarker.task, wasm/
+src/session/session.ts  phase flow
+src/psc/pipeline.ts     high-PSC hook
+src/partner/adapters.ts scripted, watch-only, null, live stub
+src/gestures/           hand-landmark recognizer
+src/tracking/           MediaPipe wrapper and loss clock
+src/clips/              in-memory recorder and the 3-clip book
+```

@@ -1,0 +1,52 @@
+{
+  "partnerLabel": "Partner",
+  "emoji": ["👍", "😍", "😂", "👏"],
+  "storeDurationMs": 300000,
+  "tutorialHelpMs": 90000,
+  "tutorialSkipMs": 150000,
+  "interstitialMs": 12000,
+  "clipsPhaseMs": 60000,
+  "clipDurationMs": 8000,
+  "maxClips": 3,
+  "webcamStableMs": 2000,
+  "handoffDelayMs": 1500,
+  "overlayHideMs": 200,
+  "trackingSampleMs": 1000,
+  "viewportMinWidth": 960,
+  "viewportMinHeight": 560,
+  "smoothAlpha": 0.38,
+  "lighting": [
+    {
+      "id": "warm",
+      "label": "Warm",
+      "grade": "rgba(255, 164, 64, 0.32)",
+      "stage": "#d8b48a",
+      "bg": "#cbb89f"
+    },
+    {
+      "id": "neutral",
+      "label": "Neutral",
+      "grade": "rgba(255, 255, 255, 0.06)",
+      "stage": "#c4b39c",
+      "bg": "#cfc3b2"
+    },
+    {
+      "id": "cool",
+      "label": "Cool",
+      "grade": "rgba(86, 142, 214, 0.30)",
+      "stage": "#a9b9c4",
+      "bg": "#b7c3c8"
+    },
+    {
+      "id": "bright",
+      "label": "Bright",
+      "grade": "rgba(255, 252, 245, 0.45)",
+      "stage": "#efe4d2",
+      "bg": "#e7dccb"
+    }
+  ],
+  "effectDurationMs": {
+    "spotlight": 2800,
+    "light_show": 3400
+  }
+}

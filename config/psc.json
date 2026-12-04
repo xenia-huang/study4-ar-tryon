@@ -1,0 +1,42 @@
+{
+  "lowProfile": "C",
+  "minFaceConfidence": 0.5,
+  "trackingLostGraceMs": 200,
+  "reactiveJoin": false,
+  "reactiveJoinMinMs": 300,
+  "reactiveJoinMaxMs": 800,
+  "profiles": {
+    "A": {
+      "responseDelayMs": 0,
+      "locationJitterPx": 0,
+      "consistency": 1.0,
+      "delayJitterMs": 0,
+      "jitterTryOn": false,
+      "yokedReplay": false
+    },
+    "B": {
+      "responseDelayMs": 1000,
+      "locationJitterPx": 0,
+      "consistency": 1.0,
+      "delayJitterMs": 0,
+      "jitterTryOn": false,
+      "yokedReplay": false
+    },
+    "C": {
+      "responseDelayMs": 1000,
+      "locationJitterPx": 80,
+      "consistency": 0.6,
+      "delayJitterMs": 0,
+      "jitterTryOn": false,
+      "yokedReplay": false
+    },
+    "D": {
+      "responseDelayMs": 0,
+      "locationJitterPx": 0,
+      "consistency": 1.0,
+      "delayJitterMs": 0,
+      "jitterTryOn": false,
+      "yokedReplay": true
+    }
+  }
+}
