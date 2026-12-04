@@ -160,37 +160,49 @@ export class MirrorView {
         ctx.fillRect(0, 0, w, h);
       } else if (effect.name === 'window_display') {
         ctx.save();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.lineWidth = Math.max(10, w * 0.035);
-        ctx.strokeRect(18, 18, w - 36, h - 36);
-        ctx.strokeStyle = 'rgba(42, 38, 34, 0.9)';
-        ctx.lineWidth = Math.max(4, w * 0.012);
-        ctx.strokeRect(28, 28, w - 56, h - 56);
-        const sheen = ctx.createLinearGradient(0, 0, w, h);
-        sheen.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
-        sheen.addColorStop(0.35, 'rgba(255, 255, 255, 0)');
-        sheen.addColorStop(0.7, 'rgba(255, 255, 255, 0.12)');
-        sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        const frameW = Math.max(28, w * 0.045);
+        ctx.fillStyle = 'rgba(247, 244, 238, 0.94)';
+        ctx.fillRect(0, 0, w, frameW);
+        ctx.fillRect(0, h - frameW, w, frameW);
+        ctx.fillRect(0, 0, frameW, h);
+        ctx.fillRect(w - frameW, 0, frameW, h);
+        ctx.strokeStyle = '#2b2622';
+        ctx.lineWidth = Math.max(10, frameW * 0.35);
+        ctx.strokeRect(frameW * 0.55, frameW * 0.55, w - frameW * 1.1, h - frameW * 1.1);
+        const sheen = ctx.createLinearGradient(0, 0, w * 0.7, h);
+        sheen.addColorStop(0, 'rgba(255, 255, 255, 0.5)');
+        sheen.addColorStop(0.22, 'rgba(255, 255, 255, 0.05)');
+        sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
         ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, w, h);
+        const glow = ctx.createRadialGradient(w * 0.5, h * 0.92, 10, w * 0.5, h * 0.92, h * 0.42);
+        glow.addColorStop(0, 'rgba(255, 196, 90, 0.85)');
+        glow.addColorStop(0.45, 'rgba(255, 160, 40, 0.28)');
+        glow.addColorStop(1, 'rgba(255, 160, 40, 0)');
+        ctx.fillStyle = glow;
         ctx.fillRect(0, 0, w, h);
         ctx.restore();
       } else if (effect.name === 'light_show') {
         const colors = ['#ff4d6d', '#ffd166', '#4cc9f0', '#c77dff', '#80ed99'];
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        ctx.save();
         colors.forEach((color, index) => {
-          const travel = reduced ? index / colors.length : ((frame.now / 900) + index / colors.length) % 1;
-          const edge = index % 4;
-          const along = travel;
-          const inset = 18 + (index % 3) * 14;
-          const x = edge === 0 ? inset : edge === 2 ? w - inset : along * w;
-          const y = edge === 1 ? inset : edge === 3 ? h - inset : along * h;
-          ctx.globalAlpha = 0.9;
+          const travel = reduced ? index / colors.length : ((frame.now / 700) + index / colors.length) % 1;
+          ctx.globalAlpha = 0.55;
           ctx.fillStyle = color;
           ctx.beginPath();
-          ctx.arc(x, y, 16 + (index % 3) * 8, 0, Math.PI * 2);
+          ctx.moveTo(-w * 0.2 + travel * w * 1.2, 0);
+          ctx.lineTo(-w * 0.05 + travel * w * 1.2, 0);
+          ctx.lineTo(w * 0.35 + travel * w * 0.4, h);
+          ctx.lineTo(w * 0.15 + travel * w * 0.4, h);
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = 0.95;
+          ctx.beginPath();
+          ctx.arc((0.15 + index * 0.18 + travel * 0.2) % 1 * w, (0.2 + ((frame.now / 500 + index) % 1) * 0.6) * h, 18 + index * 4, 0, Math.PI * 2);
           ctx.fill();
         });
-        ctx.globalAlpha = 1;
+        ctx.restore();
       }
     }
   }

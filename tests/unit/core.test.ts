@@ -230,6 +230,9 @@ describe('gestures', () => {
     expect(recognizer.update({ now: 0, hands: [raised, down], face, thresholds: gestures })).toEqual([]);
     const fired = recognizer.update({ now: 300, hands: [raised, down], face, thresholds: gestures });
     expect(fired.map((event) => event.gesture)).toContain('one_hand');
+    const alone = new GestureRecognizer();
+    alone.update({ now: 0, hands: [raised], face, thresholds: gestures });
+    expect(alone.update({ now: 300, hands: [raised], face, thresholds: gestures }).map((event) => event.gesture)).toContain('one_hand');
     const both = new GestureRecognizer();
     const other = makeHand({ handedness: 'Left', 0: { x: 0.3, y: 0.2 }, 4: { x: 0.34, y: 0.28 }, 8: { x: 0.26, y: 0.28 } });
     both.update({ now: 0, hands: [raised, other], face, thresholds: gestures });
