@@ -14,6 +14,13 @@ export function confirmLabel(name: EffectName): string {
   return 'Pinch to confirm';
 }
 
+export function confirmPhrase(name: EffectName): string {
+  const gesture = confirmGesture(name);
+  if (gesture === 'one_hand') return 'raise one hand';
+  if (gesture === 'two_hands') return 'raise both hands';
+  return 'pinch';
+}
+
 export function effectTitle(name: EffectName): string {
   if (name === 'spotlight') return 'Spotlight';
   if (name === 'light_show') return 'Light show';

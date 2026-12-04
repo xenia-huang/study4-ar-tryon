@@ -16,6 +16,7 @@ export type LiveWire =
   | ({ type: 'look' } & PartnerLook)
   | { type: 'gesture'; gesture: GestureName; sent: number }
   | { type: 'emoji'; code: string; sent: number }
+  | { type: 'attempt'; name: EffectName; sent: number }
   | { type: 'effect'; name: EffectName; playAt: number };
 
 /** Room codes are short and safe to put in a PeerJS id. */
@@ -65,5 +66,6 @@ export function isLiveWire(value: unknown): value is LiveWire {
   if (!value || typeof value !== 'object') return false;
   const type = (value as { type?: unknown }).type;
   return type === 'hello' || type === 'welcome' || type === 'full' || type === 'bye'
-    || type === 'ping' || type === 'pong' || type === 'look' || type === 'gesture' || type === 'emoji' || type === 'effect';
+    || type === 'ping' || type === 'pong' || type === 'look' || type === 'gesture' || type === 'emoji'
+    || type === 'attempt' || type === 'effect';
 }

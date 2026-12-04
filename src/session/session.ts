@@ -10,7 +10,7 @@ import { LiveLink, type LiveStatus } from '../partner/liveLink';
 import { remoteToLocalPerf, sharedPlayDate, type PartnerLook } from '../partner/protocol';
 import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
-import { confirmGesture, confirmLabel, effectTitle, freshEffectClock, soloStepPrompt, stepEffect, type EffectClock } from '../effects/activate';
+import { confirmGesture, confirmLabel, confirmPhrase, effectTitle, freshEffectClock, soloStepPrompt, stepEffect, type EffectClock } from '../effects/activate';
 import { reactiveDelayMs, type PendingEffect } from '../effects/match';
 import { simLandmarks } from '../sim/face';
 import { paintCatalogIcon, paintCatalogItem } from '../store/drawItems';
@@ -80,6 +80,9 @@ export class Session {
   private remoteGestureWall = 0;
   private queuedEffects = new Set<string>();
   private micOn = true;
+  private attemptFromPartner = false;
+  private sawArmed = false;
+  private missedUntil = 0;
   private audioCtx: AudioContext | null = null;
   private speakingTimer = 0;
   private partnerLook: PartnerLook = { sunglasses: null, hats: null, colors: {} };
@@ -197,6 +200,7 @@ export class Session {
         onEmoji: (code) => {
           if (this.phase === 'store' || this.phase === 'tutorial') this.launchEmoji(code, 'partner');
         },
+        onAttempt: (name, sent) => this.onRemoteAttempt(name, sent),
         onEffect: (name, playAt) => {
           const localWall = playAt - (this.link?.clockOffset ?? 0);
           this.beginSharedEffect(name, localWall, 'joint');
@@ -220,6 +224,13 @@ export class Session {
     viewport.append(slot);
     root.append(viewport);
     this.shell = { viewport, slot, stage };
+    if (this.inbound.debug) {
+      const panel = document.createElement('aside');
+      panel.className = 'debug-live';
+      panel.dataset.debugLive = '1';
+      panel.innerHTML = '<p data-debug-status></p><p data-debug-offset></p><p data-debug-last></p><p data-debug-attempt></p>';
+      viewport.appendChild(panel);
+    }
     if (this.inbound.sim) {
       (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void; events: () => { type: string; name?: string; source?: string }[] } }).__study4 = {
         setHand: (hand) => this.setSimHand(hand),
@@ -468,10 +479,12 @@ export class Session {
           <h1>${esc(this.config.copy.webcamHeading)}</h1>
           <p data-face-state>${esc(this.config.copy.lookingForFace)}</p>
           <p class="note">${esc(this.config.copy.lightingHint)}</p>
+          ${this.liveBanner()}
           <button type="button" class="primary" id="webcam-next" disabled>${esc(this.config.copy.continue)}</button>
         </div>
         <div class="mirror preview">${this.mirrorHtml()}</div>
       </section>`);
+    this.paintLiveStatus();
     this.attachPreview();
     if (!this.inbound.sim && this.video && this.stream) {
       this.video.srcObject = this.stream;
@@ -1609,6 +1622,7 @@ export class Session {
     }
     this.drawMirror();
     this.paintPartnerFeed();
+    this.paintDebug();
     this.loopRaf = requestAnimationFrame(this.loop);
   };
 
@@ -1726,7 +1740,9 @@ export class Session {
       this.publishGesture('pinch');
       return;
     }
+    this.attemptFromPartner = false;
     this.applyEffectInput({ type: 'select', name });
+    if (this.link && this.phase === 'store') this.link.sendAttempt(name);
   }
 
   private applyEffectInput(
@@ -1808,22 +1824,33 @@ export class Session {
       node.classList.toggle('is-matched', matched && pending);
       node.style.setProperty('--remain', pending ? String(remain) : '0');
       const ring = node.querySelector<HTMLElement>('[data-step-ring]');
-      if (ring) ring.hidden = !(pending && solo);
+      if (ring) ring.hidden = !(pending && (solo || !!this.link));
       const state = node.querySelector('[data-effect-state]');
       if (!state || !node.dataset.effect) return;
       const name = node.dataset.effect as EffectName;
       if (matched && attempt?.name === name) state.textContent = solo ? 'Started' : 'Matched';
-      else if (pending) state.textContent = solo ? 'Step 2 of 2' : 'Waiting for partner';
+      else if (pending) state.textContent = solo ? 'Step 2 of 2' : confirmPhrase(name);
       else state.textContent = 'Pinch';
     });
+    if (matched) this.sawArmed = false;
+    else if (fresh) this.sawArmed = true;
+    else if (this.sawArmed) {
+      this.sawArmed = false;
+      this.missedUntil = now + 2200;
+      this.attemptFromPartner = false;
+    }
     const banner = this.q('[data-arm]');
     if (banner) {
-      const show = fresh && !!attempt;
+      const missed = !fresh && this.missedUntil > now;
+      const show = (fresh && !!attempt) || missed;
       banner.hidden = !show;
-      if (show && attempt) {
-        banner.textContent = solo
-          ? soloStepPrompt(attempt.name)
-          : `${effectTitle(attempt.name)} — you and your partner: ${confirmLabel(attempt.name)}`;
+      if (missed) banner.textContent = 'Missed — try again';
+      else if (show && attempt) {
+        const phrase = confirmPhrase(attempt.name);
+        if (solo) banner.textContent = soloStepPrompt(attempt.name);
+        else if (this.link && this.attemptFromPartner) banner.textContent = `Partner chose ${effectTitle(attempt.name)} — ${phrase} within 1 s`;
+        else if (this.link) banner.textContent = `${effectTitle(attempt.name)} — ${phrase} within 1 s`;
+        else banner.textContent = `${effectTitle(attempt.name)} — you and your partner: ${confirmLabel(attempt.name)}`;
       }
     }
     const match = this.q('[data-match]');
@@ -2158,6 +2185,29 @@ export class Session {
       node.hidden = !link;
       node.textContent = link;
     });
+    this.paintDebug();
+  }
+
+  private onRemoteAttempt(name: EffectName, sent: number): void {
+    if (!this.link || this.phase !== 'store') return;
+    this.attemptFromPartner = true;
+    const now = remoteToLocalPerf(sent, this.link.clockOffset);
+    this.applyEffectInput({ type: 'select', name }, false, now);
+  }
+
+  private paintDebug(): void {
+    if (!this.inbound.debug) return;
+    const info = this.link?.diagnostics;
+    const pick = (selector: string) => this.shell.viewport.querySelector<HTMLElement>(selector);
+    const status = pick('[data-debug-status]');
+    const offset = pick('[data-debug-offset]');
+    const last = pick('[data-debug-last]');
+    const attempt = pick('[data-debug-attempt]');
+    if (status) status.textContent = `Link ${this.liveStatus.state} · data ${info?.data ? 'up' : 'down'} · media ${info?.media ? 'up' : 'down'} · ${info?.path || 'no path'} · ${info?.role || 'no role'}`;
+    if (offset) offset.textContent = `Clock offset ${Math.round(info?.offset ?? 0)} ms`;
+    if (last) last.textContent = `Last sync ${info?.last || 'none'}`;
+    const armed = this.effectClock.attempt;
+    if (attempt) attempt.textContent = armed ? `Attempt ${armed.name} from ${this.attemptFromPartner ? 'partner' : 'self'}` : 'No effect attempt';
   }
 
   private shelfRects(): ShelfRect[] {
