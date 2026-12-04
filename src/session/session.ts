@@ -6,7 +6,8 @@ import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognize
 import { buildSummary, Logger, slimLog, type SummaryNumbers } from '../log/logger';
 import { createPartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
-import { effectForGesture, reactiveDelayMs, type PendingEffect } from '../effects/match';
+import { confirmLabel, freshEffectClock, stepEffect, type EffectClock } from '../effects/activate';
+import { reactiveDelayMs, type PendingEffect } from '../effects/match';
 import { simLandmarks } from '../sim/face';
 import { paintCatalogItem } from '../store/drawItems';
 import { faceReleaseZone, hitShelf, mirroredPinch, overFace, stepCarry, type ShelfRect } from '../store/grab';
@@ -16,6 +17,7 @@ import {
   applyIntent,
   browseIntent,
   colorIntent,
+  setColorIntent,
   createStoreState,
   effectIntent,
   itemById,
@@ -98,8 +100,9 @@ export class Session {
   private handPoint: { x: number; y: number; closed: boolean } | null = null;
   private suppressPinchFallback = false;
   private pinchHeld = false;
-  private armedEffect: EffectName | null = null;
-  private effectPins: { name: EffectName; actor: 'participant' | 'partner'; at: number }[] = [];
+  private swallowPinch = false;
+  private effectClock: EffectClock = freshEffectClock();
+  private swatchSig = '';
   private pending: PendingEffect[] = [];
   private lastBasic = new Map<string, number>();
   private reactiveTimers = new Map<string, number>();
@@ -167,8 +170,9 @@ export class Session {
     root.append(viewport);
     this.shell = { viewport, slot, stage };
     if (this.inbound.sim) {
-      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void } }).__study4 = {
+      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void } }).__study4 = {
         setHand: (hand) => this.setSimHand(hand),
+        partnerGesture: (gesture) => this.handleGesture({ gesture, actor: 'partner', hand: 'both', x: 0.7, y: 0.3 }),
       };
     }
     this.fit();
@@ -510,7 +514,10 @@ export class Session {
         applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
       }
       const color = colorIntent(this.practiceState, catalog);
-      if (!color.noop) applyIntent(this.practiceState, color, catalog);
+      if (!color.noop) {
+        applyIntent(this.practiceState, color, catalog);
+        this.logColor(color.itemId ?? '', color.from ?? '', color.to ?? '', 'raise_hand');
+      }
     }
     if (gesture === 'two_hands') applyIntent(this.practiceState, lightingIntent(this.practiceState, this.config.session), catalog);
     this.tutorialOk[this.tutorialIndex] = true;
@@ -597,6 +604,7 @@ export class Session {
           </svg>
         </div>
         <p class="toast" data-toast hidden></p>
+        <p class="match" data-match hidden></p>
         <p class="float-emoji" data-partner-emoji hidden></p>
       </aside>`;
     const emoji = this.plan.participation === 'individual' ? '' : `
@@ -638,11 +646,16 @@ export class Session {
           ${effectChip('light_show', 'Light show')}
         </div>
         ${emoji}
+        <div class="color-picker" data-colors hidden>
+          <p data-color-caption>Color</p>
+          <div data-swatches></div>
+        </div>
         <div class="hud-bar">
           <p class="brand">${esc(this.config.brand.name)}</p>
           ${task}
           <p class="your-look" data-target="look"><span data-look></span></p>
           <p class="lighting" data-lighting></p>
+          <p class="gesture-legend">Swipe browses · Pinch tries on · One hand color · Both hands light</p>
           ${practice ? '' : `<button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>`}
           <p data-clip-msg></p>
           <div data-discards></div>
@@ -753,10 +766,6 @@ export class Session {
       x: Math.round(gesture.x * 1000) / 1000,
       y: Math.round(gesture.y * 1000) / 1000,
     });
-    if (gesture.actor === 'partner') {
-      const mapped = effectForGesture(gesture.gesture);
-      if (mapped) this.notePartnerEffect(mapped);
-    }
     if (gesture.gesture === 'swipe') {
       if (!this.cooldownOk(gesture.actor, 'swipe', tMs)) return;
       const rail = gesture.rail ?? this.railForSwipe(gesture);
@@ -770,7 +779,10 @@ export class Session {
       return;
     }
     if (gesture.gesture === 'pinch') {
-      if (this.suppressPinchFallback) {
+      const fromSelection = this.swallowPinch;
+      this.swallowPinch = false;
+      this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: gesture.actor === 'partner' ? 'partner' : 'participant' }, fromSelection);
+      if (this.suppressPinchFallback || fromSelection) {
         this.suppressPinchFallback = false;
         return;
       }
@@ -788,12 +800,16 @@ export class Session {
       this.maybeReactive(gesture, false);
       return;
     }
+    this.applyEffectInput({ type: 'gesture', gesture: gesture.gesture, actor: gesture.actor === 'partner' ? 'partner' : 'participant' });
     if (this.cooldownOk(gesture.actor, gesture.gesture, tMs)) {
       if (gesture.gesture === 'one_hand') {
         const intent = colorIntent(this.storeState, this.config.catalog);
         if (intent.noop) {
           if (gesture.actor === 'participant') this.hint(this.config.copy.nothingToColor);
-        } else this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: 'Color' });
+        } else {
+          this.logColor(intent.itemId ?? '', intent.from ?? '', intent.to ?? '', 'raise_hand');
+          this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: 'Color' });
+        }
       } else {
         const intent = lightingIntent(this.storeState, this.config.session);
         this.commit(intent, { actor: gesture.actor, source: 'solo', x: gesture.x, y: gesture.y, label: intent.to });
@@ -856,7 +872,7 @@ export class Session {
       const rect = this.canvas()?.getBoundingClientRect();
       const x = clamp01(meta.x + outcome.jitterX / Math.max(1, rect?.width ?? 640));
       const y = clamp01(meta.y + outcome.jitterY / Math.max(1, rect?.height ?? 360));
-      if (actual.action === 'effect' && actual.effect) this.playEffect(actual.effect, x, y, meta.label, meta.actor === 'partner' ? 'partner' : 'participant');
+      if (actual.action === 'effect' && actual.effect) this.playEffect(actual.effect, x, y, meta.label);
       else {
         applyIntent(this.storeState, actual, this.config.catalog);
         if (actual.action === 'tryon' && this.firstTryOnPerf == null) this.firstTryOnPerf = performance.now();
@@ -887,12 +903,11 @@ export class Session {
     });
   }
 
-  private playEffect(name: 'spotlight' | 'window_display' | 'light_show', x: number, y: number, label?: string, actor: 'participant' | 'partner' = 'participant'): void {
+  private playEffect(name: 'spotlight' | 'window_display' | 'light_show', x: number, y: number, label?: string): void {
     const now = performance.now();
     if (this.firstEffectPerf == null) this.firstEffectPerf = now;
     const duration = this.config.session.effectDurationMs[name];
     this.storeState.effects.push({ name, x, y, startedAt: now, durationMs: duration });
-    this.log.push(now, { type: 'effect_triggered', actor, name, x, y, durationMs: duration });
     if (name === 'window_display') {
       this.storeState.stageToken += 1;
       if (this.firstStagePerf == null) this.firstStagePerf = now;
@@ -1266,6 +1281,8 @@ export class Session {
     }
     const lighting = this.q('[data-lighting]');
     if (lighting) lighting.textContent = `Room: ${light.label}`;
+    const store = this.q('.store');
+    if (store) store.dataset.light = light.id;
     this.markEffects(this.storeState.effects);
     this.refreshEffectArms(now);
     const look = this.q('[data-look]');
@@ -1303,6 +1320,7 @@ export class Session {
     const faceOk = this.inbound.sim ? true : !!this.latest?.faceLandmarks;
     if (lost) lost.hidden = faceOk;
     this.markShelf(this.storeState);
+    this.paintSwatches(this.storeState);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     const sig = JSON.stringify(this.storeState.colorIndex);
@@ -1331,6 +1349,14 @@ export class Session {
       node.classList.toggle('is-selected', state.focus === rail && selectedId(state, this.config.catalog, rail) === id);
       node.classList.toggle('is-worn', state.worn[rail] === id);
     });
+    for (const rail of ['sunglasses', 'hats'] as const) {
+      const grid = this.shell.stage.querySelector(`[data-rail="${rail}"] .grid`);
+      if (!grid) continue;
+      const selected = selectedId(state, this.config.catalog, rail);
+      const nodes = [...grid.children] as HTMLElement[];
+      const at = nodes.findIndex((node) => node.dataset.itemId === selected);
+      if (at > 0) nodes.slice(at).concat(nodes.slice(0, at)).forEach((node) => grid.appendChild(node));
+    }
   }
 
   private syncPractice(): void {
@@ -1339,10 +1365,13 @@ export class Session {
     this.shell.stage.style.background = light.bg;
     const lighting = this.q('[data-lighting]');
     if (lighting) lighting.textContent = `Room: ${light.label}`;
+    const store = this.q('.store');
+    if (store) store.dataset.light = light.id;
     this.markEffects(state.effects);
     this.refreshEffectArms(performance.now());
     const look = this.q('[data-look]');
     if (look) look.textContent = lookText(state, this.config.catalog, this.config.copy.yourLookEmpty);
+    this.paintSwatches(state);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     this.markShelf(state);
@@ -1455,6 +1484,14 @@ export class Session {
 
   private routeRecognized(gesture: RecognizedGesture): void {
     if (this.phase === 'tutorial') {
+      this.log.push(performance.now(), {
+        type: 'gesture',
+        actor: 'participant',
+        gesture: gesture.gesture,
+        hand: gesture.hand,
+        x: Math.round(gesture.x * 1000) / 1000,
+        y: Math.round(gesture.y * 1000) / 1000,
+      });
       this.noteTutorial(gesture.gesture);
       return;
     }
@@ -1509,36 +1546,36 @@ export class Session {
   }
 
   private selectEffect(name: EffectName): void {
-    const now = performance.now();
-    const windowMs = this.config.gestures.effectWindowMs;
-    this.effectPins = this.effectPins.filter((pin) => now - pin.at <= windowMs);
-    const repeat = this.effectPins.some((pin) => pin.name === name && pin.actor === 'participant');
-    const partnerReady = this.effectPins.some((pin) => pin.name === name && pin.actor === 'partner');
-    const confirmed = this.plan.participation === 'individual' ? repeat : partnerReady;
-    if (confirmed) {
-      this.effectPins = this.effectPins.filter((pin) => pin.name !== name);
-      this.fireSelected(name, this.plan.participation === 'individual' ? 'two_step' : 'joint');
-    } else {
-      this.effectPins.push({ name, actor: 'participant', at: now });
-      this.armedEffect = name;
-    }
-    this.paintEffectArms();
+    this.swallowPinch = true;
+    this.applyEffectInput({ type: 'select', name });
   }
 
-  private notePartnerEffect(name: EffectName): void {
+  private applyEffectInput(
+    input: { type: 'select'; name: EffectName } | { type: 'gesture'; gesture: GestureName; actor: 'participant' | 'partner' },
+    sameSelectionPinch = false,
+  ): void {
     const now = performance.now();
-    const windowMs = this.config.gestures.effectWindowMs;
-    const waiting = this.effectPins.some((pin) => pin.name === name && pin.actor === 'participant' && now - pin.at <= windowMs);
-    this.effectPins.push({ name, actor: 'partner', at: now });
-    if (waiting && this.plan.participation !== 'individual') {
-      this.effectPins = this.effectPins.filter((pin) => pin.name !== name);
-      this.fireSelected(name, 'joint');
+    const step = stepEffect(this.effectClock, {
+      participation: this.plan.participation,
+      now,
+      windowMs: this.config.gestures.effectWindowMs,
+      sameSelectionPinch,
+      input,
+    });
+    this.effectClock = step.clock;
+    for (const entry of step.logs) {
+      this.log.push(now, {
+        type: entry.type,
+        actor: input.type === 'gesture' ? input.actor : 'participant',
+        name: entry.name,
+        gesture: confirmLabel(entry.name),
+      });
     }
+    if (step.trigger && step.source) this.fireSelected(step.trigger, step.source);
     this.paintEffectArms();
   }
 
   private fireSelected(name: EffectName, source: 'joint' | 'two_step'): void {
-    this.armedEffect = null;
     const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
     if (this.phase === 'store') {
       this.commit(effectIntent(name), { actor: 'participant', source, x: 0.5, y: 0.42, label });
@@ -1547,27 +1584,50 @@ export class Session {
     const now = performance.now();
     const duration = this.config.session.effectDurationMs[name];
     this.practiceState.effects.push({ name, x: 0.5, y: 0.42, startedAt: now, durationMs: duration });
-    this.log.push(now, { type: 'effect_triggered', actor: 'participant', name, source, durationMs: duration });
     this.syncPractice();
   }
 
   private refreshEffectArms(now: number): void {
-    const windowMs = this.config.gestures.effectWindowMs;
-    this.effectPins = this.effectPins.filter((pin) => now - pin.at <= windowMs);
-    if (this.armedEffect && !this.effectPins.some((pin) => pin.actor === 'participant' && pin.name === this.armedEffect)) {
-      this.armedEffect = null;
-    }
+    const step = stepEffect(this.effectClock, {
+      participation: this.plan.participation,
+      now,
+      windowMs: this.config.gestures.effectWindowMs,
+      input: { type: 'gesture', gesture: 'swipe', actor: 'participant' },
+    });
+    this.effectClock = step.clock;
     this.paintEffectArms();
   }
 
   private paintEffectArms(): void {
-    const waiting = this.plan.participation === 'individual' ? 'Pinch again' : 'Waiting for partner';
+    const waiting = this.effectClock.matchedUntil > performance.now();
+    const attempt = this.effectClock.attempt;
     this.shell.stage.querySelectorAll<HTMLElement>('[data-effect]').forEach((node) => {
-      const armed = node.dataset.effect === this.armedEffect;
+      const armed = attempt?.name === node.dataset.effect;
       node.classList.toggle('is-armed', armed);
+      node.classList.toggle('is-matched', waiting && armed);
       const state = node.querySelector('[data-effect-state]');
-      if (state) state.textContent = armed ? waiting : 'Pinch';
+      if (!state || !node.dataset.effect) return;
+      const name = node.dataset.effect as EffectName;
+      if (waiting && armed) state.textContent = 'Matched';
+      else if (armed) state.textContent = this.plan.participation === 'individual' ? confirmLabel(name) : 'Waiting for partner';
+      else state.textContent = 'Pinch';
     });
+    const match = this.q('[data-match]');
+    if (!match) return;
+    if (this.plan.participation === 'individual') {
+      match.hidden = true;
+      return;
+    }
+    if (waiting) {
+      match.hidden = false;
+      match.textContent = 'Matched';
+    } else if (attempt) {
+      match.hidden = false;
+      match.textContent = `Waiting for partner · ${confirmLabel(attempt.name)}`;
+    } else {
+      match.hidden = true;
+      match.textContent = '';
+    }
   }
 
   private setSimHand(hand: { rawX: number; rawY: number; pinch: number } | null): void {
@@ -1591,8 +1651,13 @@ export class Session {
     this.pinchHeld = closed;
     const emojiHit = point ? this.hitData(point, '[data-emoji]', 'emoji') : null;
     const effectHit = point ? this.hitData(point, '[data-effect]', 'effect') as EffectName | null : null;
+    const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
     if (justClosed && !this.carrying) {
-      if (emojiHit) {
+      if (swatchHit) {
+        const [itemId, indexText] = swatchHit.split('|');
+        this.chooseColor(itemId, Number(indexText));
+        this.suppressPinchFallback = true;
+      } else if (emojiHit) {
         this.sendEmoji(emojiHit);
         this.suppressPinchFallback = true;
       } else if (effectHit) {
@@ -1600,7 +1665,7 @@ export class Session {
         this.suppressPinchFallback = true;
       }
     }
-    const hit = point && !emojiHit && !effectHit ? hitShelf(point.x, point.y, this.shelfRects(), 0.05) : null;
+    const hit = point && !emojiHit && !effectHit && !swatchHit ? hitShelf(point.x, point.y, this.shelfRects(), 0.05) : null;
     const onFace = point ? overFace(point.x, point.y, faceReleaseZone(face)) : false;
     if (point) this.paintHover(point);
     const next = stepCarry({
@@ -1625,6 +1690,54 @@ export class Session {
     this.carrying = next.carrying;
     this.handPoint = point ? { x: point.x, y: point.y, closed: point.dist < this.config.gestures.pinchReleaseFrac } : null;
     this.paintGrab();
+  }
+
+  private chooseColor(itemId: string, index: number): void {
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    const intent = setColorIntent(state, this.config.catalog, itemId, index);
+    if (intent.noop) return;
+    applyIntent(state, intent, this.config.catalog);
+    this.logColor(itemId, intent.from ?? '', intent.to ?? '', 'pinch');
+    if (this.phase === 'store') this.syncStore();
+    else this.syncPractice();
+  }
+
+  private logColor(itemId: string, from: string, to: string, method: 'pinch' | 'raise_hand'): void {
+    const item = itemById(this.config.catalog, itemId);
+    const color = item?.colors.find((entry) => entry.id === to);
+    this.log.push(performance.now(), {
+      type: 'color_change',
+      actor: 'participant',
+      itemId,
+      from,
+      to,
+      method,
+      color: color?.label ?? to,
+    });
+  }
+
+  private paintSwatches(state: StoreState): void {
+    const box = this.q('[data-colors]');
+    const swatches = this.q('[data-swatches]');
+    if (!box || !swatches) return;
+    const sig = `${state.worn.sunglasses ?? ''}|${state.worn.hats ?? ''}|${JSON.stringify(state.colorIndex)}`;
+    if (sig === this.swatchSig && !box.hidden) return;
+    this.swatchSig = sig;
+    const worn = [state.worn.sunglasses, state.worn.hats]
+      .map((id) => itemById(this.config.catalog, id))
+      .filter((item): item is NonNullable<typeof item> => !!item);
+    box.hidden = worn.length === 0;
+    if (!worn.length) {
+      swatches.innerHTML = '';
+      return;
+    }
+    swatches.innerHTML = worn.map((item) => {
+      const index = state.colorIndex[item.id] ?? 0;
+      const buttons = item.colors.map((color, colorIndex) => `
+        <button type="button" class="swatch${colorIndex === index ? ' is-on' : ''}" data-swatch="${esc(item.id)}|${colorIndex}" style="background:${esc(color.hex)}" aria-label="${esc(item.name)} ${esc(color.label)}"></button>`).join('');
+      const name = item.colors[index]?.label ?? '';
+      return `<div class="swatch-row">${buttons}<span>${esc(item.name)} · ${esc(name)}</span></div>`;
+    }).join('');
   }
 
   private wearCarried(itemId: string): void {

@@ -101,6 +101,20 @@ export function pinchIntent(state: StoreState, catalog: Catalog, itemId: string)
   return { action: 'tryon', itemId: item.id, rail: item.category, from: worn ?? '', to: item.id };
 }
 
+export function setColorIntent(state: StoreState, catalog: Catalog, itemId: string, index: number): ActionIntent {
+  const item = itemById(catalog, itemId);
+  if (!item || index < 0 || index >= item.colors.length) return { action: 'color', noop: true };
+  const fromIndex = state.colorIndex[item.id] ?? 0;
+  if (fromIndex === index) return { action: 'color', itemId: item.id, noop: true };
+  return {
+    action: 'color',
+    itemId: item.id,
+    from: item.colors[fromIndex].id,
+    to: item.colors[index].id,
+    colorIndex: index,
+  };
+}
+
 export function colorIntent(state: StoreState, catalog: Catalog): ActionIntent {
   const item = itemById(catalog, state.activeItemId) ?? wornItems(state, catalog)[0];
   if (!item) return { action: 'color', noop: true };
