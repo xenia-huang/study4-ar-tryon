@@ -4,7 +4,7 @@ Browser app for the Study 4 experiment: a sunglasses-and-hats try-on store with 
 
 This repository is the **high-PSC baseline**. Every condition that runs responds immediately, at the gesture, and the same way every time. Low PSC (delay, location jitter, inconsistent mapping, and yoked replay) is config and a single hook, not behavior yet. See [Deferred](#deferred).
 
-The store name, colors, catalog, gesture thresholds, timer lengths, prompts, and partner script are JSON files under `config/`. The app fetches them at startup, so a reload picks up edits in local development. A production build copies `config/` into the static output; replace those files and reload, or rebuild.
+Product art is in `public/assets/products/`. Sources and licenses are in `docs/ASSET_SOURCES.md`. The store name, colors, catalog, gesture thresholds, timer lengths, prompts, and partner script are JSON files under `config/`. The app fetches them at startup, so a reload picks up edits in local development. A production build copies `config/` into the static output; replace those files and reload, or rebuild.
 
 ## Run locally
 

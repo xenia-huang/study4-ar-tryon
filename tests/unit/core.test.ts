@@ -326,6 +326,22 @@ describe('store, clips, tracking, log', () => {
     expect(JSON.stringify(logger.events)).not.toContain('data:image');
   });
 
+  it('ships a lightweight transparent PNG for every product', () => {
+    const catalog = JSON.parse(readFileSync('config/catalog.json', 'utf8')) as {
+      sunglasses: { asset: string }[];
+      hats: { asset: string }[];
+    };
+    const items = [...catalog.sunglasses, ...catalog.hats];
+    expect(items).toHaveLength(12);
+    for (const item of items) {
+      expect(item.asset?.endsWith('.png')).toBe(true);
+      const bytes = readFileSync(`public/${item.asset}`);
+      expect(bytes.length).toBeLessThan(200_000);
+      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect(bytes[25]).toBe(6);
+    }
+  });
+
   it('does not hardcode the store name in source', () => {
     const files = walk('src').filter((file) => file.endsWith('.ts') || file.endsWith('.css'));
     const hits = files.filter((file) => readFileSync(file, 'utf8').includes('Studio Store'));
