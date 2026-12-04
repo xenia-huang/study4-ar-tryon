@@ -81,7 +81,7 @@ export class GestureRecognizer {
     face: FacePoints | null,
     thresholds: GestureThresholds,
   ): RecognizedGesture | null {
-    if (!face || hands.length < 2) {
+    if (!face || hands.length < 1) {
       this.raiseSince = null;
       this.raiseKind = null;
       this.latched = this.latched === 'one_hand' || this.latched === 'two_hands' ? null : this.latched;
@@ -94,10 +94,8 @@ export class GestureRecognizer {
     }));
     const above = wrists.filter((item) => item.y < face.nose.y - thresholds.raiseMargin);
     const two = above.length >= 2 && wrists.every((item) => item.y < face.nose.y - thresholds.raiseMargin && !item.pinched);
-    const one =
-      above.length === 1 &&
-      wrists.some((item) => item.y > face.chin.y) &&
-      !above[0].pinched;
+    // One hand: exactly one wrist above the nose. The other hand may be lowered or out of frame.
+    const one = above.length === 1 && !above[0].pinched;
     const kind: 'one_hand' | 'two_hands' | null = two ? 'two_hands' : one ? 'one_hand' : null;
     if (!kind) {
       this.raiseSince = null;
@@ -114,7 +112,7 @@ export class GestureRecognizer {
     if (this.raiseSince == null) this.raiseSince = now;
     if (now - this.raiseSince < thresholds.raiseHoldMs) return null;
     this.latched = kind;
-    const hand = kind === 'two_hands' ? 'both' : screenSide(above[0].hand);
+    const hand = kind === 'two_hands' ? 'both' : raisedSide(above[0].hand, face.nose);
     const point = kind === 'two_hands' ? wrists[0].hand.landmarks[WRIST] : above[0].hand.landmarks[WRIST];
     return {
       gesture: kind,
@@ -201,6 +199,13 @@ export class GestureRecognizer {
 
 function mirrorX(x: number): number {
   return 1 - x;
+}
+
+/** Screen side of a raised hand, judged against the nose in the mirrored view (left = sunglasses rail side). */
+function raisedSide(hand: HandInput, nose: { x: number } | undefined): 'left' | 'right' {
+  const wrist = hand.landmarks[WRIST];
+  if (!wrist || !nose) return screenSide(hand);
+  return mirrorX(wrist.x) < mirrorX(nose.x) ? 'left' : 'right';
 }
 
 function screenSide(hand: HandInput): 'left' | 'right' {

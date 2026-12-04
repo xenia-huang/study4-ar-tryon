@@ -30,14 +30,18 @@
   "trackingLost": "Tracking lost — face the camera",
   "yourLookEmpty": "Nothing yet. Pinch to try an item on.",
   "widen": "Widen or maximize the window to keep trying items on. The timer is still running.",
-  "nothingToColor": "Try an item on first, then raise one hand to change its color.",
+  "nothingToColor": "Try an item on first. Raise your left hand to change the sunglasses color, your right hand to change the hat color.",
   "stageEmpty": "Try an item on, then pinch the stage to show your look.",
   "clipFull": "You can keep three clips. Discard one to mark another.",
   "partnerJoined": "Partner joined",
   "interstitial": "You will now enter the store for five minutes.",
   "interstitialPartner": "A partner will be in the store with you.",
   "practiceEyebrow": "Practice",
-  "effectCues": ["Spotlight", "Window display", "Light show"],
+  "effectCues": [
+    "Spotlight",
+    "Window display",
+    "Light show"
+  ],
   "tutorialSteps": [
     {
       "gesture": "swipe",
@@ -52,7 +56,7 @@
     {
       "gesture": "one_hand",
       "title": "One hand changes color",
-      "body": "Raise one hand above your head and keep the other hand down. The worn item changes color."
+      "body": "Raise your left hand above your head to change the sunglasses color, or your right hand to change the hat color."
     },
     {
       "gesture": "two_hands",
@@ -84,5 +88,7 @@
   "resumeHeading": "This session is already finished",
   "resumeBody": "You can return to the survey. Starting the store over in this tab is turned off so the same session is not repeated by accident.",
   "tutorialDone": "Nice. That gesture is in.",
-  "simKeys": "Simulation keys: ← → swipe, P pinch, U one hand, B both hands, S stage, M clip"
+  "simKeys": "Simulation keys: ← → swipe, P pinch, U one hand, B both hands, S stage, M clip",
+  "nothingToColorGlasses": "Try on sunglasses first.",
+  "nothingToColorHat": "Try on a hat first."
 }

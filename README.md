@@ -67,7 +67,7 @@ https://xenia-huang.github.io/study4-ar-tryon/?pid={PID}&cond={CODE}&return={URL
 
 Unknown parameters are ignored. The return URL is not sent anywhere except the final redirect and, if the app is in an iframe, as the `postMessage` target origin.
 
-Simulation keys (researcher only): `←` `→` swipe, `P` pinch, `U` one hand, `B` both hands, `S` pinch the stage, `M` mark a clip, `E` end the store, `1`–`4` emoji.
+Simulation keys (researcher only): `←` `→` swipe, `P` pinch, `U` left hand (sunglasses color), `I` right hand (hat color), `B` both hands, `S` pinch the stage, `M` mark a clip, `E` end the store, `1`–`4` emoji.
 
 ## Condition codes
 

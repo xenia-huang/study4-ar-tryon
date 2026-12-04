@@ -201,6 +201,11 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   pointer-events: none;
 }
 .hud-bar button, .hud-bar .practice-actions { pointer-events: auto; }
+/* Tutorial card: never clip the Continue button; keep it compact and clear of the color picker. */
+.is-practice .hud-bar { max-height: none; overflow: visible; width: 300px; }
+.is-practice .hud-bar :is(.your-look, .lighting, .gesture-legend) { display: none; }
+.is-practice .color-picker { bottom: calc(4.5% + 190px); }
+.is-practice .remove-chips { bottom: calc(4.5% + 290px); }
 .hud-bar .brand { font-size: 16px; }
 .hud-bar .prompt, .hud-bar .step-body, .hud-bar .joint { background: transparent; padding: 0; font-size: 13px; }
 .partner.pip {

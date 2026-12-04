@@ -129,6 +129,15 @@ export function colorIntent(state: StoreState, catalog: Catalog): ActionIntent {
   };
 }
 
+/** Next color of the item worn on one rail (left hand: sunglasses, right hand: hats). */
+export function colorIntentForRail(state: StoreState, catalog: Catalog, rail: 'sunglasses' | 'hats'): ActionIntent {
+  const item = itemById(catalog, state.worn[rail]);
+  if (!item) return { action: 'color', noop: true };
+  const fromIndex = state.colorIndex[item.id] ?? 0;
+  const toIndex = (fromIndex + 1) % item.colors.length;
+  return { action: 'color', itemId: item.id, from: item.colors[fromIndex].id, to: item.colors[toIndex].id, colorIndex: toIndex };
+}
+
 export function lightingIntent(state: StoreState, session: SessionConfig): ActionIntent {
   const lights = session.lighting;
   const from = lights[state.lightingIndex % lights.length];

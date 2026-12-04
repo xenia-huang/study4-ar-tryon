@@ -223,6 +223,21 @@ describe('gestures', () => {
     const two = both.update({ now: 320, hands: [raised, other], face, thresholds: gestures });
     expect(two.map((event) => event.gesture)).toEqual(['two_hands']);
   });
+
+  it('fires one hand when the other hand is out of frame, and reports the screen side', () => {
+    const face = { nose: { x: 0.5, y: 0.45 }, chin: { x: 0.5, y: 0.7 } };
+    // Raw camera x 0.7 shows on the mirrored screen's left (sunglasses side).
+    const left = makeHand({ 0: { x: 0.7, y: 0.2 }, 4: { x: 0.74, y: 0.28 }, 8: { x: 0.66, y: 0.28 } });
+    const a = new GestureRecognizer();
+    a.update({ now: 0, hands: [left], face, thresholds: gestures });
+    const leftFired = a.update({ now: 320, hands: [left], face, thresholds: gestures });
+    expect(leftFired.map((event) => [event.gesture, event.hand])).toEqual([['one_hand', 'left']]);
+    const right = makeHand({ 0: { x: 0.3, y: 0.2 }, 4: { x: 0.34, y: 0.28 }, 8: { x: 0.26, y: 0.28 } });
+    const b = new GestureRecognizer();
+    b.update({ now: 0, hands: [right], face, thresholds: gestures });
+    const rightFired = b.update({ now: 320, hands: [right], face, thresholds: gestures });
+    expect(rightFired.map((event) => [event.gesture, event.hand])).toEqual([['one_hand', 'right']]);
+  });
 });
 
 describe('effects and partner', () => {
