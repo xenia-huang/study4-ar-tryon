@@ -4,12 +4,22 @@ import { itemById, type StoreState } from '../store/state';
 
 export function drawPartnerFeed(
   canvas: HTMLCanvasElement,
-  args: { now: number; pose: PoseName; state: StoreState; catalog: Catalog; emoji: string },
+  args: { now: number; pose: PoseName; state: StoreState; catalog: Catalog; emoji: string; overlay?: boolean },
 ): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const w = canvas.width;
   const h = canvas.height;
+  if (args.overlay) {
+    ctx.clearRect(0, 0, w, h);
+    drawWorn(ctx, args, w / 2, h * 0.46, 150);
+    if (args.emoji) {
+      ctx.font = '48px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(args.emoji, w - 16, 56);
+    }
+    return;
+  }
   const bob = Math.sin(args.now / 480) * 4;
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#d7c7b2';
@@ -59,27 +69,31 @@ export function drawPartnerFeed(
   ctx.arc(hx, hy + 16, 14, 0.15 * Math.PI, 0.85 * Math.PI);
   ctx.stroke();
 
+  drawWorn(ctx, args, hx, hy, 168);
+  if (args.emoji) {
+    ctx.font = '48px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(args.emoji, w - 16, 56);
+  }
+}
+
+function drawWorn(ctx: CanvasRenderingContext2D, args: { state: StoreState; catalog: Catalog }, x: number, y: number, hatSize: number): void {
   const glasses = itemById(args.catalog, args.state.worn.sunglasses);
   const hat = itemById(args.catalog, args.state.worn.hats);
   if (glasses) {
     const color = glasses.colors[args.state.colorIndex[glasses.id] ?? 0]?.hex ?? '#333';
     ctx.save();
-    ctx.translate(hx, hy - 2);
-    paintCatalogItem(ctx, glasses, color, 130);
+    ctx.translate(x, y - 2);
+    paintCatalogItem(ctx, glasses, color, Math.round(hatSize * 0.78));
     ctx.restore();
   }
   if (hat) {
     const color = hat.colors[args.state.colorIndex[hat.id] ?? 0]?.hex ?? '#333';
     const brim = hat.brim ?? 0.9;
     ctx.save();
-    ctx.translate(hx, hy - 68);
-    paintCatalogItem(ctx, { ...hat, anchor: [0.5, brim] }, color, 168);
+    ctx.translate(x, y - Math.round(hatSize * 0.4));
+    paintCatalogItem(ctx, { ...hat, anchor: [0.5, brim] }, color, hatSize);
     ctx.restore();
-  }
-  if (args.emoji) {
-    ctx.font = '48px sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(args.emoji, w - 16, 56);
   }
 }
 

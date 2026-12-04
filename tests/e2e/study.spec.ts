@@ -602,6 +602,26 @@ test('joint partner panel shows a readable feed', async ({ page }) => {
   await page.screenshot({ path: `${shots}/partner-feed.png` });
 });
 
+test('live mode can mute the mic and scripted mode has none', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'mic-live', cond: 'JH', partner: 'live', room: 'micr01', signal: 'local', seat: 'host', audio: 'on', storeMs: '300000' }));
+  await expect(page.locator('body')).toContainText('audio go directly');
+  await expect(page.locator('body')).toContainText('not recorded');
+  await practice(page);
+  await expect(page.locator('[data-mic]')).toHaveText('Mic on');
+  await page.locator('[data-mic]').click();
+  await expect(page.locator('[data-mic]')).toHaveText('Mic off');
+  await expect(page.locator('[data-mic]')).toHaveClass(/is-off/);
+  const types = await page.evaluate(() => window.__study4.events().map((event) => event.type));
+  expect(types).toContain('mic_off');
+  await page.goto(url({ pid: 'mic-off', cond: 'JH', partner: 'live', room: 'micr01', signal: 'local', seat: 'host', audio: 'off', storeMs: '120000' }));
+  await expect(page.locator('body')).toContainText('microphone stays off');
+  await expect(page.locator('[data-mic]')).toHaveCount(0);
+  await page.goto(url({ pid: 'mic-script', cond: 'JH', storeMs: '120000' }));
+  await expect(page.locator('body')).toContainText('No video is uploaded');
+  await expect(page.locator('body')).not.toContainText('microphone');
+});
+
 test('posts the full log when embedded', async ({ page }) => {
   await page.goto('/');
   await page.setContent(`<iframe id="frame" style="width:1440px;height:900px" src="${url({ pid: 'frame1', cond: 'IH', storeMs: '2000' }).replace(/^\//, 'http://127.0.0.1:4173/')}"></iframe>`);

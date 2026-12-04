@@ -2,6 +2,7 @@ import './styles.css';
 import { loadConfig } from './config/load';
 import { Tracker } from './tracking/tracker';
 import type { AppConfig } from './types';
+import { randomRoom } from './partner/protocol';
 import { assetUrl, keyMatches, sha256Hex } from './util';
 
 const root = document.querySelector<HTMLElement>('#debug-root');
@@ -56,6 +57,12 @@ function page(config: AppConfig): string {
       <label>Consistency <input id="consistency" type="range" min="0" max="1" step="0.05" value="${config.psc.profiles.A.consistency}" /> <output id="consistency-out"></output></label>
       <label><input id="reactive" type="checkbox" ${config.psc.reactiveJoin ? 'checked' : ''}/> reactiveJoin (joint only; partner copies an unmatched effect gesture)</label>
       <p>Assigned low profile in config: <strong>${config.psc.lowProfile}</strong>. Profiles B–D and yoked replay are deferred.</p>
+    </section>
+    <section>
+      <h2>Live two-person test</h2>
+      <p>Scripted partners stay the default. These links add <code>partner=live</code> for one room. Open them on two devices. Video goes browser to browser. PeerJS only helps them find each other, and some networks block that without a relay.</p>
+      <button type="button" id="live-links">Make a room</button>
+      <pre id="live-out">No room yet.</pre>
     </section>
     <section>
       <h2>Partner script</h2>
@@ -120,6 +127,20 @@ function bind(host: HTMLElement, config: AppConfig): void {
     } catch (error) {
       msg.textContent = error instanceof Error ? error.message : 'Could not read the script.';
     }
+  });
+  host.querySelector('#live-links')?.addEventListener('click', () => {
+    const room = randomRoom();
+    const home = new URL('./', window.location.href);
+    const link = (pid: string) => {
+      const url = new URL(home);
+      url.searchParams.set('pid', pid);
+      url.searchParams.set('cond', 'JH');
+      url.searchParams.set('partner', 'live');
+      url.searchParams.set('room', room);
+      if (key) url.searchParams.set('key', key);
+      return url.toString();
+    };
+    host.querySelector('#live-out')!.textContent = `${link('LIVE-A')}\n${link('LIVE-B')}`;
   });
   host.querySelector('#check-models')?.addEventListener('click', () => void checkModels(host));
   host.querySelector('#refresh-log')?.addEventListener('click', () => showLog(host));
