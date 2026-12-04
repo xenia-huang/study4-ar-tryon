@@ -16,6 +16,8 @@ import { faceRoll, hatOrigin, tryOnPlacement } from '../../src/store/mirror';
 import { hitShelf, mirroredPinch, stepCarry } from '../../src/store/grab';
 import { chooseFace } from '../../src/tracking/tracker';
 import { advanceWebcamGate, freshWebcamGate } from '../../src/session/webcamGate';
+import { isSpeaking, rmsLevel } from '../../src/partner/audioLevel';
+import { clockSample, sharedPlayDate } from '../../src/partner/protocol';
 import { freshEffectClock, soloStepPrompt, stepEffect } from '../../src/effects/activate';
 import { formatRemaining, joinPublicUrl, keyMatches, sha256Hex } from '../../src/util';
 import {
@@ -110,6 +112,31 @@ describe('survey url', () => {
     expect(inbound.sim).toBe(false);
     expect(inbound.storeMs).toBeNull();
     expect(inbound.returnUrl).toBe('https://survey.example/next?keep=1');
+    expect(inbound.partnerMode).toBe('scripted');
+    expect(inbound.audio).toBeNull();
+  });
+
+  it('keeps the scripted partner unless the URL asks for a live room', () => {
+    const live = parseInbound('https://study.example/?pid=abc&cond=JH&partner=live&room=ab12cd&audio=off', 'hash');
+    expect(live.partnerMode).toBe('live');
+    expect(live.room).toBe('ab12cd');
+    expect(live.audio).toBe('off');
+    expect(live.signal).toBe('peerjs');
+    const quiet = parseInbound('https://study.example/?pid=abc&cond=JH&partner=live&room=bad', 'hash');
+    expect(quiet.room).toBeNull();
+  });
+
+  it('measures partner speech without treating silence as speech', () => {
+    const silence = new Uint8Array(32).fill(128);
+    expect(rmsLevel(silence)).toBe(0);
+    expect(isSpeaking(silence)).toBe(false);
+    const loud = new Uint8Array(32);
+    for (let i = 0; i < loud.length; i += 1) loud[i] = i % 2 ? 200 : 40;
+    expect(isSpeaking(loud)).toBe(true);
+    const sample = clockSample(1000, 1100, 1110, 1200);
+    expect(sample.rtt).toBe(190);
+    expect(sample.offset).toBe(5);
+    expect(sharedPlayDate(5000, 5200, 0)).toBe(5500);
   });
 
   it('keeps clips and tracklost when the compressed log would overflow', () => {
@@ -306,10 +333,15 @@ describe('effect activation', () => {
     expect(step.source).toBe('two_step');
   });
 
-  it('gives individual mode its own step-two sentence and a two second window', () => {
+  it('uses one confirm window for both conditions', () => {
     expect(soloStepPrompt('window_display')).toBe('Step 2 of 2: pinch again to start Window display');
     expect(soloStepPrompt('spotlight')).not.toMatch(/partner|armed/i);
-    expect(gestures.effectWindowMs).toBe(2000);
+    expect(gestures.effectWindowMs).toBe(1000);
+    let late = freshEffectClock();
+    late = stepEffect(late, { participation: 'joint', now: 0, windowMs: gestures.effectWindowMs, input: { type: 'select', name: 'spotlight' } }).clock;
+    late = stepEffect(late, { participation: 'joint', now: 100, windowMs: gestures.effectWindowMs, input: { type: 'gesture', gesture: 'one_hand', actor: 'participant' } }).clock;
+    const missed = stepEffect(late, { participation: 'joint', now: 1200, windowMs: gestures.effectWindowMs, input: { type: 'gesture', gesture: 'one_hand', actor: 'partner' } });
+    expect(missed.trigger).toBeNull();
   });
 });
 

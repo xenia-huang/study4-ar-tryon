@@ -9,5 +9,5 @@
   "raiseMargin": 0.02,
   "refractoryMs": 280,
   "basicCooldownMs": 700,
-  "effectWindowMs": 2000
+  "effectWindowMs": 1000
 }

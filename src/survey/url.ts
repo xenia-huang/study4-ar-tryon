@@ -1,4 +1,5 @@
 import { deflate } from 'pako';
+import { sanitizeRoom } from '../partner/protocol';
 import type { BlockReason, Inbound, SessionStatus } from '../types';
 import { keyMatches } from '../util';
 
@@ -44,6 +45,11 @@ export function parseInbound(href: string, expectedKeySha256: string, providedKe
     handoffMs: clamp(num('handoffMs'), 200, 120000),
     clipsMs: clamp(num('clipsMs'), 1000, 120000),
     stableMs: clamp(num('stableMs'), 0, 10000),
+    partnerMode: q.get('partner') === 'live' ? 'live' : 'scripted',
+    room: sanitizeRoom(q.get('room')),
+    signal: researcher && q.get('signal') === 'local' ? 'local' : 'peerjs',
+    seat: q.get('seat') === 'host' ? 'host' : q.get('seat') === 'guest' ? 'guest' : null,
+    audio: q.get('audio') === 'off' ? 'off' : q.get('audio') === 'on' ? 'on' : null,
   };
 }
 

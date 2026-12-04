@@ -5,6 +5,9 @@ import { evaluateGate, readEnv, type GateResult } from '../gate';
 import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognizer';
 import { buildSummary, Logger, slimLog, type SummaryNumbers } from '../log/logger';
 import { createPartner, LivePartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
+import { isSpeaking } from '../partner/audioLevel';
+import { LiveLink, type LiveStatus } from '../partner/liveLink';
+import { remoteToLocalPerf, sharedPlayDate, type PartnerLook } from '../partner/protocol';
 import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
 import { confirmGesture, confirmLabel, effectTitle, freshEffectClock, soloStepPrompt, stepEffect, type EffectClock } from '../effects/activate';
@@ -72,6 +75,15 @@ export class Session {
   private readonly handClock: LossClock;
   private readonly rand: () => number;
   private partner: PartnerAdapter;
+  private link: LiveLink | null = null;
+  private localGestureWall = 0;
+  private remoteGestureWall = 0;
+  private queuedEffects = new Set<string>();
+  private micOn = true;
+  private audioCtx: AudioContext | null = null;
+  private speakingTimer = 0;
+  private partnerLook: PartnerLook = { sunglasses: null, hats: null, colors: {} };
+  private liveStatus: LiveStatus = { state: 'connecting' };
   private shell!: { viewport: HTMLElement; slot: HTMLElement; stage: HTMLElement };
   private phase: Phase = 'boot';
   private storeState: StoreState = createStoreState();
@@ -154,7 +166,44 @@ export class Session {
     this.faceClock = new LossClock(config.psc.trackingLostGraceMs);
     this.handClock = new LossClock(0);
     this.rand = mulberry32(hashSeed(pid));
-    this.partner = createPartner(this.plan.participation, config.script.actions, (action) => this.onScript(action));
+    const liveRoom = this.plan.participation === 'joint' && inbound.partnerMode === 'live';
+    this.partner = liveRoom
+      ? new LivePartner()
+      : createPartner(this.plan.participation, config.script.actions, (action) => this.onScript(action));
+    if (liveRoom && inbound.room) {
+      this.link = new LiveLink({
+        room: inbound.room,
+        signal: inbound.signal,
+        seat: inbound.seat,
+        shareLink: typeof location !== 'undefined' ? location.href : '',
+        onStatus: (status) => {
+          this.liveStatus = status;
+          if (status.state === 'connected') this.publishLook();
+          this.paintLiveStatus();
+          this.paintPartnerFeed();
+        },
+        onRemoteStream: (stream) => {
+          if (this.partner instanceof LivePartner) this.partner.attachStream(stream);
+          this.watchPartnerAudio(stream);
+          this.paintPartnerFeed();
+        },
+        onLook: (look) => {
+          this.partnerLook = look;
+          const stage = this.q('[data-partner-stage]');
+          if (stage) stage.dataset.worn = `${look.hats ?? ''}|${look.sunglasses ?? ''}`;
+          this.paintPartnerFeed();
+        },
+        onGesture: (gesture, sent) => this.onRemoteGesture(gesture, sent),
+        onEmoji: (code) => {
+          if (this.phase === 'store' || this.phase === 'tutorial') this.launchEmoji(code, 'partner');
+        },
+        onEffect: (name, playAt) => {
+          const localWall = playAt - (this.link?.clockOffset ?? 0);
+          this.beginSharedEffect(name, localWall, 'joint');
+        },
+        onLog: (event) => this.log.push(performance.now(), event),
+      });
+    }
     this.gate = inbound.sim ? { ok: true } : evaluateGate(readEnv());
   }
 
@@ -211,6 +260,17 @@ export class Session {
       this.renderBlocked(reason, message);
       return;
     }
+    const partnerMode = this.link || (this.plan.participation === 'joint' && this.inbound.partnerMode === 'live') ? 'live' : this.partner.kind === 'scripted' ? 'scripted' : 'none';
+    this.log.push(performance.now(), {
+      type: 'partner_mode',
+      actor: 'system',
+      partner_mode: partnerMode,
+      room: this.inbound.room,
+    });
+    if (this.plan.participation === 'joint' && this.inbound.partnerMode === 'live' && !this.inbound.room) {
+      this.liveStatus = { state: 'error', message: 'This live link needs a room code of 4 to 12 letters or numbers.' };
+    }
+    this.link?.start();
     this.renderConsent();
   }
 
@@ -225,6 +285,9 @@ export class Session {
     for (const timer of this.reactiveTimers.values()) window.clearTimeout(timer);
     this.tracker.close();
     this.stopCamera();
+    window.clearInterval(this.speakingTimer);
+    void this.audioCtx?.close();
+    this.link?.stop();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('popstate', this.onPop);
@@ -300,6 +363,7 @@ export class Session {
     else if (id === 'end-store') this.endStore('researcher');
     else if (button?.dataset.emoji) this.sendEmoji(button.dataset.emoji);
     else if (button?.dataset.remove === 'sunglasses' || button?.dataset.remove === 'hats') this.removeWorn(button.dataset.remove, 'chip');
+    else if (button?.dataset.mic != null) this.toggleMic();
     else if (button?.dataset.discard != null) this.discardClip(Number(button.dataset.discard));
     else if (button?.dataset.save != null) this.saveClip(Number(button.dataset.save));
     else if (button?.dataset.suggestion) this.saveSuggestion(button.dataset.suggestion);
@@ -350,25 +414,40 @@ export class Session {
       <section class="card">
         ${this.brandLockup()}
         <h1>${esc(this.config.copy.consentHeading)}</h1>
-        <p>${esc(this.config.copy.consentLead)}</p>
+        <p>${esc(this.consentText())}</p>
         <p>${esc(this.config.copy.consentNext)}</p>
+        ${this.liveBanner()}
         ${sim}
         <div class="row">${leave}<button type="button" class="primary" id="allow">${esc(this.config.copy.allowCamera)}</button></div>
       </section>`);
+    this.paintLiveStatus();
   }
 
   private async allowCamera(): Promise<void> {
     this.log.push(performance.now(), { type: 'consent_accept', actor: 'participant' });
+    this.paintLiveStatus();
     if (this.inbound.sim) {
       this.renderWebcam();
       return;
     }
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
+      const video = { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } };
+      const audio = this.liveAudio
+        ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        : false;
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio, video });
+      } catch (error) {
+        if (!audio) throw error;
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+        this.micOn = false;
+        this.log.push(performance.now(), { type: 'mic_off', actor: 'participant', reason: 'denied' });
+      }
       this.log.push(performance.now(), { type: 'camera_granted', actor: 'system' });
+      if (this.liveAudio && this.stream.getAudioTracks().length > 0 && this.micOn) {
+        this.log.push(performance.now(), { type: 'mic_on', actor: 'participant' });
+      }
+      this.link?.setStream(this.stream);
       this.renderWebcam();
     } catch (error) {
       this.log.push(performance.now(), { type: 'camera_denied', actor: 'system' });
@@ -499,8 +578,8 @@ export class Session {
       let text = done ? this.config.copy.interstitial : step.body;
       if (!done && step.gesture === 'effect') {
         text = this.plan.participation === 'individual'
-          ? 'Pinch Spotlight, then raise one hand within two seconds. That starts the effect on your own.'
-          : 'Pinch Spotlight, then raise one hand. Your partner raises one hand too, within two seconds.';
+          ? 'Pinch Spotlight, then raise one hand within one second. That starts the effect on your own.'
+          : 'Pinch Spotlight, then raise one hand. Your partner raises one hand too, within one second.';
       }
       body.textContent = text;
     }
@@ -617,9 +696,11 @@ export class Session {
       <aside class="partner pip">
         <div class="partner-top"><span>${esc(session.partnerLabel)}</span><i class="dot"></i></div>
         <div class="partner-stage" data-partner-stage data-pose="idle">
-          <video data-partner-video playsinline autoplay muted hidden></video>
+          <video data-partner-video playsinline autoplay hidden></video>
           <canvas data-partner-canvas width="500" height="360"></canvas>
         </div>
+        ${this.liveBanner()}
+        ${this.micControl()}
         <p class="toast" data-toast hidden></p>
         <p class="match" data-match hidden></p>
         <p class="float-emoji" data-partner-emoji hidden></p>
@@ -688,6 +769,7 @@ export class Session {
       </div>`;
     this.attachPreview();
     this.paintIcons();
+    this.paintLiveStatus();
     window.addEventListener('study4-product-load', () => {
       if (this.phase === 'store' || this.phase === 'tutorial') this.paintIcons();
     });
@@ -784,6 +866,7 @@ export class Session {
       x: Math.round(gesture.x * 1000) / 1000,
       y: Math.round(gesture.y * 1000) / 1000,
     });
+    if (gesture.actor === 'participant' && this.link && gesture.gesture !== 'pinch') this.publishGesture(gesture.gesture);
     if (gesture.gesture === 'swipe') {
       if (!this.cooldownOk(gesture.actor, 'swipe', tMs)) return;
       const rail = gesture.rail ?? this.railForSwipe(gesture);
@@ -799,6 +882,7 @@ export class Session {
     if (gesture.gesture === 'pinch') {
       const fromSelection = this.swallowPinch;
       this.swallowPinch = false;
+      if (gesture.actor === 'participant' && this.link && !fromSelection) this.publishGesture('pinch');
       const armed = this.effectArmed();
       this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: gesture.actor === 'partner' ? 'partner' : 'participant' }, fromSelection);
       if (this.suppressPinchFallback || fromSelection || armed === 'window_display') {
@@ -879,7 +963,7 @@ export class Session {
     return true;
   }
 
-  private commit(intent: ActionIntent, meta: CommitMeta): void {
+  private commit(intent: ActionIntent, meta: CommitMeta, playVisual = true): void {
     if (intent.noop) return;
     const outcome = applyPsc(intent, {
       params: this.resolved.params,
@@ -893,11 +977,12 @@ export class Session {
       const rect = this.canvas()?.getBoundingClientRect();
       const x = clamp01(meta.x + outcome.jitterX / Math.max(1, rect?.width ?? 640));
       const y = clamp01(meta.y + outcome.jitterY / Math.max(1, rect?.height ?? 360));
-      if (actual.action === 'effect' && actual.effect) this.playEffect(actual.effect, x, y, meta.label);
+      if (playVisual && actual.action === 'effect' && actual.effect) this.playEffect(actual.effect, x, y, meta.label);
       else {
         applyIntent(this.storeState, actual, this.config.catalog);
         if (actual.action === 'tryon' && this.firstTryOnPerf == null) this.firstTryOnPerf = performance.now();
         if (meta.label) this.addLabel(meta.label, x, y);
+        if (meta.actor === 'participant' && (actual.action === 'tryon' || actual.action === 'remove' || actual.action === 'color')) this.publishLook();
       }
       const fields = {
         actor: meta.actor,
@@ -934,6 +1019,8 @@ export class Session {
       if (this.firstStagePerf == null) this.firstStagePerf = now;
     }
     this.addLabel(label ?? name, x, y);
+    this.syncStore();
+    this.paintPartnerEffect();
   }
 
   private addLabel(text: string, x: number, y: number): void {
@@ -952,6 +1039,7 @@ export class Session {
     window.clearTimeout(this.storeTimer);
     this.partner.tick(performance.now());
     this.partner.stop();
+    this.link?.stop();
     const now = performance.now();
     if (this.faceClock.update(true, now) === 'end') {
       this.log.push(now, { type: 'tracking_lost_end', actor: 'system', quality: 1 });
@@ -1095,6 +1183,7 @@ export class Session {
     this.setPhase('handoff');
     this.looping = false;
     this.partner.stop();
+    this.link?.stop();
     this.tracker.stop();
     const now = performance.now();
     const summary = buildSummary(this.log.events, {
@@ -1110,7 +1199,7 @@ export class Session {
     summary.trackingLostPct = summary.storeMs > 0 ? Math.round((1000 * summary.trackingLostMs) / summary.storeMs) / 10 : 0;
     this.summary = summary;
     this.log.push(now, { type: 'session_end', actor: 'system', cond: this.plan.code, pid: this.pid });
-    const partnerType = this.plan.participation === 'joint' ? 'scripted' : this.plan.participation === 'watch' ? 'watch' : 'none';
+    const partnerType = this.link ? 'live' : this.plan.participation === 'joint' ? 'scripted' : this.plan.participation === 'watch' ? 'watch' : 'none';
     this.rootLog = {
       specVersion: 1,
       appVersion: __APP_VERSION__,
@@ -1125,7 +1214,9 @@ export class Session {
       pscImplementation: this.resolved.implementation,
       lowProfileConfigured: this.config.psc.lowProfile,
       partnerType,
-      partnerScriptId: this.config.script.id,
+      partnerMode: partnerType,
+      room: this.inbound.room,
+      partnerScriptId: this.link ? null : this.config.script.id,
       reactiveJoin: this.config.psc.reactiveJoin,
       brandId: this.config.brand.id,
       status,
@@ -1278,6 +1369,7 @@ export class Session {
     if (!code || (this.phase !== 'store' && this.phase !== 'tutorial') || this.plan.participation === 'individual') return;
     if (this.phase === 'store' && this.viewportBlocked) return;
     this.launchEmoji(code, 'self');
+    this.link?.sendEmoji(code);
   }
 
   private launchEmoji(code: string, sender: 'self' | 'partner'): void {
@@ -1363,6 +1455,7 @@ export class Session {
     this.markShelf(this.storeState);
     this.paintSwatches(this.storeState);
     this.paintRemoves(this.storeState);
+    this.paintPartnerEffect();
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     const sig = JSON.stringify(this.storeState.colorIndex);
@@ -1451,20 +1544,21 @@ export class Session {
     const video = this.q<HTMLVideoElement>('[data-partner-video]');
     if (!canvas || !video) return;
     const live = this.partner instanceof LivePartner ? this.partner.stream : null;
-    if (live) {
-      video.hidden = false;
-      canvas.hidden = true;
-      if (video.srcObject !== live) {
-        video.srcObject = live;
-        void video.play().catch(() => undefined);
-      }
-      return;
-    }
-    video.hidden = true;
+    video.hidden = !live;
     canvas.hidden = false;
-    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    video.muted = !this.liveAudio;
+    if (live && video.srcObject !== live) {
+      video.srcObject = live;
+      void video.play().catch(() => undefined);
+    }
+    if (!live) this.watchPartnerAudio(null);
+    const local = this.phase === 'store' ? this.storeState : this.practiceState;
+    const state = this.link
+      ? { ...local, worn: { sunglasses: this.partnerLook.sunglasses, hats: this.partnerLook.hats }, colorIndex: { ...local.colorIndex, ...this.partnerLook.colors } }
+      : local;
     const emoji = this.partnerEmoji && this.partnerEmoji.until > performance.now() ? this.partnerEmoji.code : '';
-    drawPartnerFeed(canvas, { now: performance.now(), pose: this.pose, state, catalog: this.config.catalog, emoji });
+    canvas.classList.toggle('is-overlay', !!live);
+    drawPartnerFeed(canvas, { now: performance.now(), pose: this.pose, state, catalog: this.config.catalog, emoji, overlay: !!live });
   }
 
   private drawMirror = (): void => {
@@ -1627,8 +1721,9 @@ export class Session {
     const pending = this.effectArmed();
     const solo = this.plan.participation === 'individual' || this.phase === 'tutorial';
     this.swallowPinch = true;
-    if (pending === name && solo && confirmGesture(name) === 'pinch') {
+    if (pending === name && confirmGesture(name) === 'pinch' && (solo || this.link)) {
       this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: 'participant' });
+      this.publishGesture('pinch');
       return;
     }
     this.applyEffectInput({ type: 'select', name });
@@ -1637,8 +1732,8 @@ export class Session {
   private applyEffectInput(
     input: { type: 'select'; name: EffectName } | { type: 'gesture'; gesture: GestureName; actor: 'participant' | 'partner' },
     sameSelectionPinch = false,
+    now = performance.now(),
   ): void {
-    const now = performance.now();
     const step = stepEffect(this.effectClock, {
       participation: this.plan.participation,
       now,
@@ -1659,6 +1754,7 @@ export class Session {
         name: entry.name,
         gesture: confirmLabel(entry.name),
         ...(entry.type === 'effect_triggered' ? { source: step.source } : {}),
+        ...(entry.type === 'effect_partner_match' && this.link ? { partner_mode: 'live' as const } : {}),
       });
     }
     if (step.trigger && step.source) this.fireSelected(step.trigger, step.source);
@@ -1669,6 +1765,16 @@ export class Session {
   private fireSelected(name: EffectName, source: 'joint' | 'two_step'): void {
     const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
     if (this.phase === 'store') {
+      if (this.link && source === 'joint') {
+        const playAt = sharedPlayDate(
+          this.localGestureWall || Date.now(),
+          this.remoteGestureWall || this.localGestureWall || Date.now(),
+          this.link.clockOffset,
+        );
+        this.link.sendEffect(name, playAt);
+        this.beginSharedEffect(name, playAt, source);
+        return;
+      }
       this.commit(effectIntent(name), { actor: 'participant', source, x: 0.5, y: 0.42, label });
       return;
     }
@@ -1761,6 +1867,7 @@ export class Session {
     const effectHit = point ? this.hitData(point, '[data-effect]', 'effect') as EffectName | null : null;
     const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
     const removeHit = point ? this.hitData(point, '[data-remove]', 'remove') : null;
+    const micHit = point ? this.hitData(point, '[data-mic]', 'mic') : null;
     let blocked = false;
     if (justClosed && !this.carrying) {
       if (swatchHit) {
@@ -1770,6 +1877,10 @@ export class Session {
         blocked = true;
       } else if (removeHit === 'sunglasses' || removeHit === 'hats') {
         this.removeWorn(removeHit, 'chip');
+        this.suppressPinchFallback = true;
+        blocked = true;
+      } else if (micHit) {
+        this.toggleMic();
         this.suppressPinchFallback = true;
         blocked = true;
       } else if (emojiHit) {
@@ -1789,7 +1900,7 @@ export class Session {
       if (!box || !id) return [];
       return [{ id, x: box.x, y: box.y, w: box.w, h: box.h }];
     });
-    const clear = !blocked && !emojiHit && !effectHit && !swatchHit && !removeHit;
+    const clear = !blocked && !emojiHit && !effectHit && !swatchHit && !removeHit && !micHit;
     const hit = point && clear ? hitShelf(point.x, point.y, this.shelfRects(), 0.05) : null;
     const wornHit = point && clear ? hitShelf(point.x, point.y, wornRects, 0.03) : null;
     const onFace = point ? overFace(point.x, point.y, faceReleaseZone(face)) : false;
@@ -1831,6 +1942,7 @@ export class Session {
     if (intent.noop) return;
     applyIntent(state, intent, this.config.catalog);
     this.logColor(itemId, intent.from ?? '', intent.to ?? '', 'pinch');
+    this.publishLook();
     if (this.phase === 'store') this.syncStore();
     else this.syncPractice();
   }
@@ -1892,6 +2004,7 @@ export class Session {
     });
     if (this.phase === 'store') this.syncStore();
     else this.syncPractice();
+    this.publishLook();
   }
 
   private paintRemoves(state: StoreState): void {
@@ -1911,6 +2024,140 @@ export class Session {
     if (!wearSlot(state, this.config.catalog, itemId)) return;
     if (this.phase === 'store') this.syncStore();
     else this.syncPractice();
+    this.publishLook();
+  }
+
+  private publishLook(): void {
+    if (!this.link) return;
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    this.link.sendLook({
+      sunglasses: state.worn.sunglasses,
+      hats: state.worn.hats,
+      colors: { ...state.colorIndex },
+    });
+  }
+
+  private publishGesture(gesture: GestureName): void {
+    this.localGestureWall = Date.now();
+    this.link?.sendGesture(gesture);
+  }
+
+  private onRemoteGesture(gesture: GestureName, sent: number): void {
+    if (!this.link || (this.phase !== 'store' && this.phase !== 'tutorial')) return;
+    this.remoteGestureWall = sent;
+    const now = remoteToLocalPerf(sent, this.link.clockOffset);
+    this.applyEffectInput({ type: 'gesture', gesture, actor: 'partner' }, false, now);
+  }
+
+  /** Start one shared effect at a local Date.now() instant so both browsers show it together. */
+  private beginSharedEffect(name: EffectName, playAt: number, source: 'joint' | 'two_step'): void {
+    if (this.queuedEffects.has(name) || this.phase !== 'store') return;
+    this.queuedEffects.add(name);
+    const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
+    this.commit(effectIntent(name), { actor: 'participant', source, x: 0.5, y: 0.42, label }, false);
+    const delay = Math.max(0, playAt - Date.now());
+    window.setTimeout(() => {
+      if (this.destroyed || this.phase !== 'store') return;
+      this.playEffect(name, 0.5, 0.42, label);
+    }, delay);
+  }
+
+  private paintPartnerEffect(): void {
+    const stage = this.q<HTMLElement>('[data-partner-stage]');
+    if (!stage) return;
+    const state = this.phase === 'store' ? this.storeState : this.practiceState;
+    const active = state.effects.find((effect) => performance.now() - effect.startedAt < effect.durationMs);
+    if (active) stage.dataset.show = active.name;
+    else delete stage.dataset.show;
+  }
+
+  private get liveCopy(): boolean {
+    return this.plan.participation === 'joint' && this.inbound.partnerMode === 'live';
+  }
+
+  /** Voice is on for a live room unless the URL says audio=off. Scripted mode never asks for it. */
+  private get liveAudio(): boolean {
+    return this.liveCopy && this.inbound.audio !== 'off';
+  }
+
+  private consentText(): string {
+    if (!this.liveCopy) return this.config.copy.consentLead;
+    return this.liveAudio ? this.config.copy.consentLive : this.config.copy.consentLiveQuiet;
+  }
+
+  private micControl(): string {
+    if (!this.liveAudio) return '';
+    return `<button type="button" class="mic-toggle" data-mic="1">Mic on</button><p class="speaking" data-speaking hidden>Speaking</p>`;
+  }
+
+  private toggleMic(): void {
+    if (!this.liveAudio) return;
+    this.micOn = !this.micOn;
+    this.stream?.getAudioTracks().forEach((track) => {
+      track.enabled = this.micOn;
+    });
+    const button = this.q('[data-mic]');
+    if (button) {
+      button.textContent = this.micOn ? 'Mic on' : 'Mic off';
+      button.classList.toggle('is-off', !this.micOn);
+    }
+    this.log.push(performance.now(), { type: this.micOn ? 'mic_on' : 'mic_off', actor: 'participant' });
+    if (this.phase === 'store') this.syncStore();
+  }
+
+  /** Meter the partner's audio only. Nothing here is connected to the speakers. */
+  private watchPartnerAudio(stream: MediaStream | null): void {
+    window.clearInterval(this.speakingTimer);
+    this.speakingTimer = 0;
+    void this.audioCtx?.close();
+    this.audioCtx = null;
+    const badge = this.q('[data-speaking]');
+    if (badge) badge.hidden = true;
+    if (!stream || !this.liveAudio || stream.getAudioTracks().length === 0) return;
+    const ctx = new AudioContext();
+    this.audioCtx = ctx;
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    this.speakingTimer = window.setInterval(() => {
+      if (ctx.state === 'closed') return;
+      analyser.getByteTimeDomainData(samples);
+      const node = this.q('[data-speaking]');
+      if (!node) return;
+      const on = isSpeaking(samples);
+      node.hidden = !on;
+      node.textContent = on ? 'Speaking' : '';
+    }, 120);
+  }
+
+  private liveBanner(): string {
+    if (!this.liveCopy) return '';
+    return `<div class="live-banner"><p data-live-status></p><p class="live-link" data-live-link></p></div>`;
+  }
+
+  private liveStatusText(): string {
+    if (!this.liveCopy) return '';
+    if (this.liveStatus.state === 'waiting') return 'Waiting for partner… share this link';
+    if (this.liveStatus.state === 'connecting') return 'Connecting…';
+    if (this.liveStatus.state === 'connected') return 'Connected';
+    if (this.liveStatus.state === 'reconnecting') return 'Partner disconnected. Reconnecting…';
+    if (this.liveStatus.state === 'full') return 'This room already has two people.';
+    return this.liveStatus.message;
+  }
+
+  private paintLiveStatus(): void {
+    const text = this.liveStatusText();
+    const link = this.liveStatus.state === 'waiting' ? this.liveStatus.link : '';
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-live-status]').forEach((node) => {
+      node.hidden = !text;
+      node.textContent = text;
+    });
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-live-link]').forEach((node) => {
+      node.hidden = !link;
+      node.textContent = link;
+    });
   }
 
   private shelfRects(): ShelfRect[] {

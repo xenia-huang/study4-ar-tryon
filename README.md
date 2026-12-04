@@ -179,6 +179,8 @@ window.addEventListener('message', (event) => {
 - The mirror canvas is recorded in memory during the store only. Up to three 8-second marks. A fourth mark asks the participant to discard one.
 - After the store, they can save a mark, or a suggested moment (first try-on, first effect, first stage look) if it is still in the buffer. Only a save counts.
 - Files download through a normal browser download. Nothing is uploaded.
+- A normal session, including the scripted partner, never opens the microphone. Video stays on this computer.
+- A live test (`partner=live`) sends the webcam, and by default the microphone, only to the other browser. `audio=off` leaves the microphone off. That audio is not recorded or uploaded. PeerJS is used only so the two browsers can find each other. There is no TURN relay, so some school and office networks cannot connect.
 - On handoff the buffers are dropped, object URLs are revoked, the camera track is stopped, and any IndexedDB database whose name starts with `study4` is deleted. Clips are not written to IndexedDB in this build.
 
 Tracking uses MediaPipe Tasks Vision `FaceLandmarker` and `HandLandmarker` (`@mediapipe/tasks-vision` 1.3.0) with `runningMode: "VIDEO"`, one face, two hands, and facial transformation matrices. The WASM files in `public/models/wasm/` are the single-threaded build. They do not need `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy`, so GitHub Pages can host them. Inference stays on the device. Model requests are same-origin file fetches and do not include video.
@@ -235,7 +237,7 @@ Not implemented, on purpose, so this baseline stays high PSC:
 - Applying `responseDelayMs`, `locationJitterPx`, or `consistency`. The only place that should grow is `applyPsc` in `src/psc/pipeline.ts`. It already receives the assigned profile's numbers, a seeded random function, and the intended action. `runAfterPscDelay` already waits when `delayMs` is greater than 0. This build always returns delay 0, jitter 0, and `consistent: true`.
 - Profiles B, C, and D as different experiences. Their numbers are in `config/psc.json`. `PB`, `PC`, and `PD` are refused so a pretest cannot silently run high PSC.
 - Yoked replay. There is no packaged donor. Export/import on the debug page only stores a file.
-- A live second participant. `LivePartner` in `src/partner/adapters.ts` is a stub: `connect`, `sendGesture`, `sendEmoji`, `onRemote`. No WebRTC and no signaling server.
+- A live second participant is opt-in. Joint sessions stay on the scripted partner unless the URL has `partner=live` and `room`. The confirm window for Spotlight, Window display, and Light show is `effectWindowMs` in `config/gestures.json` (1 second for both conditions and for a live pair).
 
 Also not in this build: GLB try-on (PNG/WebP catalog paths are drawn; `.glb` falls back to the built-in art), clothing, and a real brand. The placeholder brand is whatever `config/brand.json` says.
 

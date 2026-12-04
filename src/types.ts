@@ -149,6 +149,10 @@ export interface CopyConfig {
   returnToSurvey: string;
   consentHeading: string;
   consentLead: string;
+  /** Shown instead of consentLead when two browsers share a live room with voice. */
+  consentLive: string;
+  /** Live room with the microphone turned off by audio=off. */
+  consentLiveQuiet: string;
   consentNext: string;
   lightingHint: string;
   webcamHeading: string;
@@ -242,6 +246,14 @@ export interface Inbound {
   handoffMs: number | null;
   clipsMs: number | null;
   stableMs: number | null;
+  /** `live` only when the URL asks for a real partner. Otherwise the scripted partner stays. */
+  partnerMode: 'scripted' | 'live';
+  room: string | null;
+  /** `local` is a same-browser test channel. Participants always use PeerJS. */
+  signal: 'peerjs' | 'local';
+  seat: 'host' | 'guest' | null;
+  /** null means the live-mode default, which is on. */
+  audio: 'on' | 'off' | null;
 }
 
 export interface ConditionPlan {
