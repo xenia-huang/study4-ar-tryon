@@ -1622,6 +1622,8 @@ export class Session {
   }
 
   private selectEffect(name: EffectName): void {
+    // Tutorial: effects only arm on the effect step; earlier steps never accept the confirm gesture.
+    if (this.phase === 'tutorial' && this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture !== 'effect') return;
     const pending = this.effectArmed();
     const solo = this.plan.participation === 'individual' || this.phase === 'tutorial';
     this.swallowPinch = true;
