@@ -11,8 +11,8 @@ export function drawPartnerFeed(
   const w = canvas.width;
   const h = canvas.height;
   if (args.overlay) {
+    // Live partner: their video already shows their try-on (products on their own tracked face).
     ctx.clearRect(0, 0, w, h);
-    drawWorn(ctx, args, w / 2, h * 0.46, 150);
     if (args.emoji) {
       ctx.font = '48px sans-serif';
       ctx.textAlign = 'right';
