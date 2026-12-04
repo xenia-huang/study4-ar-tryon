@@ -1,5 +1,6 @@
 import { deflate } from 'pako';
 import type { BlockReason, Inbound, SessionStatus } from '../types';
+import { keyMatches } from '../util';
 
 const PID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -7,11 +8,11 @@ export function isValidPid(pid: string | null | undefined): pid is string {
   return !!pid && PID_RE.test(pid);
 }
 
-export function parseInbound(href: string, researcherKey: string): Inbound {
+export function parseInbound(href: string, expectedKeySha256: string, providedKeySha256 = ''): Inbound {
   const url = new URL(href);
   const q = url.searchParams;
   const key = q.get('key');
-  const researcher = !!researcherKey && key === researcherKey;
+  const researcher = keyMatches(expectedKeySha256, providedKeySha256);
   const num = (name: string): number | null => {
     if (!researcher) return null;
     const raw = q.get(name);

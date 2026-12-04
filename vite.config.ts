@@ -1,12 +1,16 @@
+import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, cpSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
 const root = dirname(fileURLToPath(import.meta.url));
+/** Project-site path. Production assets, models, and config are requested under this prefix. */
+const pagesBase = '/study4-ar-tryon/';
 
 function readKey(): string {
-  if (process.env.VITE_RESEARCHER_KEY) return process.env.VITE_RESEARCHER_KEY;
+  const fromEnv = process.env.RESEARCHER_KEY || process.env.VITE_RESEARCHER_KEY;
+  if (typeof fromEnv === 'string' && fromEnv.length > 0) return fromEnv;
   const file = resolve(root, 'config/local.json');
   if (!existsSync(file)) return '';
   try {
@@ -15,6 +19,13 @@ function readKey(): string {
   } catch {
     return '';
   }
+}
+
+/** Empty when no passphrase is configured, so the published bundle never contains a blank-password hash. */
+function researcherKeySha256(): string {
+  const key = readKey();
+  if (!key) return '';
+  return createHash('sha256').update(key, 'utf8').digest('hex');
 }
 
 const CONFIG_FILES = [
@@ -35,8 +46,9 @@ function configPlugin(): Plugin {
     next: () => void,
   ) => {
     const url = (req.url ?? '').split('?')[0];
-    if (!url.startsWith('/config/')) return next();
-    const rel = decodeURIComponent(url.slice('/config/'.length));
+    const path = url.startsWith(pagesBase) ? url.slice(pagesBase.length - 1) : url;
+    if (!path.startsWith('/config/')) return next();
+    const rel = decodeURIComponent(path.slice('/config/'.length));
     if (rel.includes('..') || rel === 'local.json' || rel === 'local.example.json') {
       res.statusCode = 404;
       res.end('Not found');
@@ -74,12 +86,14 @@ function configPlugin(): Plugin {
 
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { version: string };
 
-export default defineConfig({
-  base: './',
+export default defineConfig(({ command }) => ({
+  // Dev stays at the server root so local URLs and tests do not need the Pages prefix.
+  // The production build is rooted at /study4-ar-tryon/ for GitHub project Pages.
+  base: command === 'build' ? pagesBase : './',
   appType: 'mpa',
   plugins: [configPlugin()],
   define: {
-    __RESEARCHER_KEY__: JSON.stringify(readKey()),
+    __RESEARCHER_KEY_SHA256__: JSON.stringify(researcherKeySha256()),
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
   build: {
@@ -90,4 +104,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

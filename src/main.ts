@@ -3,12 +3,14 @@ import { loadConfig } from './config/load';
 import { Session } from './session/session';
 import type { PscProfileId } from './types';
 import { isValidPid, parseInbound } from './survey/url';
+import { sha256Hex } from './util';
 
 const root = document.querySelector<HTMLElement>('#app');
 
 async function boot(): Promise<void> {
   if (!root) return;
-  const inbound = parseInbound(window.location.href, __RESEARCHER_KEY__);
+  const providedKey = new URL(window.location.href).searchParams.get('key') ?? '';
+  const inbound = parseInbound(window.location.href, __RESEARCHER_KEY_SHA256__, await sha256Hex(providedKey));
   try {
     const config = await loadConfig();
     if (inbound.researcher) applyResearcherOverrides(config);

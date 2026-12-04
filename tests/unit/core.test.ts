@@ -11,7 +11,8 @@ import { effectPoint, findMatch, reactiveDelayMs } from '../../src/effects/match
 import { ClipBook } from '../../src/clips/book';
 import { LossClock } from '../../src/tracking/loss';
 import { buildHandoffUrl, parseInbound, summarySearchParams } from '../../src/survey/url';
-import { formatRemaining } from '../../src/util';
+import { createHash } from 'node:crypto';
+import { formatRemaining, joinPublicUrl, keyMatches, sha256Hex } from '../../src/util';
 import {
   applyIntent,
   browseIntent,
@@ -68,6 +69,34 @@ describe('gate', () => {
 });
 
 describe('survey url', () => {
+  it('resolves models and config under the GitHub Pages base', () => {
+    const page = 'https://xenia-huang.github.io/study4-ar-tryon/index.html';
+    const base = '/study4-ar-tryon/';
+    expect(joinPublicUrl(base, 'models/wasm', page)).toBe('https://xenia-huang.github.io/study4-ar-tryon/models/wasm');
+    expect(joinPublicUrl(base, 'models/face_landmarker.task', page)).toBe('https://xenia-huang.github.io/study4-ar-tryon/models/face_landmarker.task');
+    expect(joinPublicUrl(base, 'models/hand_landmarker.task', page)).toBe('https://xenia-huang.github.io/study4-ar-tryon/models/hand_landmarker.task');
+    expect(joinPublicUrl(base, 'config/brand.json', page)).toBe('https://xenia-huang.github.io/study4-ar-tryon/config/brand.json');
+    expect(joinPublicUrl(base, 'models/wasm/vision_wasm_internal.wasm', page)).toBe(
+      'https://xenia-huang.github.io/study4-ar-tryon/models/wasm/vision_wasm_internal.wasm',
+    );
+  });
+
+  it('accepts a researcher session only when the passphrase hash matches', async () => {
+    const passphrase = 'not-stored-in-git';
+    const hash = await sha256Hex(passphrase);
+    expect(hash).toBe(createHash('sha256').update(passphrase).digest('hex'));
+    expect(keyMatches('', hash)).toBe(false);
+    expect(keyMatches(hash, await sha256Hex('other'))).toBe(false);
+    const inbound = parseInbound(
+      'https://xenia-huang.github.io/study4-ar-tryon/?pid=abc&cond=JH&sim=1&storeMs=2000',
+      hash,
+      hash,
+    );
+    expect(inbound.researcher).toBe(true);
+    expect(inbound.sim).toBe(true);
+    expect(inbound.storeMs).toBe(2000);
+  });
+
   it('ignores sim and duration overrides without the researcher key', () => {
     const inbound = parseInbound('https://study.example/?pid=abc&cond=jh&sim=1&storeMs=2000&key=nope&return=https%3A%2F%2Fsurvey.example%2Fnext%3Fkeep%3D1', 'study4-dev');
     expect(inbound.researcher).toBe(false);

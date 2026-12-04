@@ -26,7 +26,7 @@ npm run build     # static site in dist/
 npm run preview   # serve dist/
 ```
 
-`config/local.json` is gitignored. The debug key is compiled into the static bundle from that file. It is a gate against casual access, not a secret: anyone can read it out of the JavaScript. Do not reuse a password you use elsewhere.
+`config/local.json` is gitignored. The production bundle stores a SHA-256 hash of `researcherKey`, not the passphrase. See [Deploy to GitHub Pages](#deploy-to-github-pages).
 
 ## Screens
 
@@ -48,7 +48,7 @@ Screenshots in `docs/screenshots/` are from simulation mode (no camera):
 Participant link:
 
 ```text
-https://<host>/<base>/?pid={PID}&cond={CODE}&return={URL_ENCODED_HTTPS_RETURN}
+https://xenia-huang.github.io/study4-ar-tryon/?pid={PID}&cond={CODE}&return={URL_ENCODED_HTTPS_RETURN}
 ```
 
 | Param | Required | Role |
@@ -187,22 +187,42 @@ The partner is labeled **Partner** (from `config/session.json`), not "another pa
 
 ## Researcher page
 
-`debug.html` without a matching `key` shows a refusal, or a key form if the parameter is missing. A build with no `config/local.json` refuses everyone until you rebuild with a key.
+`debug.html` without a matching `key` shows a refusal, or a key form if the parameter is missing. The page compares a SHA-256 of what was typed with the hash baked in at build time. A build with no passphrase refuses everyone.
 
 With the key, the page can launch any runnable condition in simulation, edit the partner script for the next launch, load the tracking models without a camera, inspect the brand and catalog, and download the last log from this tab. PSC sliders are stored and appear in the log as configured values. They do not change the store yet. **Export donor timeline** writes a JSON file for a future profile D; importing a donor does not replay it.
 
 ## Deploy to GitHub Pages
 
-Do not enable Pages until the hosting account is confirmed. Nothing in this repo turns Pages on.
+The live site is a GitHub project site:
 
-```bash
-npm ci
-npm run build
+```text
+https://xenia-huang.github.io/study4-ar-tryon/
 ```
 
-`dist/` is the site. It contains `index.html`, `debug.html`, `config/`, and `models/` (WASM, face model, hand model).
+Pages source is GitHub Actions. `.github/workflows/pages.yml` runs on every push to `main`: it builds `dist/` and deploys that folder with `actions/upload-pages-artifact` and `actions/deploy-pages`. Pull requests do not deploy. This repo does not turn Pages on by itself; the repository setting has to name GitHub Actions as the source.
 
-For a project site, the relative `base` (`./`) works without editing Vite. Upload `dist/` as the Pages artifact, or push `dist/` to the branch Pages serves. Do not point Pages at the repository root; the source is not the built site.
+The production Vite `base` is `/study4-ar-tryon/`. Scripts, CSS, `config/*.json`, and the MediaPipe `.task` and WASM files are requested under that prefix. `npm run dev` stays at the local server root so development URLs do not include the prefix.
+
+Local check of the production paths:
+
+```bash
+npm run build
+mkdir -p /tmp/pages-root/study4-ar-tryon
+cp -R dist/. /tmp/pages-root/study4-ar-tryon/
+python3 -m http.server -d /tmp/pages-root 8765
+# then open http://127.0.0.1:8765/study4-ar-tryon/
+```
+
+### Researcher key on the deployed site
+
+The passphrase is not committed. The workflow reads the GitHub Actions secret `RESEARCHER_KEY` only during the build. The published JavaScript contains the SHA-256 hex digest of that passphrase, which `debug.html` compares with a hash of the `key` query parameter. The plaintext is not in git and is not written into the site.
+
+1. Choose a long random passphrase. A short one can be guessed offline from the public hash.
+2. In the repository, Settings → Secrets and variables → Actions → New repository secret. Name: `RESEARCHER_KEY`. Value: the passphrase.
+3. Push to `main`, or re-run **Deploy GitHub Pages**. Until the secret exists, the build still succeeds and `debug.html` stays locked.
+4. Open `https://xenia-huang.github.io/study4-ar-tryon/debug.html?key=` plus the passphrase.
+
+Locally, the same hash is taken from `config/local.json` (`researcherKey`) or from a `RESEARCHER_KEY` environment variable when you run `npm run build`. Do not commit `config/local.json`.
 
 If a future MediaPipe upgrade ships only a threaded WASM build, GitHub Pages cannot set COOP/COEP. Use another static HTTPS host that can, and keep the app a static site.
 

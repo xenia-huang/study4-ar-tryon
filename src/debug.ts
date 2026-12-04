@@ -2,18 +2,18 @@ import './styles.css';
 import { loadConfig } from './config/load';
 import { Tracker } from './tracking/tracker';
 import type { AppConfig } from './types';
-import { assetUrl } from './util';
+import { assetUrl, keyMatches, sha256Hex } from './util';
 
 const root = document.querySelector<HTMLElement>('#debug-root');
-const expected = __RESEARCHER_KEY__;
+const expected = __RESEARCHER_KEY_SHA256__;
 const params = new URLSearchParams(window.location.search);
 const key = params.get('key') ?? '';
 
 if (root) void render(root);
 
 async function render(host: HTMLElement): Promise<void> {
-  if (!expected) {
-    host.innerHTML = `<main class="debug"><h1>Researcher page</h1><p>This build has no researcher key. Copy <code>config/local.example.json</code> to <code>config/local.json</code>, set <code>researcherKey</code>, and rebuild.</p></main>`;
+  if (!/^[a-f0-9]{64}$/.test(expected)) {
+    host.innerHTML = `<main class="debug"><h1>Researcher page</h1><p>This build has no researcher key. Locally, copy <code>config/local.example.json</code> to <code>config/local.json</code>, set <code>researcherKey</code>, and rebuild. On GitHub Pages, add a repository secret named <code>RESEARCHER_KEY</code> and re-run the Pages workflow. Only a SHA-256 hash of the passphrase is published.</p></main>`;
     return;
   }
   if (!key) {
@@ -27,7 +27,7 @@ async function render(host: HTMLElement): Promise<void> {
     });
     return;
   }
-  if (key !== expected) {
+  if (!keyMatches(expected, await sha256Hex(key))) {
     host.innerHTML = `<main class="debug"><h1>This page is not available.</h1></main>`;
     return;
   }

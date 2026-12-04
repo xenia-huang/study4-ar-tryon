@@ -141,6 +141,7 @@ test('debug page is key-gated and can load the models', async ({ page }) => {
 });
 
 test('posts the full log when embedded', async ({ page }) => {
+  await page.goto('/');
   await page.setContent(`<iframe id="frame" style="width:1440px;height:900px" src="${url({ pid: 'frame1', cond: 'IH', storeMs: '2000' }).replace(/^\//, 'http://127.0.0.1:4173/')}"></iframe>`);
   const frame = page.frameLocator('#frame');
   const payload = page.evaluate(() => new Promise((resolve) => {

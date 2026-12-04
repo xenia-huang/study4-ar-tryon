@@ -35,9 +35,26 @@ export function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-export function assetUrl(path: string): string {
-  const root = new URL(import.meta.env.BASE_URL, window.location.href);
+/** Join a Vite base (for example `/study4-ar-tryon/`) with a public file such as `models/wasm`. */
+export function joinPublicUrl(base: string, path: string, pageHref: string): string {
+  const root = new URL(base, pageHref);
   return new URL(path.replace(/^\//, ''), root).toString();
+}
+
+export function assetUrl(path: string): string {
+  return joinPublicUrl(import.meta.env.BASE_URL, path, window.location.href);
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return '';
+  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** True only when the build embedded a real SHA-256 and the typed passphrase hashes to it. */
+export function keyMatches(expectedSha256: string, providedSha256: string): boolean {
+  return /^[a-f0-9]{64}$/.test(expectedSha256) && providedSha256 === expectedSha256;
 }
 
 export function browserName(ua: string): string {
