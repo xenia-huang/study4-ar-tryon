@@ -160,13 +160,22 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   gap: 12px;
   z-index: 4;
 }
+/* Emoji reactions: compact pill in the bottom-right corner, under the hat rail, clear of the tutorial card. */
 .emoji-bar.float-emoji {
   position: absolute;
-  left: 50%;
-  bottom: 5%;
-  transform: translateX(-50%);
+  left: auto;
+  right: 1.5%;
+  bottom: 3%;
+  transform: none;
   z-index: 4;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(255, 248, 240, 0.85);
+  font-size: inherit;
 }
+.emoji-bar.float-emoji .emoji { width: 46px; height: 42px; font-size: 22px; border-radius: 12px; }
 .emoji-stream { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
 .emoji-rise {
   position: absolute;
