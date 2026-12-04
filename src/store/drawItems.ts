@@ -139,6 +139,15 @@ function hexRgb(hex: string): [number, number, number] {
   return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
 }
 
+/** Height divided by width once the cutout has loaded, otherwise a typical hat or glasses ratio. */
+export function productAspect(item: CatalogItem): number {
+  if (item.asset && !item.asset.toLowerCase().endsWith('.glb')) {
+    const img = imageFor(item.asset);
+    if (img.complete && img.naturalWidth > 0) return img.naturalHeight / img.naturalWidth;
+  }
+  return item.category === 'hats' ? 0.8 : 0.4;
+}
+
 function imageFor(path: string): HTMLImageElement {
   const src = path.startsWith('http') || path.startsWith('data:') ? path : assetUrl(path);
   const cached = images.get(src);

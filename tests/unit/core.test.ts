@@ -12,7 +12,7 @@ import { ClipBook } from '../../src/clips/book';
 import { LossClock } from '../../src/tracking/loss';
 import { buildHandoffUrl, parseInbound, summarySearchParams } from '../../src/survey/url';
 import { createHash } from 'node:crypto';
-import { faceRoll, tryOnPlacement } from '../../src/store/mirror';
+import { faceRoll, hatOrigin, tryOnPlacement } from '../../src/store/mirror';
 import { hitShelf, mirroredPinch, stepCarry } from '../../src/store/grab';
 import { chooseFace } from '../../src/tracking/tracker';
 import { advanceWebcamGate, freshWebcamGate } from '../../src/session/webcamGate';
@@ -266,6 +266,22 @@ describe('try-on placement', () => {
     expect(roll).toBeGreaterThan(0.2);
     expect(roll).toBeLessThan(Math.PI / 2);
   });
+
+  it('puts the crown above the forehead and the brim at the hairline', () => {
+    const marks = faceLandmarks({ eyeL: 0.42, eyeR: 0.58, eyeY: 0.42, cheekL: 0.66, cheekR: 0.34, foreheadY: 0.3 });
+    marks[152] = { x: 0.5, y: 0.64 };
+    const placed = tryOnPlacement(marks, 640, 480);
+    expect(placed).not.toBeNull();
+    const forehead = 0.3 * 480;
+    const faceH = 0.34 * 480;
+    const brim = 0.86;
+    const aspect = 0.8;
+    const top = placed!.hatY - brim * placed!.hatWidth * aspect;
+    const bottom = placed!.hatY + (1 - brim) * placed!.hatWidth * aspect;
+    expect(top).toBeLessThanOrEqual(forehead - faceH * 0.42 + 1);
+    expect(bottom).toBeLessThan(0.42 * 480 - 8);
+    expect(hatOrigin(forehead, faceH, placed!.hatWidth, aspect, brim)).toBeCloseTo(placed!.hatY, 3);
+  });
 });
 
 describe('effect activation', () => {
@@ -318,6 +334,12 @@ describe('grab and wear', () => {
     expect(worn).toMatchObject({ carrying: null, event: 'wear', itemId: 'hat-cap' });
     const dropped = stepCarry({ carrying: 'hat-cap', point: { x: 0.1, y: 0.8, dist: 0.12 }, hit: null, onFace: false, closeDist: 0.045, openDist: 0.07 });
     expect(dropped.event).toBe('drop');
+    const lifted = stepCarry({ carrying: null, point: close, hit: null, wornHit: 'hat-fedora', onFace: true, closeDist: 0.045, openDist: 0.07 });
+    expect(lifted).toMatchObject({ carrying: 'hat-fedora', fromWorn: true, event: 'grab' });
+    const removed = stepCarry({ carrying: 'hat-fedora', fromWorn: true, point: { x: 0.1, y: 0.85, dist: 0.12 }, hit: 'hat-cap', onFace: false, closeDist: 0.045, openDist: 0.07 });
+    expect(removed).toMatchObject({ event: 'remove', itemId: 'hat-fedora', carrying: null });
+    const kept = stepCarry({ carrying: 'hat-fedora', fromWorn: true, point: { x: 0.5, y: 0.3, dist: 0.12 }, hit: null, onFace: true, closeDist: 0.045, openDist: 0.07 });
+    expect(kept.event).toBeNull();
     const state = createStoreState();
     wearSlot(state, catalog, 'hat-cap');
     wearSlot(state, catalog, 'sunglass-aviator');

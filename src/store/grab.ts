@@ -58,28 +58,39 @@ export function overFace(x: number, y: number, zone: FaceZone): boolean {
   return x >= zone.x0 && x <= zone.x1 && y >= zone.y0 && y <= zone.y1;
 }
 
-export type CarryEvent = 'grab' | 'drop' | 'wear';
+export type CarryEvent = 'grab' | 'drop' | 'wear' | 'remove';
 
 export function stepCarry(args: {
   carrying: string | null;
+  /** True when the carried item was pinched off the face. */
+  fromWorn?: boolean;
   point: { x: number; y: number; dist: number } | null;
   hit: string | null;
+  /** Worn item under the pinch, if any. */
+  wornHit?: string | null;
   onFace: boolean;
   closeDist: number;
   openDist: number;
-}): { carrying: string | null; event: CarryEvent | null; itemId: string | null } {
+}): { carrying: string | null; fromWorn: boolean; event: CarryEvent | null; itemId: string | null } {
+  const fromWorn = !!args.fromWorn;
   if (!args.point) {
-    if (!args.carrying) return { carrying: null, event: null, itemId: null };
-    return { carrying: null, event: 'drop', itemId: args.carrying };
+    if (!args.carrying) return { carrying: null, fromWorn: false, event: null, itemId: null };
+    if (fromWorn) return { carrying: null, fromWorn: false, event: 'remove', itemId: args.carrying };
+    return { carrying: null, fromWorn: false, event: 'drop', itemId: args.carrying };
   }
   const closed = args.point.dist < args.closeDist;
   const open = args.point.dist > args.openDist;
   if (args.carrying) {
-    if (!open) return { carrying: args.carrying, event: null, itemId: args.carrying };
+    if (!open) return { carrying: args.carrying, fromWorn, event: null, itemId: args.carrying };
+    if (fromWorn) {
+      if (args.onFace && !args.hit) return { carrying: null, fromWorn: false, event: null, itemId: args.carrying };
+      return { carrying: null, fromWorn: false, event: 'remove', itemId: args.carrying };
+    }
     return args.onFace
-      ? { carrying: null, event: 'wear', itemId: args.carrying }
-      : { carrying: null, event: 'drop', itemId: args.carrying };
+      ? { carrying: null, fromWorn: false, event: 'wear', itemId: args.carrying }
+      : { carrying: null, fromWorn: false, event: 'drop', itemId: args.carrying };
   }
-  if (closed && args.hit) return { carrying: args.hit, event: 'grab', itemId: args.hit };
-  return { carrying: null, event: null, itemId: null };
+  if (closed && args.wornHit) return { carrying: args.wornHit, fromWorn: true, event: 'grab', itemId: args.wornHit };
+  if (closed && args.hit) return { carrying: args.hit, fromWorn: false, event: 'grab', itemId: args.hit };
+  return { carrying: null, fromWorn: false, event: null, itemId: null };
 }

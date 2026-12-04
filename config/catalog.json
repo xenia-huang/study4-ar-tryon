@@ -214,7 +214,9 @@
         0.5,
         0.62
       ],
-      "assetColor": "#1c1c1c"
+      "assetColor": "#1c1c1c",
+      "brim": 0.96,
+      "wearScale": 1.15
     },
     {
       "id": "hat-fedora",
@@ -242,7 +244,9 @@
         0.5,
         0.58
       ],
-      "assetColor": "#6a6868"
+      "assetColor": "#6a6868",
+      "brim": 0.96,
+      "wearScale": 1.32
     },
     {
       "id": "hat-beanie",
@@ -270,7 +274,9 @@
         0.5,
         0.84
       ],
-      "assetColor": "#1b4d32"
+      "assetColor": "#1b4d32",
+      "brim": 0.97,
+      "wearScale": 1.02
     },
     {
       "id": "hat-bucket",
@@ -298,7 +304,9 @@
         0.5,
         0.46
       ],
-      "assetColor": "#1a2744"
+      "assetColor": "#1a2744",
+      "brim": 0.95,
+      "wearScale": 1.28
     },
     {
       "id": "hat-western",
@@ -326,7 +334,9 @@
         0.5,
         0.48
       ],
-      "assetColor": "#6b3e28"
+      "assetColor": "#6b3e28",
+      "brim": 0.95,
+      "wearScale": 1.32
     },
     {
       "id": "hat-beret",
@@ -354,7 +364,9 @@
         0.5,
         0.8
       ],
-      "assetColor": "#6b3a22"
+      "assetColor": "#6b3a22",
+      "brim": 0.96,
+      "wearScale": 1.18
     }
   ]
 }
