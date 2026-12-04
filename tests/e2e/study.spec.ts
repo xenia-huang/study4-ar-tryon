@@ -489,6 +489,39 @@ async function sampleMirror(page: Page, x: number, y: number, w: number, h: numb
   }, { x, y, w, h });
 }
 
+test('new product photos show on the rails and on the face', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'photos', cond: 'IH', storeMs: '300000' }));
+  await practice(page);
+  await page.screenshot({ path: `${shots}/photos-rails.png` });
+  await pinchShelf(page, 'sunglass-aviator', 0.02);
+  await releaseHand(page);
+  await pinchShelf(page, 'hat-beret', 0.02);
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-look]')).toContainText('Aviator');
+  await expect(page.locator('[data-look]')).toContainText('Beret');
+  await expect(page.locator('[data-look]')).toContainText('Brown');
+  await page.screenshot({ path: `${shots}/photos-worn.png` });
+
+  await pinchShelf(page, 'sunglass-oversized', 0.02);
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-look]')).toContainText('Black');
+  const black = await sampleMirror(page, 0.3, 0.34, 0.4, 0.18);
+  await page.screenshot({ path: `${shots}/photos-oversized-before.png` });
+  await pinchControl(page, '[data-swatch="sunglass-oversized|1"]');
+  await page.evaluate(() => window.__study4.setHand(null));
+  await frames(page);
+  await expect(page.locator('[data-look]')).toContainText('Tortoise');
+  const tortoise = await sampleMirror(page, 0.3, 0.34, 0.4, 0.18);
+  expect(tortoise.r).toBeGreaterThan(black.r + 12);
+  expect(tortoise.r).toBeGreaterThan(tortoise.b + 8);
+  await page.screenshot({ path: `${shots}/photos-oversized-tortoise.png` });
+});
+
 test('posts the full log when embedded', async ({ page }) => {
   await page.goto('/');
   await page.setContent(`<iframe id="frame" style="width:1440px;height:900px" src="${url({ pid: 'frame1', cond: 'IH', storeMs: '2000' }).replace(/^\//, 'http://127.0.0.1:4173/')}"></iframe>`);

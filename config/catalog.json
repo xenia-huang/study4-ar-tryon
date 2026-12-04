@@ -9,17 +9,20 @@
         {
           "id": "gold",
           "label": "Gold",
-          "hex": "#c6a15b"
+          "hex": "#c6a15b",
+          "lens": "#3e6b45"
         },
         {
           "id": "silver",
           "label": "Silver",
-          "hex": "#d5dbe0"
+          "hex": "#d5dbe0",
+          "lens": "#7a868c"
         },
         {
           "id": "black",
           "label": "Black metal",
-          "hex": "#2c2c2c"
+          "hex": "#2c2c2c",
+          "lens": "#1c2420"
         }
       ],
       "anchor": [
@@ -37,24 +40,27 @@
         {
           "id": "black",
           "label": "Black",
-          "hex": "#242424"
+          "hex": "#1a1a1a",
+          "lens": "#2c343c"
         },
         {
           "id": "tortoise",
           "label": "Tortoise",
-          "hex": "#8a5a32"
+          "hex": "#8a5a32",
+          "lens": "#6b4428"
         },
         {
           "id": "grey",
           "label": "Grey",
-          "hex": "#8d9096"
+          "hex": "#8d9096",
+          "lens": "#5e6268"
         }
       ],
       "anchor": [
         0.5,
-        0.5
+        0.48
       ],
-      "assetColor": "#242424"
+      "assetColor": "#1a1a1a"
     },
     {
       "id": "sunglass-round",
@@ -65,17 +71,20 @@
         {
           "id": "tortoise",
           "label": "Tortoise",
-          "hex": "#8a5a32"
+          "hex": "#8a5a32",
+          "lens": "#6b4428"
         },
         {
           "id": "black",
           "label": "Black",
-          "hex": "#242424"
+          "hex": "#242424",
+          "lens": "#2c343c"
         },
         {
           "id": "grey",
           "label": "Grey",
-          "hex": "#8d9096"
+          "hex": "#8d9096",
+          "lens": "#5e6268"
         }
       ],
       "anchor": [
@@ -93,24 +102,27 @@
         {
           "id": "black",
           "label": "Black",
-          "hex": "#242424"
+          "hex": "#1c1c1c",
+          "lens": "#2c343c"
         },
         {
           "id": "tortoise",
           "label": "Tortoise",
-          "hex": "#8a5a32"
+          "hex": "#8a5a32",
+          "lens": "#6b4428"
         },
         {
           "id": "grey",
           "label": "Grey",
-          "hex": "#8d9096"
+          "hex": "#8d9096",
+          "lens": "#5e6268"
         }
       ],
       "anchor": [
         0.5,
-        0.48
+        0.46
       ],
-      "assetColor": "#242424"
+      "assetColor": "#1c1c1c"
     },
     {
       "id": "sunglass-sport",
@@ -121,24 +133,27 @@
         {
           "id": "blue",
           "label": "Blue mirror",
-          "hex": "#3a4c5e"
+          "hex": "#0186ee",
+          "lens": "#0a6ec4"
         },
         {
           "id": "black",
           "label": "Black",
-          "hex": "#1a1c1f"
+          "hex": "#1a1c1f",
+          "lens": "#3a4450"
         },
         {
           "id": "silver",
           "label": "Silver mirror",
-          "hex": "#d5dde4"
+          "hex": "#d5dde4",
+          "lens": "#9eb0c0"
         }
       ],
       "anchor": [
         0.5,
-        0.52
+        0.5
       ],
-      "assetColor": "#3a4c5e"
+      "assetColor": "#0186ee"
     },
     {
       "id": "sunglass-oversized",
@@ -149,24 +164,27 @@
         {
           "id": "black",
           "label": "Black",
-          "hex": "#242424"
+          "hex": "#1a1a1a",
+          "lens": "#3a4048"
         },
         {
           "id": "tortoise",
           "label": "Tortoise",
-          "hex": "#8a5a32"
+          "hex": "#8a5a32",
+          "lens": "#6b4428"
         },
         {
           "id": "grey",
           "label": "Grey",
-          "hex": "#8d9096"
+          "hex": "#8d9096",
+          "lens": "#6a6e74"
         }
       ],
       "anchor": [
         0.5,
         0.5
       ],
-      "assetColor": "#242424"
+      "assetColor": "#1a1a1a"
     }
   ],
   "hats": [
@@ -179,7 +197,7 @@
         {
           "id": "black",
           "label": "Black",
-          "hex": "#2a2a2a"
+          "hex": "#1c1c1c"
         },
         {
           "id": "khaki",
@@ -196,7 +214,7 @@
         0.5,
         0.62
       ],
-      "assetColor": "#2a2a2a"
+      "assetColor": "#1c1c1c"
     },
     {
       "id": "hat-fedora",
@@ -207,7 +225,7 @@
         {
           "id": "gray",
           "label": "Gray",
-          "hex": "#8d98a3"
+          "hex": "#6a6868"
         },
         {
           "id": "black",
@@ -224,7 +242,7 @@
         0.5,
         0.58
       ],
-      "assetColor": "#8d98a3"
+      "assetColor": "#6a6868"
     },
     {
       "id": "hat-beanie",
@@ -235,7 +253,7 @@
         {
           "id": "green",
           "label": "Green",
-          "hex": "#2f6a4a"
+          "hex": "#1b4d32"
         },
         {
           "id": "grey",
@@ -250,9 +268,9 @@
       ],
       "anchor": [
         0.5,
-        0.86
+        0.84
       ],
-      "assetColor": "#2f6a4a"
+      "assetColor": "#1b4d32"
     },
     {
       "id": "hat-bucket",
@@ -263,7 +281,7 @@
         {
           "id": "navy",
           "label": "Navy",
-          "hex": "#3a4a5c"
+          "hex": "#1a2744"
         },
         {
           "id": "khaki",
@@ -280,7 +298,7 @@
         0.5,
         0.46
       ],
-      "assetColor": "#3a4a5c"
+      "assetColor": "#1a2744"
     },
     {
       "id": "hat-western",
@@ -291,7 +309,7 @@
         {
           "id": "brown",
           "label": "Brown",
-          "hex": "#7a5132"
+          "hex": "#6b3e28"
         },
         {
           "id": "tan",
@@ -306,9 +324,9 @@
       ],
       "anchor": [
         0.5,
-        0.5
+        0.48
       ],
-      "assetColor": "#7a5132"
+      "assetColor": "#6b3e28"
     },
     {
       "id": "hat-beret",
@@ -317,14 +335,14 @@
       "asset": "assets/products/hat-beret.png",
       "colors": [
         {
+          "id": "brown",
+          "label": "Brown",
+          "hex": "#6b3a22"
+        },
+        {
           "id": "black",
           "label": "Black",
           "hex": "#2a2a2a"
-        },
-        {
-          "id": "brown",
-          "label": "Brown",
-          "hex": "#7a5132"
         },
         {
           "id": "burgundy",
@@ -334,9 +352,9 @@
       ],
       "anchor": [
         0.5,
-        0.78
+        0.8
       ],
-      "assetColor": "#2a2a2a"
+      "assetColor": "#6b3a22"
     }
   ]
 }
