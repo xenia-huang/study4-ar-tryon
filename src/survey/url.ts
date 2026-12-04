@@ -45,7 +45,8 @@ export function parseInbound(href: string, expectedKeySha256: string, providedKe
     handoffMs: clamp(num('handoffMs'), 200, 120000),
     clipsMs: clamp(num('clipsMs'), 1000, 120000),
     stableMs: clamp(num('stableMs'), 0, 10000),
-    partnerMode: q.get('partner') === 'live' ? 'live' : 'scripted',
+    // Joint conditions use a live two-person room unless the URL asks for the scripted partner.
+    partnerMode: q.get('partner') === 'scripted' ? 'scripted' : 'live',
     room: sanitizeRoom(q.get('room')),
     signal: researcher && q.get('signal') === 'local' ? 'local' : 'peerjs',
     seat: q.get('seat') === 'host' ? 'host' : q.get('seat') === 'guest' ? 'guest' : null,
@@ -141,4 +142,18 @@ export function postMessageTarget(returnUrl: string | null): string {
   } catch {
     return '*';
   }
+}
+
+/**
+ * Link the first participant sends to their partner: same condition, room and return URL,
+ * a second participant id (pid + "-b"), and no fixed seat.
+ */
+export function partnerShareLink(href: string, room: string): string {
+  const url = new URL(href);
+  const pid = url.searchParams.get('pid') ?? '';
+  url.searchParams.set('room', room);
+  url.searchParams.set('partner', 'live');
+  url.searchParams.delete('seat');
+  if (pid) url.searchParams.set('pid', /-b$/.test(pid) ? pid : `${pid.slice(0, 62)}-b`);
+  return url.toString();
 }

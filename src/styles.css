@@ -148,7 +148,14 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .float-side.left { left: 5.5%; }
 .float-side.right { right: 5.5%; }
+.float-side { grid-template-rows: minmax(0, 1fr) auto; gap: 6px; }
 .float-side .grid { height: 100%; grid-template-columns: 1fr; grid-template-rows: repeat(6, minmax(0, 1fr)); }
+/* Color swatches at the bottom of each rail. Always present so the products never shift. */
+.rail-colors { min-height: 40px; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.82); border-radius: 14px; padding: 4px 6px; pointer-events: auto; }
+.rail-colors .swatch-row { gap: 6px; flex-wrap: nowrap; }
+.rail-colors .swatch { width: 28px; height: 28px; flex: none; }
+.rail-colors .swatch-row span { font-size: 11px; }
+.rail-colors-empty { font-size: 11px; color: var(--inkSoft); }
 .float-side .item { background: rgba(255, 255, 255, 0.82); min-height: 0; }
 .float-side .item canvas { max-height: none; height: 100%; }
 .float-effects {
@@ -164,9 +171,10 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .emoji-bar.float-emoji {
   position: absolute;
   left: auto;
-  right: 1.5%;
+  /* Centered under the hat rail (right 5.5%, width 18%). */
+  right: 14.5%;
   bottom: 3%;
-  transform: none;
+  transform: translateX(50%);
   z-index: 4;
   display: flex;
   gap: 6px;
@@ -213,8 +221,6 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 /* Tutorial card: never clip the Continue button; keep it compact and clear of the color picker. */
 .is-practice .hud-bar { max-height: none; overflow: visible; width: 300px; }
 .is-practice .hud-bar :is(.your-look, .lighting, .gesture-legend) { display: none; }
-.is-practice .color-picker { bottom: calc(4.5% + 190px); }
-.is-practice .remove-chips { bottom: calc(4.5% + 290px); }
 .hud-bar .brand { font-size: 16px; }
 .hud-bar .prompt, .hud-bar .step-body, .hud-bar .joint { background: transparent; padding: 0; font-size: 13px; }
 .partner.pip {
@@ -268,10 +274,14 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .speaking[hidden] { display: none !important; }
 .live-status { font-size: 13px; font-weight: 750; }
 .live-link { font-size: 12px; word-break: break-all; user-select: all; }
+.live-room { font-size: 13px; }
+.live-share { display: grid; gap: 6px; background: white; border-radius: 12px; padding: 8px 10px; margin-top: 4px; }
+.live-share[hidden] { display: none !important; }
+.live-copy { justify-self: start; border: 0; border-radius: 999px; padding: 6px 14px; background: var(--accent, #c76b2a); color: white; font-weight: 700; pointer-events: auto; }
 .partner.pip .toast,
 .partner.pip .match,
 .partner.pip .float-emoji { position: static; margin-top: 4px; }
-.item.is-hover, .effect-control.is-hover, .emoji.is-hover { outline: 3px solid var(--select); }
+.item.is-hover, .effect-control.is-hover, .emoji.is-hover, [data-press].is-hover, .swatch.is-hover { outline: 3px solid var(--select); }
 .effect-control { position: relative; }
 .step-ring {
   position: absolute;
@@ -350,39 +360,8 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .store[data-light="bright"] { --ambience: rgba(255, 244, 210, 0.55); }
 .store .mirror { box-shadow: inset 0 0 90px 36px var(--ambience, transparent); }
 .gesture-legend { font-size: 11px; color: var(--inkSoft); line-height: 1.3; }
-.remove-chips {
-  position: absolute;
-  left: 21%;
-  bottom: 34%;
-  z-index: 4;
-  display: flex;
-  gap: 8px;
-}
-.remove-chips[hidden] { display: none !important; }
-.remove-chip {
-  background: white;
-  border: 0;
-  border-radius: 999px;
-  min-height: 36px;
-  padding: 6px 12px;
-  font-weight: 750;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.16);
-}
-.color-picker {
-  position: absolute;
-  left: 21%;
-  bottom: 20%;
-  z-index: 4;
-  background: rgba(255, 248, 240, 0.86);
-  border-radius: 16px;
-  padding: 6px 8px;
-  display: grid;
-  gap: 4px;
-  pointer-events: auto;
-}
-.color-picker[hidden] { display: none !important; }
 .swatch-row { display: flex; align-items: center; gap: 6px; }
-.swatch-row span { font-size: 12px; font-weight: 700; }
+.swatch-row span { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .swatch {
   width: 34px;
   height: 34px;

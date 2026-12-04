@@ -32,7 +32,7 @@ import {
   wearSlot,
   type StoreState,
 } from '../store/state';
-import { buildHandoffUrl, isValidPid, postMessageTarget, type SummaryParams } from '../survey/url';
+import { buildHandoffUrl, isValidPid, partnerShareLink, postMessageTarget, type SummaryParams } from '../survey/url';
 import { advanceWebcamGate, freshWebcamGate, type WebcamGate } from './webcamGate';
 import { LossClock } from '../tracking/loss';
 import { Tracker, type TrackFrame } from '../tracking/tracker';
@@ -123,6 +123,7 @@ export class Session {
   private swallowPinch = false;
   private effectClock: EffectClock = freshEffectClock();
   private swatchSig = '';
+  private shareLink = '';
   private pending: PendingEffect[] = [];
   private lastBasic = new Map<string, number>();
   private reactiveTimers = new Map<string, number>();
@@ -173,6 +174,7 @@ export class Session {
     this.handClock = new LossClock(0);
     this.rand = mulberry32(hashSeed(pid));
     const liveRoom = this.plan.participation === 'joint' && inbound.partnerMode === 'live';
+    this.shareLink = liveRoom && inbound.room && typeof location !== 'undefined' ? partnerShareLink(location.href, inbound.room) : '';
     this.partner = liveRoom
       ? new LivePartner()
       : createPartner(this.plan.participation, config.script.actions, (action) => this.onScript(action));
@@ -181,7 +183,7 @@ export class Session {
         room: inbound.room,
         signal: inbound.signal,
         seat: inbound.seat,
-        shareLink: typeof location !== 'undefined' ? location.href : '',
+        shareLink: this.shareLink,
         onStatus: (status) => {
           this.liveStatus = status;
           if (status.state === 'connected') this.publishLook();
@@ -376,6 +378,7 @@ export class Session {
     else if (id === 'download-log') this.downloadLog(false);
     else if (id === 'continue-survey' && this.handoffUrl) location.replace(this.handoffUrl);
     else if (id === 'end-store') this.endStore('researcher');
+    else if (button?.dataset.copyLink) void this.copyShareLink(button);
     else if (button?.dataset.emoji) this.sendEmoji(button.dataset.emoji);
     else if (button?.dataset.remove === 'sunglasses' || button?.dataset.remove === 'hats') this.removeWorn(button.dataset.remove, 'chip');
     else if (button?.dataset.mic != null) this.toggleMic();
@@ -613,8 +616,16 @@ export class Session {
 
   private noteTutorial(gesture: GestureName | 'effect', hand?: GestureEvent['hand']): void {
     const step = this.config.copy.tutorialSteps[this.tutorialIndex];
-    if (!step || step.gesture !== gesture) return;
     const catalog = this.config.catalog;
+    // Color and lighting respond on every raise at any tutorial step; only the matching step counts as practiced.
+    if (!step || step.gesture !== gesture) {
+      // On the effect step a raise is the effect's confirm, not a color/light change.
+      if (step?.gesture === 'effect') return;
+      if (gesture === 'one_hand') this.practiceColor(hand);
+      if (gesture === 'two_hands') applyIntent(this.practiceState, lightingIntent(this.practiceState, this.config.session), catalog);
+      if (gesture === 'swipe') applyIntent(this.practiceState, browseIntent(this.practiceState, catalog, this.practiceState.focus, 'next'), catalog);
+      return;
+    }
     if (gesture === 'swipe') {
       applyIntent(this.practiceState, browseIntent(this.practiceState, catalog, this.practiceState.focus, 'next'), catalog);
     }
@@ -625,19 +636,7 @@ export class Session {
       }
       this.suppressPinchFallback = false;
     }
-    if (gesture === 'one_hand') {
-      // Left hand colors the sunglasses, right hand colors the hat. Practice puts one on if that rail is empty.
-      const rail = railForHand(hand);
-      if (!this.practiceState.worn[rail]) {
-        const id = selectedId(this.practiceState, catalog, rail);
-        applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
-      }
-      const color = colorIntentForRail(this.practiceState, catalog, rail);
-      if (!color.noop) {
-        applyIntent(this.practiceState, color, catalog);
-        this.logColor(color.itemId ?? '', color.from ?? '', color.to ?? '', 'raise_hand');
-      }
-    }
+    if (gesture === 'one_hand') this.practiceColor(hand);
     if (gesture === 'two_hands') applyIntent(this.practiceState, lightingIntent(this.practiceState, this.config.session), catalog);
     this.tutorialOk[this.tutorialIndex] = true;
     this.log.push(performance.now(), { type: 'tutorial_gesture_ok', actor: 'participant', gesture });
@@ -651,6 +650,21 @@ export class Session {
     }
     this.tutok = this.tutorialOk.every(Boolean);
     this.renderTutorialStep(true);
+  }
+
+  /** Left hand colors the sunglasses, right hand colors the hat. Practice puts one on if that rail is empty. */
+  private practiceColor(hand?: GestureEvent['hand']): void {
+    const catalog = this.config.catalog;
+    const rail = railForHand(hand);
+    if (!this.practiceState.worn[rail]) {
+      const id = selectedId(this.practiceState, catalog, rail);
+      applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
+    }
+    const color = colorIntentForRail(this.practiceState, catalog, rail);
+    if (!color.noop) {
+      applyIntent(this.practiceState, color, catalog);
+      this.logColor(color.itemId ?? '', color.from ?? '', color.to ?? '', 'raise_hand');
+    }
   }
 
   private finishTutorial(): void {
@@ -705,6 +719,7 @@ export class Session {
   }
 
   private mountChrome(mode: 'store' | 'practice'): void {
+    this.swatchSig = '';
     const copy = this.config.copy;
     const session = this.config.session;
     const practice = mode === 'practice';
@@ -748,8 +763,8 @@ export class Session {
       <p class="check" data-check hidden>${esc(copy.tutorialDone)}</p>
       <div class="help" data-help hidden><p>${esc(copy.tutorialHelp)}</p></div>
       <div class="practice-actions">
-        <button type="button" class="primary" id="tutorial-next" disabled>${esc(copy.continue)}</button>
-        <button type="button" class="ghost" id="tutorial-skip" hidden>${esc(copy.continueAnyway)}</button>
+        <button type="button" class="primary" id="tutorial-next" data-press="tutorial-next" disabled>${esc(copy.continue)}</button>
+        <button type="button" class="ghost" id="tutorial-skip" data-press="tutorial-skip" hidden>${esc(copy.continueAnyway)}</button>
       </div>` : `
       <span class="timer" data-timer>5:00</span>
       <p class="prompt" data-prompt></p>
@@ -760,8 +775,8 @@ export class Session {
         <div class="fx fx-spot"></div>
         <div class="fx fx-window"></div>
         <div class="fx fx-lights"></div>
-        <section class="rail float-side left" data-rail="sunglasses"><div class="grid">${items('sunglasses')}</div></section>
-        <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div></section>
+        <section class="rail float-side left" data-rail="sunglasses"><div class="grid">${items('sunglasses')}</div><div class="rail-colors" data-rail-colors="sunglasses"></div></section>
+        <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div><div class="rail-colors" data-rail-colors="hats"></div></section>
         <p class="arm-banner" data-arm hidden></p>
         <div class="effect-controls float-effects" data-effect-cues>
           ${effectChip('spotlight', 'Spotlight')}
@@ -769,17 +784,12 @@ export class Session {
           ${effectChip('light_show', 'Light show')}
         </div>
         ${emoji}
-        <div class="remove-chips" data-removes hidden></div>
-        <div class="color-picker" data-colors hidden>
-          <p data-color-caption>Color</p>
-          <div data-swatches></div>
-        </div>
         <div class="hud-bar">
           <p class="brand">${esc(this.config.brand.name)}</p>
           ${task}
           <p class="your-look" data-target="look"><span data-look></span></p>
           <p class="lighting" data-lighting></p>
-          <p class="gesture-legend">Swipe browses · Pinch tries on · Drag a worn item off, or tap ×, to remove it · Left hand: glasses color · Right hand: hat color · Both hands light</p>
+          <p class="gesture-legend">Swipe browses · Pinch tries on · Drag a worn item off to remove it · Left hand: glasses color · Right hand: hat color · Both hands light</p>
           ${practice ? '' : `<button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>`}
           <p data-clip-msg></p>
           <div data-discards></div>
@@ -1482,7 +1492,6 @@ export class Session {
     if (lost) lost.hidden = faceOk;
     this.markShelf(this.storeState);
     this.paintSwatches(this.storeState);
-    this.paintRemoves(this.storeState);
     this.paintPartnerEffect();
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
@@ -1512,14 +1521,7 @@ export class Session {
       node.classList.toggle('is-selected', state.focus === rail && selectedId(state, this.config.catalog, rail) === id);
       node.classList.toggle('is-worn', state.worn[rail] === id);
     });
-    for (const rail of ['sunglasses', 'hats'] as const) {
-      const grid = this.shell.stage.querySelector(`[data-rail="${rail}"] .grid`);
-      if (!grid) continue;
-      const selected = selectedId(state, this.config.catalog, rail);
-      const nodes = [...grid.children] as HTMLElement[];
-      const at = nodes.findIndex((node) => node.dataset.itemId === selected);
-      if (at > 0) nodes.slice(at).concat(nodes.slice(0, at)).forEach((node) => grid.appendChild(node));
-    }
+    // Products keep their catalog order; only the highlight moves.
   }
 
   private syncPractice(): void {
@@ -1535,7 +1537,6 @@ export class Session {
     const look = this.q('[data-look]');
     if (look) look.textContent = lookText(state, this.config.catalog, this.config.copy.yourLookEmpty);
     this.paintSwatches(state);
-    this.paintRemoves(state);
     const oval = this.q<HTMLElement>('.stage-oval');
     if (oval) oval.style.background = light.stage;
     this.markShelf(state);
@@ -1729,7 +1730,7 @@ export class Session {
     const px = stage.left + point.x * stage.width;
     const py = stage.top + point.y * stage.height;
     const pad = 16;
-    this.shell.stage.querySelectorAll<HTMLElement>('[data-item-id], [data-effect], [data-emoji]').forEach((node) => {
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-item-id], [data-effect], [data-emoji], [data-press], [data-swatch]').forEach((node) => {
       const rect = node.getBoundingClientRect();
       const on = px >= rect.left - pad && px <= rect.right + pad && py >= rect.top - pad && py <= rect.bottom + pad;
       node.classList.toggle('is-hover', on);
@@ -1947,9 +1948,15 @@ export class Session {
     const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
     const removeHit = point ? this.hitData(point, '[data-remove]', 'remove') : null;
     const micHit = point ? this.hitData(point, '[data-mic]', 'mic') : null;
+    // Pinch presses the tutorial's Continue / Continue anyway, so the whole flow works by hand.
+    const pressHit = point ? this.hitData(point, '[data-press]:not([hidden]):not([disabled])', 'press') : null;
     let blocked = false;
     if (justClosed && !this.carrying) {
-      if (swatchHit) {
+      if (pressHit) {
+        this.q<HTMLButtonElement>(`#${pressHit}`)?.click();
+        this.suppressPinchFallback = true;
+        blocked = true;
+      } else if (swatchHit) {
         const [itemId, indexText] = swatchHit.split('|');
         this.chooseColor(itemId, Number(indexText));
         this.suppressPinchFallback = true;
@@ -2043,33 +2050,28 @@ export class Session {
     });
   }
 
+  /** Color swatches sit at the bottom of each rail: sunglasses colors under the sunglasses, hat colors under the hats. */
   private paintSwatches(state: StoreState): void {
-    const box = this.q('[data-colors]');
-    const swatches = this.q('[data-swatches]');
-    if (!box || !swatches) return;
     const sig = `${state.worn.sunglasses ?? ''}|${state.worn.hats ?? ''}|${JSON.stringify(state.colorIndex)}`;
-    if (sig === this.swatchSig && !box.hidden) return;
+    if (sig === this.swatchSig) return;
     this.swatchSig = sig;
-    const worn = [state.worn.sunglasses, state.worn.hats]
-      .map((id) => itemById(this.config.catalog, id))
-      .filter((item): item is NonNullable<typeof item> => !!item);
-    box.hidden = worn.length === 0;
-    if (!worn.length) {
-      swatches.innerHTML = '';
-      return;
-    }
-    swatches.innerHTML = worn.map((item) => {
+    for (const rail of ['sunglasses', 'hats'] as const) {
+      const box = this.q<HTMLElement>(`[data-rail-colors="${rail}"]`);
+      if (!box) continue;
+      const item = itemById(this.config.catalog, state.worn[rail]);
+      if (!item) {
+        box.innerHTML = `<span class="rail-colors-empty">${rail === 'sunglasses' ? 'Left hand: color' : 'Right hand: color'}</span>`;
+        continue;
+      }
       const index = state.colorIndex[item.id] ?? 0;
       const buttons = item.colors.map((color, colorIndex) => {
         const background = color.lens
           ? `linear-gradient(135deg, ${color.hex} 50%, ${color.lens} 50%)`
           : color.hex;
-        return `
-        <button type="button" class="swatch${colorIndex === index ? ' is-on' : ''}" data-swatch="${esc(item.id)}|${colorIndex}" style="background:${esc(background)}" aria-label="${esc(item.name)} ${esc(color.label)}"></button>`;
+        return `<button type="button" class="swatch${colorIndex === index ? ' is-on' : ''}" data-swatch="${esc(item.id)}|${colorIndex}" style="background:${esc(background)}" aria-label="${esc(item.name)} ${esc(color.label)}"></button>`;
       }).join('');
-      const name = item.colors[index]?.label ?? '';
-      return `<div class="swatch-row">${buttons}<span>${esc(item.name)} · ${esc(name)}</span></div>`;
-    }).join('');
+      box.innerHTML = `<div class="swatch-row">${buttons}<span>${esc(item.colors[index]?.label ?? '')}</span></div>`;
+    }
   }
 
   private removeWorn(slot: 'sunglasses' | 'hats', method: 'drag' | 'chip'): void {
@@ -2087,18 +2089,6 @@ export class Session {
     if (this.phase === 'store') this.syncStore();
     else this.syncPractice();
     this.publishLook();
-  }
-
-  private paintRemoves(state: StoreState): void {
-    const box = this.q<HTMLElement>('[data-removes]');
-    if (!box) return;
-    const slots = (['sunglasses', 'hats'] as const).filter((slot) => state.worn[slot]);
-    const sig = slots.join(',');
-    if (box.dataset.sig === sig) return;
-    box.dataset.sig = sig;
-    box.hidden = slots.length === 0;
-    const label = { sunglasses: 'Glasses', hats: 'Hat' };
-    box.innerHTML = slots.map((slot) => `<button type="button" class="remove-chip" data-remove="${slot}">× ${label[slot]}</button>`).join('');
   }
 
   private wearCarried(itemId: string): void {
@@ -2216,12 +2206,13 @@ export class Session {
 
   private liveBanner(): string {
     if (!this.liveCopy) return '';
-    return `<div class="live-banner"><p data-live-status></p><p class="live-link" data-live-link></p></div>`;
+    const room = this.inbound.room ? `<p class="live-room">Room <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max</p>` : '';
+    return `<div class="live-banner"><p data-live-status></p>${room}<div class="live-share" data-live-share hidden><p class="live-link" data-live-link></p><button type="button" class="live-copy" data-copy-link="1">Copy link</button></div></div>`;
   }
 
   private liveStatusText(): string {
     if (!this.liveCopy) return '';
-    if (this.liveStatus.state === 'waiting') return 'Waiting for partner… share this link';
+    if (this.liveStatus.state === 'waiting') return 'Waiting for your partner. Send them this link:';
     if (this.liveStatus.state === 'connecting') return 'Connecting…';
     if (this.liveStatus.state === 'connected') return 'Connected';
     if (this.liveStatus.state === 'reconnecting') return 'Partner disconnected. Reconnecting…';
@@ -2229,9 +2220,25 @@ export class Session {
     return this.liveStatus.message;
   }
 
+  private async copyShareLink(button: HTMLButtonElement): Promise<void> {
+    if (!this.shareLink) return;
+    try {
+      await navigator.clipboard.writeText(this.shareLink);
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Select the link and copy it';
+    }
+    window.setTimeout(() => { button.textContent = 'Copy link'; }, 2000);
+  }
+
   private paintLiveStatus(): void {
     const text = this.liveStatusText();
-    const link = this.liveStatus.state === 'waiting' ? this.liveStatus.link : '';
+    // Show the partner link until the room is full or connected.
+    const open = this.liveStatus.state !== 'connected' && this.liveStatus.state !== 'full' && this.liveStatus.state !== 'error';
+    const link = open ? this.shareLink : '';
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-live-share]').forEach((node) => {
+      node.hidden = !link;
+    });
     this.shell.stage.querySelectorAll<HTMLElement>('[data-live-status]').forEach((node) => {
       node.hidden = !text;
       node.textContent = text;

@@ -237,7 +237,7 @@ Not implemented, on purpose, so this baseline stays high PSC:
 - Applying `responseDelayMs`, `locationJitterPx`, or `consistency`. The only place that should grow is `applyPsc` in `src/psc/pipeline.ts`. It already receives the assigned profile's numbers, a seeded random function, and the intended action. `runAfterPscDelay` already waits when `delayMs` is greater than 0. This build always returns delay 0, jitter 0, and `consistent: true`.
 - Profiles B, C, and D as different experiences. Their numbers are in `config/psc.json`. `PB`, `PC`, and `PD` are refused so a pretest cannot silently run high PSC.
 - Yoked replay. There is no packaged donor. Export/import on the debug page only stores a file.
-- A live second participant is opt-in. Joint sessions stay on the scripted partner unless the URL has `partner=live` and `room`. The confirm window for Spotlight, Window display, and Light show is `effectWindowMs` in `config/gestures.json` (1 second for both conditions and for a live pair).
+- Joint sessions (JH, JL) open a live two-person room by default. A link without `room` gets a random room code; the first person sees a share link (pid + `-b`) with a Copy button, and a third person is told the room is full. Add `partner=scripted` to use the scripted partner instead. The confirm window for Spotlight, Window display, and Light show is `effectWindowMs` in `config/gestures.json` (1 second for both conditions and for a live pair).
 
 Also not in this build: GLB try-on (PNG/WebP catalog paths are drawn; `.glb` falls back to the built-in art), clothing, and a real brand. The placeholder brand is whatever `config/brand.json` says.
 

@@ -10,7 +10,7 @@ import { applyPsc, resolveSessionPsc } from '../../src/psc/pipeline';
 import { effectPoint, findMatch, reactiveDelayMs } from '../../src/effects/match';
 import { ClipBook } from '../../src/clips/book';
 import { LossClock } from '../../src/tracking/loss';
-import { buildHandoffUrl, parseInbound, summarySearchParams } from '../../src/survey/url';
+import { buildHandoffUrl, parseInbound, partnerShareLink, summarySearchParams } from '../../src/survey/url';
 import { createHash } from 'node:crypto';
 import { faceRoll, hatOrigin, tryOnPlacement } from '../../src/store/mirror';
 import { hitShelf, mirroredPinch, stepCarry } from '../../src/store/grab';
@@ -113,11 +113,22 @@ describe('survey url', () => {
     expect(inbound.sim).toBe(false);
     expect(inbound.storeMs).toBeNull();
     expect(inbound.returnUrl).toBe('https://survey.example/next?keep=1');
-    expect(inbound.partnerMode).toBe('scripted');
+    expect(inbound.partnerMode).toBe('live');
     expect(inbound.audio).toBeNull();
   });
 
-  it('keeps the scripted partner unless the URL asks for a live room', () => {
+  it('uses a live room for joint links unless the URL asks for the scripted partner', () => {
+    expect(parseInbound('https://study.example/?pid=abc&cond=JH&partner=scripted', 'hash').partnerMode).toBe('scripted');
+    const share = new URL(partnerShareLink('https://study.example/?pid=abc&cond=JH&seat=host&return=https%3A%2F%2Fs.example%2Fx', 'ab12cd'));
+    expect(share.searchParams.get('pid')).toBe('abc-b');
+    expect(share.searchParams.get('room')).toBe('ab12cd');
+    expect(share.searchParams.get('partner')).toBe('live');
+    expect(share.searchParams.get('seat')).toBeNull();
+    expect(share.searchParams.get('return')).toBe('https://s.example/x');
+    expect(new URL(partnerShareLink(share.toString(), 'ab12cd')).searchParams.get('pid')).toBe('abc-b');
+  });
+
+  it('reads a live room from the URL', () => {
     const live = parseInbound('https://study.example/?pid=abc&cond=JH&partner=live&room=ab12cd&audio=off', 'hash');
     expect(live.partnerMode).toBe('live');
     expect(live.room).toBe('ab12cd');
