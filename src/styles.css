@@ -164,9 +164,10 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .emoji-bar.float-emoji {
   position: absolute;
   left: auto;
-  right: 1.5%;
+  /* Centered under the hat rail (right 5.5%, width 18%). */
+  right: 14.5%;
   bottom: 3%;
-  transform: none;
+  transform: translateX(50%);
   z-index: 4;
   display: flex;
   gap: 6px;
@@ -213,8 +214,6 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 /* Tutorial card: never clip the Continue button; keep it compact and clear of the color picker. */
 .is-practice .hud-bar { max-height: none; overflow: visible; width: 300px; }
 .is-practice .hud-bar :is(.your-look, .lighting, .gesture-legend) { display: none; }
-.is-practice .color-picker { bottom: calc(4.5% + 190px); }
-.is-practice .remove-chips { bottom: calc(4.5% + 290px); }
 .hud-bar .brand { font-size: 16px; }
 .hud-bar .prompt, .hud-bar .step-body, .hud-bar .joint { background: transparent; padding: 0; font-size: 13px; }
 .partner.pip {
@@ -352,8 +351,9 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .gesture-legend { font-size: 11px; color: var(--inkSoft); line-height: 1.3; }
 .remove-chips {
   position: absolute;
-  left: 21%;
-  bottom: 34%;
+  /* Sits just above the color picker, bottom center. */
+  left: max(calc(21% + 312px), calc(50% - 140px));
+  bottom: calc(3% + 104px);
   z-index: 4;
   display: flex;
   gap: 8px;
@@ -370,8 +370,10 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .color-picker {
   position: absolute;
-  left: 21%;
-  bottom: 20%;
+  /* Bottom center, kept clear of the store/tutorial card on the left. */
+  left: max(calc(21% + 312px), calc(50% - 140px));
+  bottom: 3%;
+  max-width: 280px;
   z-index: 4;
   background: rgba(255, 248, 240, 0.86);
   border-radius: 16px;
@@ -382,7 +384,7 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .color-picker[hidden] { display: none !important; }
 .swatch-row { display: flex; align-items: center; gap: 6px; }
-.swatch-row span { font-size: 12px; font-weight: 700; }
+.swatch-row span { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .swatch {
   width: 34px;
   height: 34px;

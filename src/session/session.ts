@@ -610,8 +610,16 @@ export class Session {
 
   private noteTutorial(gesture: GestureName | 'effect', hand?: GestureEvent['hand']): void {
     const step = this.config.copy.tutorialSteps[this.tutorialIndex];
-    if (!step || step.gesture !== gesture) return;
     const catalog = this.config.catalog;
+    // Color and lighting respond on every raise at any tutorial step; only the matching step counts as practiced.
+    if (!step || step.gesture !== gesture) {
+      // On the effect step a raise is the effect's confirm, not a color/light change.
+      if (step?.gesture === 'effect') return;
+      if (gesture === 'one_hand') this.practiceColor(hand);
+      if (gesture === 'two_hands') applyIntent(this.practiceState, lightingIntent(this.practiceState, this.config.session), catalog);
+      if (gesture === 'swipe') applyIntent(this.practiceState, browseIntent(this.practiceState, catalog, this.practiceState.focus, 'next'), catalog);
+      return;
+    }
     if (gesture === 'swipe') {
       applyIntent(this.practiceState, browseIntent(this.practiceState, catalog, this.practiceState.focus, 'next'), catalog);
     }
@@ -622,19 +630,7 @@ export class Session {
       }
       this.suppressPinchFallback = false;
     }
-    if (gesture === 'one_hand') {
-      // Left hand colors the sunglasses, right hand colors the hat. Practice puts one on if that rail is empty.
-      const rail = railForHand(hand);
-      if (!this.practiceState.worn[rail]) {
-        const id = selectedId(this.practiceState, catalog, rail);
-        applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
-      }
-      const color = colorIntentForRail(this.practiceState, catalog, rail);
-      if (!color.noop) {
-        applyIntent(this.practiceState, color, catalog);
-        this.logColor(color.itemId ?? '', color.from ?? '', color.to ?? '', 'raise_hand');
-      }
-    }
+    if (gesture === 'one_hand') this.practiceColor(hand);
     if (gesture === 'two_hands') applyIntent(this.practiceState, lightingIntent(this.practiceState, this.config.session), catalog);
     this.tutorialOk[this.tutorialIndex] = true;
     this.log.push(performance.now(), { type: 'tutorial_gesture_ok', actor: 'participant', gesture });
@@ -648,6 +644,21 @@ export class Session {
     }
     this.tutok = this.tutorialOk.every(Boolean);
     this.renderTutorialStep(true);
+  }
+
+  /** Left hand colors the sunglasses, right hand colors the hat. Practice puts one on if that rail is empty. */
+  private practiceColor(hand?: GestureEvent['hand']): void {
+    const catalog = this.config.catalog;
+    const rail = railForHand(hand);
+    if (!this.practiceState.worn[rail]) {
+      const id = selectedId(this.practiceState, catalog, rail);
+      applyIntent(this.practiceState, pinchIntent(this.practiceState, catalog, id), catalog);
+    }
+    const color = colorIntentForRail(this.practiceState, catalog, rail);
+    if (!color.noop) {
+      applyIntent(this.practiceState, color, catalog);
+      this.logColor(color.itemId ?? '', color.from ?? '', color.to ?? '', 'raise_hand');
+    }
   }
 
   private finishTutorial(): void {
