@@ -26,7 +26,7 @@ export type BlockReason =
   | 'timeout'
   | 'other';
 export type SessionStatus = 'complete' | 'incomplete' | 'blocked';
-export type ActionSource = 'solo' | 'joint' | 'two_step' | 'replay';
+export type ActionSource = 'solo' | 'joint' | 'replay';
 export type PoseName = 'idle' | 'wave' | 'swipe' | 'pinch' | 'one_up' | 'both_up';
 
 export interface Colorway {

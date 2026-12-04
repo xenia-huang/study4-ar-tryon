@@ -10,7 +10,7 @@ import { LiveLink, type LiveStatus } from '../partner/liveLink';
 import { remoteToLocalPerf, sharedPlayDate, type PartnerLook } from '../partner/protocol';
 import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
-import { confirmGesture, confirmLabel, confirmPhrase, effectTitle, freshEffectClock, soloStepPrompt, stepEffect, type EffectClock } from '../effects/activate';
+import { confirmLabel, effectTitle, freshEffectClock, stepEffect, type EffectInput, type EffectClock } from '../effects/activate';
 import { reactiveDelayMs, type PendingEffect } from '../effects/match';
 import { simLandmarks } from '../sim/face';
 import { paintCatalogIcon, paintCatalogItem } from '../store/drawItems';
@@ -80,12 +80,10 @@ export class Session {
   private remoteGestureWall = 0;
   private queuedEffects = new Set<string>();
   private micOn = true;
-  private attemptFromPartner = false;
   /** The chip pinch has opened, so the next close anywhere can confirm Window display. */
-  private confirmPinchOpened = false;
   private sawArmed = false;
   private missedUntil = 0;
-  private lastTriggered: { name: EffectName; source: 'joint' | 'two_step' } | null = null;
+  private lastTriggered: { name: EffectName; source: 'joint' | 'solo' } | null = null;
   private audioCtx: AudioContext | null = null;
   private speakingTimer = 0;
   private partnerLook: PartnerLook = { sunglasses: null, hats: null, colors: {} };
@@ -237,9 +235,10 @@ export class Session {
       viewport.appendChild(panel);
     }
     if (this.inbound.sim) {
-      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void; events: () => { type: string; name?: string; source?: string }[] } }).__study4 = {
+      (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void; partnerSelect: (name: EffectName) => void; events: () => { type: string; name?: string; source?: string }[] } }).__study4 = {
         setHand: (hand) => this.setSimHand(hand),
         partnerGesture: (gesture) => this.handleGesture({ gesture, actor: 'partner', hand: 'both', x: 0.7, y: 0.3 }),
+        partnerSelect: (name: EffectName) => this.applyEffectInput({ type: 'select', name, actor: 'partner' }),
         events: () => this.log.events,
       };
     }
@@ -699,7 +698,6 @@ export class Session {
     this.promptCursor = 0;
     this.pending = [];
     this.swallowPinch = false;
-    this.confirmPinchOpened = false;
     this.mountChrome('store');
     this.storeStartedPerf = performance.now();
     this.storeStartedAt = isoWithOffset();
@@ -917,9 +915,8 @@ export class Session {
       const fromSelection = gesture.actor === 'participant' && this.swallowPinch;
       if (gesture.actor === 'participant') this.swallowPinch = false;
       if (gesture.actor === 'participant' && this.link && !fromSelection) this.publishGesture('pinch');
-      const armed = this.effectArmed();
-      this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: gesture.actor === 'partner' ? 'partner' : 'participant' }, fromSelection);
-      if (this.suppressPinchFallback || fromSelection || armed === 'window_display') {
+      this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: gesture.actor === 'partner' ? 'partner' : 'participant' });
+      if (this.suppressPinchFallback || fromSelection) {
         this.suppressPinchFallback = false;
         return;
       }
@@ -937,9 +934,7 @@ export class Session {
       this.maybeReactive(gesture, false);
       return;
     }
-    const armed = this.effectArmed();
     this.applyEffectInput({ type: 'gesture', gesture: gesture.gesture, actor: gesture.actor === 'partner' ? 'partner' : 'participant' });
-    if (armed && (gesture.gesture === 'one_hand' || gesture.gesture === 'two_hands')) return;
     if (this.cooldownOk(gesture.actor, gesture.gesture, tMs)) {
       if (gesture.gesture === 'one_hand') {
         // Participant: left hand colors the sunglasses, right hand colors the hat. Scripted partner keeps the active item.
@@ -1737,66 +1732,38 @@ export class Session {
     });
   }
 
-  private effectArmed(): EffectName | null {
-    const attempt = this.effectClock.attempt;
-    if (!attempt) return null;
-    if (performance.now() - attempt.at > this.config.gestures.effectWindowMs) return null;
-    return attempt.name;
-  }
-
   private selectEffect(name: EffectName): void {
-    // Tutorial: effects only arm on the effect step; earlier steps never accept the confirm gesture.
+    // Tutorial: effects only work on the effect step.
     if (this.phase === 'tutorial' && this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture !== 'effect') return;
-    const pending = this.effectArmed();
     this.swallowPinch = true;
-    if (pending === name && confirmGesture(name) === 'pinch') {
-      this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: 'participant' });
-      this.publishGesture('pinch');
-      this.echoScriptedConfirm('pinch');
-      return;
-    }
-    this.attemptFromPartner = false;
-    this.confirmPinchOpened = false;
-    this.applyEffectInput({ type: 'select', name });
+    this.localGestureWall = Date.now();
+    this.applyEffectInput({ type: 'select', name, actor: 'participant' });
     if (this.link && this.phase === 'store') this.link.sendAttempt(name);
+    this.echoScriptedSelect(name);
   }
 
-  /** A second pinch confirms Window display even when it is not on the chip. */
-  private confirmAnywhere(): void {
-    this.confirmPinchOpened = false;
-    this.swallowPinch = true;
-    this.suppressPinchFallback = true;
-    this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: 'participant' });
-    this.publishGesture('pinch');
-    if (this.plan.participation === 'joint' && !this.link) this.echoScriptedConfirm('pinch');
-  }
-
-  /** The scripted partner completes the same confirm gesture inside the 1 second window. */
-  private echoScriptedConfirm(gesture: GestureName): void {
+  /** Scripted partner (no live room): pinches the same effect shortly after the participant, inside the window. */
+  private echoScriptedSelect(name: EffectName): void {
     if (this.link || this.plan.participation !== 'joint' || this.phase !== 'store') return;
-    const armed = this.effectArmed();
-    if (!armed || confirmGesture(armed) !== gesture) return;
-    if (this.reactiveTimers.has(`echo:${gesture}`)) return;
+    const key = `echo:${name}`;
+    if (this.reactiveTimers.has(key)) return;
     const timer = window.setTimeout(() => {
-      this.reactiveTimers.delete(`echo:${gesture}`);
-      if (this.phase !== 'store' || this.effectArmed() !== armed) return;
-      this.log.push(performance.now(), { type: 'partner_action', actor: 'partner', action: 'gesture', gesture, reactive: true });
-      this.handleGesture({ gesture, actor: 'partner', hand: 'both', x: 0.72, y: 0.32 });
-    }, 400);
-    this.reactiveTimers.set(`echo:${gesture}`, timer);
+      this.reactiveTimers.delete(key);
+      if (this.phase !== 'store') return;
+      this.log.push(performance.now(), { type: 'partner_action', actor: 'partner', action: 'select_effect', name, reactive: true });
+      this.pose = 'pinch';
+      this.poseUntil = performance.now() + 1600;
+      this.applyEffectInput({ type: 'select', name, actor: 'partner' });
+    }, 700);
+    this.reactiveTimers.set(key, timer);
   }
 
-  private applyEffectInput(
-    input: { type: 'select'; name: EffectName } | { type: 'gesture'; gesture: GestureName; actor: 'participant' | 'partner' },
-    sameSelectionPinch = false,
-    now = performance.now(),
-  ): void {
+  private applyEffectInput(input: EffectInput, now = performance.now()): void {
     const step = stepEffect(this.effectClock, {
       participation: this.plan.participation,
       now,
       windowMs: this.config.gestures.effectWindowMs,
       tutorial: this.phase === 'tutorial',
-      sameSelectionPinch,
       input,
     });
     this.effectClock = step.clock;
@@ -1808,28 +1775,19 @@ export class Session {
       if (entry.type === 'effect_triggered' && step.source) this.lastTriggered = { name: entry.name, source: step.source };
       this.log.push(now, {
         type: entry.type,
-        actor: input.type === 'gesture' ? input.actor : 'participant',
+        actor: input.actor ?? 'participant',
         name: entry.name,
-        gesture: confirmLabel(entry.name),
+        gesture: confirmLabel(this.plan.participation),
         ...(entry.type === 'effect_triggered' ? { source: step.source } : {}),
         ...(entry.type === 'effect_partner_match' && this.link ? { partner_mode: 'live' as const } : {}),
       });
     }
     if (step.trigger && step.source) this.fireSelected(step.trigger, step.source);
-    else if (
-      input.type === 'gesture' &&
-      input.actor === 'participant' &&
-      !sameSelectionPinch &&
-      this.effectArmed() &&
-      confirmGesture(this.effectArmed()!) === input.gesture
-    ) {
-      this.echoScriptedConfirm(input.gesture);
-    }
     if (this.phase === 'tutorial' && step.trigger) this.noteTutorial('effect');
     this.paintEffectArms();
   }
 
-  private fireSelected(name: EffectName, source: 'joint' | 'two_step'): void {
+  private fireSelected(name: EffectName, source: 'joint' | 'solo'): void {
     const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
     if (this.phase === 'store') {
       if (this.link && source === 'joint') {
@@ -1875,12 +1833,12 @@ export class Session {
       node.classList.toggle('is-matched', matched && pending);
       node.style.setProperty('--remain', pending ? String(remain) : '0');
       const ring = node.querySelector<HTMLElement>('[data-step-ring]');
-      if (ring) ring.hidden = !(pending && (solo || !!this.link));
+      if (ring) ring.hidden = !(pending && !solo);
       const state = node.querySelector('[data-effect-state]');
       if (!state || !node.dataset.effect) return;
       const name = node.dataset.effect as EffectName;
-      if (matched && attempt?.name === name) state.textContent = solo ? 'Started' : 'Matched';
-      else if (pending) state.textContent = solo ? 'Step 2 of 2' : confirmPhrase(name);
+      if (matched && attempt?.name === name) state.textContent = 'Matched';
+      else if (pending) state.textContent = attempt?.by === 'partner' ? 'Partner picked · pinch' : 'Waiting for partner';
       else state.textContent = 'Pinch';
     });
     if (matched) this.sawArmed = false;
@@ -1888,20 +1846,18 @@ export class Session {
     else if (this.sawArmed) {
       this.sawArmed = false;
       this.missedUntil = now + 2200;
-      this.attemptFromPartner = false;
     }
     const banner = this.q('[data-arm]');
     if (banner) {
-      const missed = !fresh && this.missedUntil > now;
-      const show = (fresh && !!attempt) || missed;
+      const missed = !solo && !fresh && this.missedUntil > now;
+      const show = (!solo && fresh && !!attempt) || missed;
       banner.hidden = !show;
-      if (missed) banner.textContent = 'Missed — try again';
+      const seconds = Math.round(this.config.gestures.effectWindowMs / 1000);
+      if (missed) banner.textContent = 'Missed — pinch it together again';
       else if (show && attempt) {
-        const phrase = confirmPhrase(attempt.name);
-        if (solo) banner.textContent = soloStepPrompt(attempt.name);
-        else if (this.link && this.attemptFromPartner) banner.textContent = `Partner chose ${effectTitle(attempt.name)} — ${phrase} within 1 s`;
-        else if (this.link) banner.textContent = `${effectTitle(attempt.name)} — ${phrase} within 1 s`;
-        else banner.textContent = `${effectTitle(attempt.name)} — you and your partner: ${confirmLabel(attempt.name)}`;
+        banner.textContent = attempt.by === 'partner'
+          ? `Partner picked ${effectTitle(attempt.name)} — pinch it within ${seconds} s`
+          : `${effectTitle(attempt.name)} — your partner must pinch it within ${seconds} s`;
       }
     }
     const match = this.q('[data-match]');
@@ -1915,7 +1871,7 @@ export class Session {
       match.textContent = 'Matched';
     } else if (fresh && attempt) {
       match.hidden = false;
-      match.textContent = `Waiting for partner · ${confirmLabel(attempt.name)}`;
+      match.textContent = attempt.by === 'partner' ? `Partner picked ${effectTitle(attempt.name)}` : 'Waiting for partner';
     } else {
       match.hidden = true;
       match.textContent = '';
@@ -1941,8 +1897,6 @@ export class Session {
     const closed = !!point && point.dist < this.config.gestures.pinchMaxWidthFrac;
     const justClosed = closed && !this.pinchHeld;
     this.pinchHeld = closed;
-    const armedNow = this.effectArmed();
-    if (!closed && armedNow && confirmGesture(armedNow) === 'pinch') this.confirmPinchOpened = true;
     const emojiHit = point ? this.hitData(point, '[data-emoji]', 'emoji') : null;
     const effectHit = point ? this.hitData(point, '[data-effect]', 'effect', 72) as EffectName | null : null;
     const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
@@ -1976,9 +1930,6 @@ export class Session {
       } else if (effectHit) {
         this.selectEffect(effectHit);
         this.suppressPinchFallback = true;
-        blocked = true;
-      } else if (this.confirmPinchOpened && armedNow && confirmGesture(armedNow) === 'pinch') {
-        this.confirmAnywhere();
         blocked = true;
       }
     }
@@ -2118,11 +2069,11 @@ export class Session {
     if (!this.link || (this.phase !== 'store' && this.phase !== 'tutorial')) return;
     this.remoteGestureWall = sent;
     const now = remoteToLocalPerf(sent, this.link.clockOffset);
-    this.applyEffectInput({ type: 'gesture', gesture, actor: 'partner' }, false, now);
+    this.applyEffectInput({ type: 'gesture', gesture, actor: 'partner' }, now);
   }
 
   /** Start one shared effect at a local Date.now() instant so both browsers show it together. */
-  private beginSharedEffect(name: EffectName, playAt: number, source: 'joint' | 'two_step'): void {
+  private beginSharedEffect(name: EffectName, playAt: number, source: 'joint' | 'solo'): void {
     if (this.queuedEffects.has(name) || this.phase !== 'store') return;
     this.queuedEffects.add(name);
     const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
@@ -2252,9 +2203,9 @@ export class Session {
 
   private onRemoteAttempt(name: EffectName, sent: number): void {
     if (!this.link || this.phase !== 'store') return;
-    this.attemptFromPartner = true;
+    this.remoteGestureWall = sent;
     const now = remoteToLocalPerf(sent, this.link.clockOffset);
-    this.applyEffectInput({ type: 'select', name }, false, now);
+    this.applyEffectInput({ type: 'select', name, actor: 'partner' }, now);
   }
 
   private paintDebug(): void {
@@ -2272,7 +2223,7 @@ export class Session {
     const armed = this.effectClock.attempt;
     if (attempt) {
       const playing = this.lastTriggered ? `Triggered ${this.lastTriggered.name} (${this.lastTriggered.source})` : 'No effect triggered';
-      const pending = armed ? `Attempt ${armed.name} from ${this.attemptFromPartner ? 'partner' : 'self'}` : 'No effect attempt';
+      const pending = armed ? `Attempt ${armed.name} from ${armed.by}` : 'No effect attempt';
       attempt.textContent = `${pending} · ${playing}`;
     }
   }
