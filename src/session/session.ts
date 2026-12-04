@@ -81,6 +81,8 @@ export class Session {
   private queuedEffects = new Set<string>();
   private micOn = true;
   private attemptFromPartner = false;
+  /** The chip pinch has opened, so the next close anywhere can confirm Window display. */
+  private confirmPinchOpened = false;
   private sawArmed = false;
   private missedUntil = 0;
   private audioCtx: AudioContext | null = null;
@@ -896,8 +898,8 @@ export class Session {
       return;
     }
     if (gesture.gesture === 'pinch') {
-      const fromSelection = this.swallowPinch;
-      this.swallowPinch = false;
+      const fromSelection = gesture.actor === 'participant' && this.swallowPinch;
+      if (gesture.actor === 'participant') this.swallowPinch = false;
       if (gesture.actor === 'participant' && this.link && !fromSelection) this.publishGesture('pinch');
       const armed = this.effectArmed();
       this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: gesture.actor === 'partner' ? 'partner' : 'participant' }, fromSelection);
@@ -1696,11 +1698,10 @@ export class Session {
     return this.storeState.focus;
   }
 
-  private hitData(point: { x: number; y: number }, selector: string, attr: string): string | null {
+  private hitData(point: { x: number; y: number }, selector: string, attr: string, pad = 22): string | null {
     const stage = this.shell.stage.getBoundingClientRect();
     const px = stage.left + point.x * stage.width;
     const py = stage.top + point.y * stage.height;
-    const pad = 22;
     let bestId: string | null = null;
     let bestD = Number.POSITIVE_INFINITY;
     this.shell.stage.querySelectorAll<HTMLElement>(selector).forEach((node) => {
@@ -1742,14 +1743,41 @@ export class Session {
     const pending = this.effectArmed();
     const solo = this.plan.participation === 'individual' || this.phase === 'tutorial';
     this.swallowPinch = true;
-    if (pending === name && confirmGesture(name) === 'pinch' && (solo || this.link)) {
+    if (pending === name && confirmGesture(name) === 'pinch') {
       this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: 'participant' });
       this.publishGesture('pinch');
+      this.echoScriptedConfirm('pinch');
       return;
     }
     this.attemptFromPartner = false;
+    this.confirmPinchOpened = false;
     this.applyEffectInput({ type: 'select', name });
     if (this.link && this.phase === 'store') this.link.sendAttempt(name);
+  }
+
+  /** A second pinch confirms Window display even when it is not on the chip. */
+  private confirmAnywhere(): void {
+    this.confirmPinchOpened = false;
+    this.swallowPinch = true;
+    this.suppressPinchFallback = true;
+    this.applyEffectInput({ type: 'gesture', gesture: 'pinch', actor: 'participant' });
+    this.publishGesture('pinch');
+    if (this.plan.participation === 'joint' && !this.link) this.echoScriptedConfirm('pinch');
+  }
+
+  /** The scripted partner completes the same confirm gesture inside the 1 second window. */
+  private echoScriptedConfirm(gesture: GestureName): void {
+    if (this.link || this.plan.participation !== 'joint' || this.phase !== 'store') return;
+    const armed = this.effectArmed();
+    if (!armed || confirmGesture(armed) !== gesture) return;
+    if (this.reactiveTimers.has(`echo:${gesture}`)) return;
+    const timer = window.setTimeout(() => {
+      this.reactiveTimers.delete(`echo:${gesture}`);
+      if (this.phase !== 'store' || this.effectArmed() !== armed) return;
+      this.log.push(performance.now(), { type: 'partner_action', actor: 'partner', action: 'gesture', gesture, reactive: true });
+      this.handleGesture({ gesture, actor: 'partner', hand: 'both', x: 0.72, y: 0.32 });
+    }, 400);
+    this.reactiveTimers.set(`echo:${gesture}`, timer);
   }
 
   private applyEffectInput(
@@ -1781,6 +1809,15 @@ export class Session {
       });
     }
     if (step.trigger && step.source) this.fireSelected(step.trigger, step.source);
+    else if (
+      input.type === 'gesture' &&
+      input.actor === 'participant' &&
+      !sameSelectionPinch &&
+      this.effectArmed() &&
+      confirmGesture(this.effectArmed()!) === input.gesture
+    ) {
+      this.echoScriptedConfirm(input.gesture);
+    }
     if (this.phase === 'tutorial' && step.trigger) this.noteTutorial('effect');
     this.paintEffectArms();
   }
@@ -1897,8 +1934,10 @@ export class Session {
     const closed = !!point && point.dist < this.config.gestures.pinchMaxWidthFrac;
     const justClosed = closed && !this.pinchHeld;
     this.pinchHeld = closed;
+    const armedNow = this.effectArmed();
+    if (!closed && armedNow && confirmGesture(armedNow) === 'pinch') this.confirmPinchOpened = true;
     const emojiHit = point ? this.hitData(point, '[data-emoji]', 'emoji') : null;
-    const effectHit = point ? this.hitData(point, '[data-effect]', 'effect') as EffectName | null : null;
+    const effectHit = point ? this.hitData(point, '[data-effect]', 'effect', 72) as EffectName | null : null;
     const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
     const removeHit = point ? this.hitData(point, '[data-remove]', 'remove') : null;
     const micHit = point ? this.hitData(point, '[data-mic]', 'mic') : null;
@@ -1924,6 +1963,9 @@ export class Session {
       } else if (effectHit) {
         this.selectEffect(effectHit);
         this.suppressPinchFallback = true;
+        blocked = true;
+      } else if (this.confirmPinchOpened && armedNow && confirmGesture(armedNow) === 'pinch') {
+        this.confirmAnywhere();
         blocked = true;
       }
     }
@@ -2210,7 +2252,8 @@ export class Session {
     const offset = pick('[data-debug-offset]');
     const last = pick('[data-debug-last]');
     const attempt = pick('[data-debug-attempt]');
-    if (status) status.textContent = `Link ${this.liveStatus.state} · data ${info?.data ? 'up' : 'down'} · media ${info?.media ? 'up' : 'down'} · ${info?.path || 'no path'} · ${info?.role || 'no role'}`;
+    const mode = this.link ? `live ${this.liveStatus.state}` : this.plan.participation;
+    if (status) status.textContent = `Mode ${mode} · data ${info?.data ? 'up' : 'down'} · media ${info?.media ? 'up' : 'down'} · ${info?.path || 'no path'} · ${info?.role || 'no role'}`;
     if (offset) offset.textContent = `Clock offset ${Math.round(info?.offset ?? 0)} ms`;
     if (last) last.textContent = `Last sync ${info?.last || 'none'}`;
     const armed = this.effectClock.attempt;

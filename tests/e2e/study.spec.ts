@@ -294,8 +294,6 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await page.screenshot({ path: `${shots}/effect-armed-joint.png` });
   await releaseHand(page);
   await page.keyboard.press('KeyU');
-  await expect(page.locator('[data-effect="spotlight"]')).not.toHaveClass(/is-active/);
-  await page.evaluate(() => window.__study4.partnerGesture('one_hand'));
   await expect(page.locator('[data-effect="spotlight"]')).toHaveClass(/is-active/);
   await expect(page.locator('[data-match]')).toHaveText('Matched');
   await page.screenshot({ path: `${shots}/effect-matched-joint.png` });
@@ -337,7 +335,7 @@ test('grab hats, swap them, and play the three effects', async ({ page }) => {
   await expect(page.locator('[data-look]')).toContainText('Black');
   await page.screenshot({ path: `${shots}/color-swatch.png` });
   await releaseHand(page);
-  await page.keyboard.press('KeyU');
+  await page.keyboard.press('KeyI');
   await expect(page.locator('[data-look]')).toContainText('Khaki');
   await page.screenshot({ path: `${shots}/color-raise-hand.png` });
   await page.screenshot({ path: `${shots}/hat-swapped.png` });
@@ -600,6 +598,53 @@ test('joint partner panel shows a readable feed', async ({ page }) => {
   await frames(page);
   await expect(page.locator('[data-partner-stage]')).toHaveAttribute('data-pose', 'one_up');
   await page.screenshot({ path: `${shots}/partner-feed.png` });
+});
+
+test('individual and scripted joint play all three effects', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'fx-ih', cond: 'IH', debug: '1', storeMs: '300000' }));
+  await expect(page.locator('[data-debug-status]')).toContainText('Mode individual');
+  await practice(page);
+  await pinchControl(page, '[data-effect="spotlight"]');
+  await releaseHand(page);
+  await page.keyboard.press('KeyU');
+  await expect(page.locator('.store')).toHaveClass(/is-spotlight/);
+  await page.screenshot({ path: `${shots}/ih-spotlight-playing.png` });
+  await page.waitForTimeout(1200);
+  await pinchControl(page, '[data-effect="window_display"]');
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand({ rawX: 0.5, rawY: 0.45, pinch: 0.02 }));
+  await expect(page.locator('.store')).toHaveClass(/is-window/);
+  await page.screenshot({ path: `${shots}/ih-window-playing.png` });
+  await page.evaluate(() => window.__study4.setHand(null));
+  await page.waitForTimeout(1200);
+  await pinchControl(page, '[data-effect="light_show"]');
+  await releaseHand(page);
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('.store')).toHaveClass(/is-lightshow/);
+  await page.screenshot({ path: `${shots}/ih-lightshow-playing.png` });
+
+  await page.goto(url({ pid: 'fx-jh', cond: 'JH', debug: '1', storeMs: '300000' }));
+  await practice(page);
+  await pinchControl(page, '[data-effect="spotlight"]');
+  await releaseHand(page);
+  await page.keyboard.press('KeyU');
+  await expect(page.locator('.store')).toHaveClass(/is-spotlight/);
+  await page.screenshot({ path: `${shots}/jh-spotlight-playing.png` });
+  await page.waitForTimeout(1200);
+  await pinchControl(page, '[data-effect="window_display"]');
+  await releaseHand(page);
+  await page.evaluate(() => window.__study4.setHand({ rawX: 0.5, rawY: 0.45, pinch: 0.02 }));
+  await expect(page.locator('.store')).toHaveClass(/is-window/);
+  await page.screenshot({ path: `${shots}/jh-window-playing.png` });
+  await page.evaluate(() => window.__study4.setHand(null));
+  await page.waitForTimeout(1200);
+  await pinchControl(page, '[data-effect="light_show"]');
+  await releaseHand(page);
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('.store')).toHaveClass(/is-lightshow/);
+  await page.screenshot({ path: `${shots}/jh-lightshow-playing.png` });
 });
 
 test('two live pages match an effect and both play it', async ({ browser }) => {
