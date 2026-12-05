@@ -6,6 +6,17 @@ export interface PartnerLook {
   colors: Record<string, number>;
 }
 
+/** Low-PSC outcome the host chose for a shared effect, so both screens show the same thing. */
+export interface SharedEffectPsc {
+  intended: EffectName;
+  delayMs: number;
+  x: number;
+  y: number;
+  jitterX: number;
+  jitterY: number;
+  consistent: boolean;
+}
+
 export type LiveWire =
   | { type: 'hello'; seat: 'host' | 'guest' }
   | { type: 'welcome' }
@@ -18,7 +29,7 @@ export type LiveWire =
   | { type: 'gesture'; gesture: GestureName; sent: number }
   | { type: 'emoji'; code: string; sent: number }
   | { type: 'attempt'; name: EffectName; sent: number }
-  | { type: 'effect'; name: EffectName; playAt: number }
+  | { type: 'effect'; name: EffectName; playAt: number; psc?: SharedEffectPsc }
   | { type: 'cancel'; name: EffectName };
 
 /** Room codes are short and safe to put in a PeerJS id. */
