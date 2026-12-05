@@ -18,8 +18,8 @@ describe('cart', () => {
     addOne(cart, 'hat-cap');
     expect(cart.lines.map((l) => [l.itemId, l.colorIndex, l.qty])).toEqual([['sunglass-aviator', 0, 2], ['sunglass-aviator', 1, 1], ['hat-cap', 0, 1]]);
     const sum = totals(cart, catalog);
-    expect(sum).toMatchObject({ units: 4, lines: 3, distinctProducts: 2, sunglassesUnits: 3, hatsUnits: 1, value: 3 * 59 + 25 });
-    expect(cartRecord(cart, catalog)[1]).toMatchObject({ itemName: 'Aviator', qty: 1, unitPrice: 59 });
+    expect(sum).toMatchObject({ units: 4, lines: 3, distinctProducts: 2, sunglassesUnits: 3, hatsUnits: 1, value: 3 * 1890 + 790 });
+    expect(cartRecord(cart, catalog)[1]).toMatchObject({ itemName: 'Aviator', qty: 1, unitPrice: 1890 });
   });
   it('removes a line when its quantity reaches zero', () => {
     const cart = freshCart();

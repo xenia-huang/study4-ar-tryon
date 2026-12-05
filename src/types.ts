@@ -54,7 +54,7 @@ export interface CatalogItem {
   brim?: number;
   /** Hat width as a multiple of the face width. */
   wearScale?: number;
-  /** Price shown on the cart page (USD). */
+  /** Price shown on the cart page, in New Taiwan dollars (NT$). */
   price?: number;
   colors: Colorway[];
 }

@@ -1225,7 +1225,7 @@ export class Session {
       return `<div class="cart-card" data-cart-product="${esc(item.id)}">
         <canvas data-cart-icon="${esc(item.id)}" width="220" height="120"></canvas>
         <b>${esc(biName(item.name))}</b>
-        <span class="cart-price">$${priceOf(item)}</span>
+        <span class="cart-price">${ntd(priceOf(item))}</span>
         <div class="cart-swatches">${swatches}</div>
         <span class="cart-color" data-cart-color="${esc(item.id)}">${esc(biName(item.colors[0]?.label ?? ''))}</span>
       </div>`;
@@ -1284,13 +1284,13 @@ export class Session {
         <button type="button" class="cart-step" data-cart-step="${index}|-1" aria-label="minus">−</button>
         <b class="cart-qty">${line.qty}</b>
         <button type="button" class="cart-step" data-cart-step="${index}|1" aria-label="plus">+</button>
-        <span class="cart-line-price">$${(line.qty * priceOf(item)).toFixed(0)}</span>
+        <span class="cart-line-price">${ntd(line.qty * priceOf(item))}</span>
       </div>`;
     }).join('');
     box.innerHTML = rows || `<p class="cart-empty">${esc(bi('Your cart is empty. Drop products here.'))}</p>`;
     const sum = totals(this.cart, this.config.catalog);
     const total = this.q('[data-cart-total]');
-    if (total) setText(total, `${sum.units} items · Total $${sum.value.toFixed(0)}\n共 ${sum.units} 件 · 總計 $${sum.value.toFixed(0)}`);
+    if (total) setText(total, `${sum.units} items · Total ${ntd(sum.value)}\n共 ${sum.units} 件 · 總計 ${ntd(sum.value)}`);
     const buy = this.q<HTMLButtonElement>('#cart-buy');
     if (buy) buy.disabled = sum.units === 0;
   }
@@ -2746,6 +2746,11 @@ function pinchSpan(landmarks: { x: number; y: number }[]): number {
   const index = landmarks[8];
   if (!thumb || !index) return 1;
   return Math.hypot(thumb.x - index.x, thumb.y - index.y);
+}
+
+/** Price in New Taiwan dollars, e.g. NT$1,890. */
+function ntd(value: number): string {
+  return `NT$${Math.round(value).toLocaleString('en-US')}`;
 }
 
 function esc(value: string): string {

@@ -5,7 +5,7 @@
       "name": "Aviator",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-aviator.png",
-      "price": 59,
+      "price": 1890,
       "colors": [
         {
           "id": "gold",
@@ -34,7 +34,7 @@
       "name": "Wayfarer",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-wayfarer.png",
-      "price": 49,
+      "price": 1590,
       "colors": [
         {
           "id": "black",
@@ -63,7 +63,7 @@
       "name": "Rectangle",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-rectangle.png",
-      "price": 39,
+      "price": 1290,
       "colors": [
         {
           "id": "black",
@@ -92,7 +92,7 @@
       "name": "Round",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-round.png",
-      "price": 45,
+      "price": 1490,
       "colors": [
         {
           "id": "black",
@@ -121,7 +121,7 @@
       "name": "Cat-eye",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-cateye.png",
-      "price": 49,
+      "price": 1590,
       "colors": [
         {
           "id": "black",
@@ -150,7 +150,7 @@
       "name": "Square",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-square.png",
-      "price": 42,
+      "price": 1390,
       "colors": [
         {
           "id": "black",
@@ -181,7 +181,7 @@
       "name": "Western",
       "category": "hats",
       "asset": "assets/products/hat-western.png",
-      "price": 55,
+      "price": 1790,
       "colors": [
         {
           "id": "brown",
@@ -209,7 +209,7 @@
       "name": "Newsboy",
       "category": "hats",
       "asset": "assets/products/hat-newsboy.png",
-      "price": 35,
+      "price": 1190,
       "colors": [
         {
           "id": "tweed",
@@ -237,7 +237,7 @@
       "name": "Cap",
       "category": "hats",
       "asset": "assets/products/hat-cap.png",
-      "price": 25,
+      "price": 790,
       "colors": [
         {
           "id": "black",
@@ -265,7 +265,7 @@
       "name": "Bucket hat",
       "category": "hats",
       "asset": "assets/products/hat-bucket.png",
-      "price": 29,
+      "price": 890,
       "colors": [
         {
           "id": "cream",
@@ -293,7 +293,7 @@
       "name": "Beanie",
       "category": "hats",
       "asset": "assets/products/hat-beanie.png",
-      "price": 22,
+      "price": 690,
       "colors": [
         {
           "id": "charcoal",
@@ -321,7 +321,7 @@
       "name": "Beret",
       "category": "hats",
       "asset": "assets/products/hat-beret.png",
-      "price": 32,
+      "price": 990,
       "colors": [
         {
           "id": "brown",
