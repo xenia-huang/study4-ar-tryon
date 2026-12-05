@@ -31,6 +31,7 @@ export interface LiveLinkOptions {
   onEmoji: (code: string) => void;
   onAttempt: (name: EffectName, sent: number) => void;
   onEffect: (name: EffectName, playAt: number) => void;
+  onCancel?: (name: EffectName) => void;
   onLog: (event: { type: string; actor?: 'system' | 'partner' } & Record<string, unknown>) => void;
 }
 
@@ -122,6 +123,10 @@ export class LiveLink {
 
   sendAttempt(name: EffectName): void {
     this.send({ type: 'attempt', name, sent: Date.now() });
+  }
+
+  sendCancel(name: EffectName): void {
+    this.send({ type: 'cancel', name });
   }
 
   /** `playAt` is a Date.now() value on this machine's clock. */
@@ -467,6 +472,7 @@ export class LiveLink {
       return;
     }
     if (body.type === 'effect') this.opts.onEffect(body.name, body.playAt);
+    if (body.type === 'cancel') this.opts.onCancel?.(body.name);
   }
 
   private markConnected(): void {

@@ -83,6 +83,7 @@ export class Session {
   private remoteGestureWall = 0;
   private queuedEffects = new Set<string>();
   private micOn = true;
+  private lastSamplePerf = -Infinity;
   private partnerPid: string | null = null;
   private liveRole: 'host' | 'guest' | null = null;
   private cart = freshCart();
@@ -231,6 +232,7 @@ export class Session {
           const localWall = playAt - (this.link?.clockOffset ?? 0);
           this.beginSharedEffect(name, localWall, 'joint');
         },
+        onCancel: (name) => this.cancelEffect(name, 'partner'),
         onLog: (event) => this.log.push(performance.now(), event),
       });
     }
@@ -409,6 +411,7 @@ export class Session {
     else if (button?.dataset.emoji) this.sendEmoji(button.dataset.emoji);
     else if (button?.dataset.remove === 'sunglasses' || button?.dataset.remove === 'hats') this.removeWorn(button.dataset.remove, 'chip');
     else if (button?.dataset.mic != null) this.toggleMic();
+    else if (id === 'finish-store') this.finishStoreEarly();
     else if (id === 'cart-buy') this.finishCart('buy');
     else if (id === 'cart-skip') this.finishCart('skip');
     else if (button?.dataset.cartSwatch) this.pickCartColor(button.dataset.cartSwatch);
@@ -814,8 +817,26 @@ export class Session {
     if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
     window.clearTimeout(this.storeTimer);
     this.storeTimer = window.setTimeout(() => this.endStore(), duration);
+    // After the minimum time a Finish button lets the participant end the store early.
+    const minimum = Math.min(duration, this.inbound.storeMs != null ? duration / 2 : this.config.session.minStoreMs ?? duration);
+    window.clearTimeout(this.finishTimer);
+    this.finishTimer = window.setTimeout(() => {
+      const finish = this.q<HTMLButtonElement>('#finish-store');
+      if (finish && this.phase === 'store') {
+        finish.hidden = false;
+        this.log.push(performance.now(), { type: 'finish_offered', actor: 'system' });
+      }
+    }, minimum);
     this.syncStore();
     this.startLoop();
+  }
+
+  private finishTimer = 0;
+
+  private finishStoreEarly(): void {
+    if (this.phase !== 'store') return;
+    this.log.push(performance.now(), { type: 'store_finish_early', actor: 'participant', msLeft: Math.max(0, Math.round(this.storeEndAt - performance.now())) });
+    this.endStore();
   }
 
   private mountChrome(mode: 'store' | 'practice'): void {
@@ -878,6 +899,7 @@ export class Session {
         <section class="rail float-side left" data-rail="sunglasses"><div class="grid">${items('sunglasses')}</div><div class="rail-colors" data-rail-colors="sunglasses"></div></section>
         <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div><div class="rail-colors" data-rail-colors="hats"></div></section>
         <p class="arm-banner" data-arm hidden></p>
+        ${practice ? '' : `<button type="button" class="primary finish-store" id="finish-store" data-press="finish-store" hidden>${esc(bi('Finish shopping'))}</button>`}
         <div class="effect-controls float-effects" data-effect-cues>
           ${effectChip('spotlight', bi('Spotlight'))}
           ${effectChip('window_display', bi('Window display'))}
@@ -1154,12 +1176,24 @@ export class Session {
     if (this.firstEffectPerf == null) this.firstEffectPerf = now;
     this.noteMoment('effect', effectTitle(name), ZH[effectTitle(name)] ?? '');
     const duration = this.config.session.effectDurationMs[name];
+    // A new effect replaces the one that is playing.
+    this.storeState.effects = [];
     this.storeState.effects.push({ name, x, y, startedAt: now, durationMs: duration });
     if (name === 'window_display') {
       this.storeState.stageToken += 1;
       if (this.firstStagePerf == null) this.firstStagePerf = now;
     }
     this.addLabel(label ?? name, x, y);
+    this.syncStore();
+    this.paintPartnerEffect();
+  }
+
+  private cancelEffect(name: EffectName, actor: 'participant' | 'partner'): void {
+    if (this.phase !== 'store') return;
+    const before = this.storeState.effects.length;
+    this.storeState.effects = this.storeState.effects.filter((effect) => effect.name !== name);
+    if (this.storeState.effects.length === before) return;
+    this.log.push(performance.now(), { type: 'effect_cancel', actor, name });
     this.syncStore();
     this.paintPartnerEffect();
   }
@@ -1269,11 +1303,19 @@ export class Session {
           </div>
         </aside>
         <div class="cart-shelf">${this.config.catalog.hats.map((item) => card(item.id)).join('')}</div>
+        <div class="cart-cam" data-cart-cam></div>
         <div class="hand-cursor" data-cart-cursor hidden></div>
         <div class="grab-ghost" data-cart-ghost hidden><canvas width="160" height="100"></canvas></div>
       </section>`);
     this.paintCartIcons();
     this.paintCartLines();
+    // The camera video was taken out of the page with the store; a video outside the page stops
+    // playing, which froze hand tracking here. Put it back as a small mirrored preview.
+    const camSlot = this.q('[data-cart-cam]');
+    if (camSlot && this.video) {
+      camSlot.appendChild(this.video);
+      void this.video.play().catch(() => undefined);
+    }
     this.tracker.handsOnly = true;
     this.cartRects = null;
   }
@@ -1281,6 +1323,7 @@ export class Session {
   /** Hit boxes on the cart page, measured once (and again after the cart list changes). */
   private cartRects: { node: HTMLElement; rect: DOMRect }[] | null = null;
   private cartHover: HTMLElement[] = [];
+  private cartHoverSince = new Map<HTMLElement, number>();
 
   private measureCart(): { node: HTMLElement; rect: DOMRect }[] {
     if (!this.cartRects) {
@@ -1402,10 +1445,13 @@ export class Session {
     this.cartPoint = point ? { x: point.x, y: point.y, closed } : null;
     if (point) this.paintCartHover(point);
     if (point && justClosed && !this.cartCarry) {
-      const press = this.hitData(point, '[data-press]:not([hidden]):not([disabled])', 'press');
-      const swatch = press ? null : this.hitData(point, '[data-cart-swatch]', 'cartSwatch', 8);
-      const step = press || swatch ? null : this.hitData(point, '[data-cart-step]', 'cartStep', 8);
-      const product = press || swatch || step ? null : this.hitData(point, '[data-cart-product]', 'cartProduct', 4);
+      // Buy / Buy nothing only count when the pointer has rested on the button for a moment,
+      // so a pinch that passes over them on the way to a product does not end the page.
+      const pressNode = this.cartHit(point, '[data-press]');
+      const press = pressNode && performance.now() - (this.cartHoverSince.get(pressNode) ?? Infinity) >= 400 ? pressNode.dataset.press ?? null : null;
+      const swatch = pressNode ? null : this.cartHit(point, '[data-cart-swatch]')?.dataset.cartSwatch ?? null;
+      const step = pressNode || swatch ? null : this.cartHit(point, '[data-cart-step]')?.dataset.cartStep ?? null;
+      const product = pressNode || swatch || step ? null : this.cartHit(point, '[data-cart-product]')?.dataset.cartProduct ?? null;
       if (press) this.q<HTMLButtonElement>(`#${press}`)?.click();
       else if (swatch) this.pickCartColor(swatch);
       else if (step) this.stepCartLine(step, 'pinch');
@@ -1431,8 +1477,8 @@ export class Session {
     const px = stage.left + point.x * stage.width;
     const py = stage.top + point.y * stage.height;
     const now = this.measureCart().filter(({ rect }) => px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom).map(({ node }) => node);
-    for (const node of this.cartHover) if (!now.includes(node)) node.classList.remove('is-hover');
-    for (const node of now) if (!this.cartHover.includes(node)) node.classList.add('is-hover');
+    for (const node of this.cartHover) if (!now.includes(node)) { node.classList.remove('is-hover'); this.cartHoverSince.delete(node); }
+    for (const node of now) if (!this.cartHover.includes(node)) { node.classList.add('is-hover'); this.cartHoverSince.set(node, performance.now()); }
     this.cartHover = now;
   }
 
@@ -2121,8 +2167,8 @@ export class Session {
       if (faceEvent === 'end') this.log.push(now, { type: 'tracking_lost_end', actor: 'system', quality: 1 });
       this.handClock.update(frame.hands.length > 0, now);
       const sampleEvery = this.config.session.trackingSampleMs;
-      const last = this.log.events.filter((event) => event.type === 'tracking_sample').at(-1);
-      if (!last || now - this.storeStartedPerf - last.tMs >= sampleEvery) {
+      if (now - this.lastSamplePerf >= sampleEvery) {
+        this.lastSamplePerf = now;
         this.log.push(now, { type: 'tracking_sample', actor: 'system', face: faceOk, hands: frame.hands.length, fps: frame.fps });
       }
     }
@@ -2201,11 +2247,22 @@ export class Session {
     });
   }
 
+  private lastEffectPick = -Infinity;
+
   private selectEffect(name: EffectName): void {
+    const pickedAt = performance.now();
+    if (pickedAt - this.lastEffectPick < 700) return;
+    this.lastEffectPick = pickedAt;
     // Tutorial: effects only work on the effect step.
     if (this.phase === 'tutorial' && this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture !== 'effect') return;
     this.swallowPinch = true;
     this.localGestureWall = Date.now();
+    // Pinching the effect that is playing stops it (for both people in a joint store).
+    if (this.phase === 'store' && this.storeState.effects.some((effect) => effect.name === name)) {
+      this.cancelEffect(name, 'participant');
+      if (this.link) this.link.sendCancel(name);
+      return;
+    }
     this.applyEffectInput({ type: 'select', name, actor: 'participant' });
     if (this.link && this.phase === 'store') this.link.sendAttempt(name);
     this.echoScriptedSelect(name);
@@ -2306,9 +2363,16 @@ export class Session {
       const state = node.querySelector('[data-effect-state]');
       if (!state || !node.dataset.effect) return;
       const name = node.dataset.effect as EffectName;
-      if (matched && attempt?.name === name) setText(state, bi('Matched'));
-      else if (pending) setText(state, bi(attempt?.by === 'partner' ? 'Partner picked · pinch' : 'Waiting for partner'));
-      else setText(state, bi('Pinch'));
+      const playing = this.phase === 'store' && this.storeState.effects.some((effect) => effect.name === name);
+      node.classList.toggle('is-playing', playing);
+      const text = playing ? 'Pinch to stop'
+        : matched && attempt?.name === name ? 'Matched'
+          : pending ? (attempt?.by === 'partner' ? 'Partner picked · pinch' : 'Waiting for partner')
+            : 'Pinch';
+      if ((state as HTMLElement).dataset.text !== text) {
+        (state as HTMLElement).dataset.text = text;
+        setText(state, bi(text));
+      }
     });
     if (matched) this.sawArmed = false;
     else if (fresh) this.sawArmed = true;
@@ -2370,7 +2434,10 @@ export class Session {
     const point = hand ? mirroredPinch(hand.landmarks) : null;
     const closed = !!point && point.dist < this.config.gestures.pinchMaxWidthFrac;
     const justClosed = closed && !this.pinchHeld;
-    this.pinchHeld = closed;
+    // Hysteresis: the pinch counts as released only once the fingers open past the release width,
+    // so a pinch that wobbles near the threshold does not fire twice.
+    if (closed) this.pinchHeld = true;
+    else if (!point || point.dist > this.config.gestures.pinchReleaseFrac) this.pinchHeld = false;
     const emojiHit = point ? this.hitData(point, '[data-emoji]', 'emoji') : null;
     const effectHit = point ? this.hitData(point, '[data-effect]', 'effect', 72) as EffectName | null : null;
     const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;

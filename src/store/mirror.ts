@@ -168,7 +168,8 @@ export class MirrorView {
       const hatWidth = faceW * scale;
       const aspect = productAspect(hat);
       const brim = hat.brim ?? 0.86;
-      const hatY = hatOrigin(forehead, faceH, hatWidth, aspect, brim);
+      // Glasses top: the eye line minus about a third of the frame height (frames are ~0.4 temple-span tall).
+      const hatY = hatOrigin(forehead, faceH, hatWidth, aspect, brim, cy - temple * 0.22);
       ctx.save();
       ctx.translate(placed.hatX, hatY);
       ctx.rotate(roll);
@@ -276,18 +277,23 @@ interface Anchors {
 
 /**
  * Y where the hat's band meets the head.
- * The band sits just below landmark 10 (the top of the face mesh), so the hat covers the upper
+ * The band sits at landmark 10 (the top of the face mesh, about the hairline), so the hat covers the upper
  * forehead the way a real hat does. The crown reaches at least 0.30 face-heights above landmark 10
  * (the top of the skull); a short hat is lifted only as far as that needs.
  */
-export function hatOrigin(foreheadY: number, faceHeight: number, hatWidth: number, aspect: number, brim: number): number {
+export function hatOrigin(foreheadY: number, faceHeight: number, hatWidth: number, aspect: number, brim: number, glassesTop?: number): number {
   const height = Math.max(0, faceHeight);
-  const band = foreheadY + height * 0.03;
+  const band = foreheadY - height * 0.02;
   if (!(aspect > 0) || !(brim > 0) || !(hatWidth > 0)) return foreheadY - height * 0.3;
   let hatY = band;
   const top = hatY - brim * hatWidth * aspect;
   const minTop = foreheadY - height * 0.3;
   if (top > minTop) hatY -= top - minTop;
+  // The lowest edge of the hat image (a brim) must stay above the sunglasses.
+  if (glassesTop != null) {
+    const bottom = hatY + (1 - brim) * hatWidth * aspect;
+    if (bottom > glassesTop) hatY -= bottom - glassesTop;
+  }
   return hatY;
 }
 

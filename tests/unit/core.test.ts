@@ -379,7 +379,8 @@ describe('try-on placement', () => {
     const top = placed!.hatY - brim * placed!.hatWidth * aspect;
     const bottom = placed!.hatY + (1 - brim) * placed!.hatWidth * aspect;
     expect(top).toBeLessThanOrEqual(forehead - faceH * 0.3 + 1);
-    expect(placed!.hatY).toBeGreaterThanOrEqual(forehead);
+    expect(placed!.hatY).toBeGreaterThanOrEqual(forehead - faceH * 0.03);
+    expect(hatOrigin(forehead, faceH, 200, 0.8, 0.5, forehead + 20) + 0.5 * 200 * 0.8).toBeLessThanOrEqual(forehead + 20.01);
     expect(bottom).toBeLessThan(0.42 * 480 - 8);
     expect(hatOrigin(forehead, faceH, placed!.hatWidth, aspect, brim)).toBeCloseTo(placed!.hatY, 3);
   });

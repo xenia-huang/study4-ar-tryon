@@ -142,6 +142,8 @@ export interface SessionConfig {
   handoffDelayMs: number;
   /** Survey to open from the Take survey button when the link has no return URL. Empty: not set yet. */
   surveyUrl?: string;
+  /** The Finish button appears after this long in the store (the store still ends at storeDurationMs). */
+  minStoreMs?: number;
   /** SHA-256 of the study access key (the k= link parameter). Empty: no key needed. */
   accessKeySha256?: string;
   overlayHideMs: number;
