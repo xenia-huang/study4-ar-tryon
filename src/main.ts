@@ -26,7 +26,7 @@ async function boot(): Promise<void> {
       }
     }
     // Joint conditions: open a fresh two-person room when the link has none, and keep it in the address bar.
-    if (planCondition(inbound.condRaw, config.psc.lowProfile).participation === 'joint' && inbound.partnerMode === 'live' && !inbound.room) {
+    if (planCondition(inbound.condRaw, config.psc.lowProfile, config.psc.lowProfileJoint).participation === 'joint' && inbound.partnerMode === 'live' && !inbound.room) {
       inbound = { ...inbound, room: randomRoom() };
       const url = new URL(window.location.href);
       url.searchParams.set('room', inbound.room ?? '');

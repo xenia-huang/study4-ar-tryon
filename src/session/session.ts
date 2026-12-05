@@ -177,7 +177,7 @@ export class Session {
     private readonly inbound: Inbound,
     private readonly pid: string,
   ) {
-    this.plan = planCondition(inbound.condRaw, config.psc.lowProfile);
+    this.plan = planCondition(inbound.condRaw, config.psc.lowProfile, config.psc.lowProfileJoint);
     this.resolved = resolveSessionPsc(this.plan, config.psc);
     this.log = new Logger(performance.now());
     this.book = new ClipBook(config.session.maxClips, config.session.clipDurationMs);
@@ -1096,6 +1096,8 @@ export class Session {
       params: this.resolved.params,
       rand: mulberry32(hashSeed(`${this.pid}:${this.actionCount}`)),
       actionIndex: this.actionCount,
+      catalog: this.config.catalog,
+      lightingLabels: this.config.session.lighting.map((light) => light.label),
     });
     this.actionCount += 1;
     runAfterPscDelay(outcome, () => {
@@ -2375,6 +2377,17 @@ export class Session {
   }
 
   private chooseColor(itemId: string, index: number): void {
+    if (this.phase === 'store') {
+      const intent = setColorIntent(this.storeState, this.config.catalog, itemId, index);
+      if (intent.noop) return;
+      this.logColor(itemId, intent.from ?? '', intent.to ?? '', 'pinch');
+      this.commit(intent, { actor: 'participant', source: 'solo', x: 0.5, y: 0.85, label: 'Color' });
+      return;
+    }
+    this.chooseColorNow(itemId, index);
+  }
+
+  private chooseColorNow(itemId: string, index: number): void {
     const state = this.phase === 'store' ? this.storeState : this.practiceState;
     const intent = setColorIntent(state, this.config.catalog, itemId, index);
     if (intent.noop) return;
@@ -2424,6 +2437,17 @@ export class Session {
   }
 
   private removeWorn(slot: 'sunglasses' | 'hats', method: 'drag' | 'chip'): void {
+    if (this.phase === 'store') {
+      const itemId = this.storeState.worn[slot];
+      if (!itemId) return;
+      this.log.push(performance.now(), { type: 'remove', actor: 'participant', slot, item: itemId, method });
+      this.commit({ action: 'remove', itemId, from: itemId, to: '' }, { actor: 'participant', source: 'solo', x: 0.5, y: 0.4 });
+      return;
+    }
+    this.removeNow(slot, method);
+  }
+
+  private removeNow(slot: 'sunglasses' | 'hats', method: 'drag' | 'chip'): void {
     const state = this.phase === 'store' ? this.storeState : this.practiceState;
     const itemId = state.worn[slot];
     if (!itemId) return;
@@ -2440,7 +2464,17 @@ export class Session {
     this.publishLook();
   }
 
+  /** Low PSC: in the store, every visible response waits the condition's delay. */
   private wearCarried(itemId: string): void {
+    const point = this.handPoint ?? { x: 0.5, y: 0.45 };
+    if (this.phase === 'store') {
+      this.commit(pinchIntent(this.storeState, this.config.catalog, itemId), { actor: 'participant', source: 'solo', x: point.x, y: point.y, label: 'Try on' });
+      return;
+    }
+    this.wearNow(itemId);
+  }
+
+  private wearNow(itemId: string): void {
     const state = this.phase === 'store' ? this.storeState : this.practiceState;
     if (!wearSlot(state, this.config.catalog, itemId)) return;
     if (this.phase === 'store') this.syncStore();

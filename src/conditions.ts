@@ -31,7 +31,7 @@ export function canonicalizeCond(raw: string | null | undefined): string | null 
   return ALIAS[key] ?? null;
 }
 
-export function planCondition(raw: string | null | undefined, lowProfile: PscProfileId): ConditionPlan {
+export function planCondition(raw: string | null | undefined, lowProfile: PscProfileId, lowProfileJoint: PscProfileId = lowProfile): ConditionPlan {
   const code = canonicalizeCond(raw);
   if (!code) {
     return { code: '', participation: 'individual', assignedProfile: 'A', runnable: false, block: 'bad_cond' };
@@ -46,7 +46,7 @@ export function planCondition(raw: string | null | undefined, lowProfile: PscPro
   return {
     code,
     participation,
-    assignedProfile: low ? lowProfile : 'A',
+    assignedProfile: low ? (joint ? lowProfileJoint : lowProfile) : 'A',
     runnable: true,
     block: null,
   };

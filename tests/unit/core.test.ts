@@ -182,28 +182,35 @@ describe('survey url', () => {
 });
 
 describe('psc hook', () => {
-  it('passes low-PSC numbers through and still applies high PSC', () => {
-    const plan = planCondition('JL', 'C');
-    const resolved = resolveSessionPsc(plan, psc);
-    expect(resolved.assignedProfile).toBe('C');
-    expect(resolved.params.responseDelayMs).toBe(1000);
-    expect(resolved.params.locationJitterPx).toBe(80);
-    expect(resolved.deferred).toBe(true);
-    const outcome = applyPsc(
-      { action: 'color', itemId: 'hat-cap', from: 'navy', to: 'black', colorIndex: 1 },
-      { params: resolved.params, rand: () => 0.01, actionIndex: 3 },
-    );
-    expect(outcome.delayMs).toBe(0);
-    expect(outcome.jitterX).toBe(0);
-    expect(outcome.jitterY).toBe(0);
-    expect(outcome.consistent).toBe(true);
-    expect(outcome.actual).toEqual(outcome.intended);
-    expect(outcome.configured.responseDelayMs).toBe(1000);
+  const ctx = (rolls: number[]) => {
+    let i = 0;
+    return { params: resolveSessionPsc(planCondition('IL', 'E', 'A'), psc).params, rand: () => rolls[i++ % rolls.length], actionIndex: 0, catalog: catalog as never, lightingLabels: ['Neutral', 'Warm', 'Cool', 'Bright'] };
+  };
+  it('IL uses the low profile; JL stays high until the joint version is built', () => {
+    expect(resolveSessionPsc(planCondition('IL', 'E', 'A'), psc)).toMatchObject({ appliedProfile: 'E', implementation: 'low-psc', deferred: false });
+    expect(resolveSessionPsc(planCondition('JL', 'E', 'A'), psc).appliedProfile).toBe('A');
+    expect(resolveSessionPsc(planCondition('JH', 'E', 'A'), psc).params.responseDelayMs).toBe(0);
   });
-
-  it('uses the same applied profile for JH and JL', () => {
-    expect(resolveSessionPsc(planCondition('JH', 'C'), psc).appliedProfile).toBe('A');
-    expect(resolveSessionPsc(planCondition('JL', 'C'), psc).appliedProfile).toBe('A');
+  it('low PSC: 5 s late, placed off the gesture, same result when the roll passes', () => {
+    const out = applyPsc({ action: 'effect', effect: 'spotlight', from: 'spotlight', to: 'spotlight' }, ctx([1, 0, 0.1]));
+    expect(out.delayMs).toBe(5000);
+    expect(out.jitterX).toBe(80);
+    expect(out.jitterY).toBe(-80);
+    expect(out.consistent).toBe(true);
+    expect(out.actual).toEqual(out.intended);
+  });
+  it('low PSC: a failed roll gives a different legal outcome', () => {
+    const effect = applyPsc({ action: 'effect', effect: 'spotlight', from: 'spotlight', to: 'spotlight' }, ctx([0.5, 0.5, 0.9, 0]));
+    expect(effect.consistent).toBe(false);
+    expect(effect.actual.effect).not.toBe('spotlight');
+    const color = applyPsc({ action: 'color', itemId: 'hat-cap', from: 'black', to: 'khaki', colorIndex: 1 }, ctx([0.5, 0.5, 0.9, 0]));
+    expect(color.actual.colorIndex).not.toBe(1);
+    const light = applyPsc({ action: 'lighting', from: 'Neutral', to: 'Warm', lightingIndex: 1 }, ctx([0.5, 0.5, 0.9, 0.6]));
+    expect(light.actual.lightingIndex).not.toBe(1);
+    expect(light.actual.to).toBe(['Neutral', 'Warm', 'Cool', 'Bright'][light.actual.lightingIndex ?? 0]);
+    const tryon = applyPsc({ action: 'tryon', itemId: 'sunglass-round', rail: 'sunglasses', from: '', to: 'sunglass-round' }, ctx([0.5, 0.5, 0.9, 0.3]));
+    expect(tryon.actual.itemId).not.toBe('sunglass-round');
+    expect(tryon.actual.itemId?.startsWith('sunglass-')).toBe(true);
   });
 });
 
