@@ -10,7 +10,7 @@ import { applyPsc, resolveSessionPsc } from '../../src/psc/pipeline';
 import { effectPoint, findMatch, reactiveDelayMs } from '../../src/effects/match';
 import { ClipBook } from '../../src/clips/book';
 import { LossClock } from '../../src/tracking/loss';
-import { buildHandoffUrl, parseInbound, partnerShareLink, summarySearchParams } from '../../src/survey/url';
+import { buildHandoffUrl, newParticipantCode, parseInbound, partnerShareLink, summarySearchParams } from '../../src/survey/url';
 import { createHash } from 'node:crypto';
 import { faceRoll, hatOrigin, tryOnPlacement } from '../../src/store/mirror';
 import { hitShelf, mirroredPinch, stepCarry } from '../../src/store/grab';
@@ -120,12 +120,12 @@ describe('survey url', () => {
   it('uses a live room for joint links unless the URL asks for the scripted partner', () => {
     expect(parseInbound('https://study.example/?pid=abc&cond=JH&partner=scripted', 'hash').partnerMode).toBe('scripted');
     const share = new URL(partnerShareLink('https://study.example/?pid=abc&cond=JH&seat=host&return=https%3A%2F%2Fs.example%2Fx', 'ab12cd'));
-    expect(share.searchParams.get('pid')).toBe('abc-b');
+    expect(share.searchParams.get('pid')).toBeNull();
     expect(share.searchParams.get('room')).toBe('ab12cd');
     expect(share.searchParams.get('partner')).toBe('live');
     expect(share.searchParams.get('seat')).toBeNull();
     expect(share.searchParams.get('return')).toBe('https://s.example/x');
-    expect(new URL(partnerShareLink(share.toString(), 'ab12cd')).searchParams.get('pid')).toBe('abc-b');
+    expect(newParticipantCode()).toMatch(/^S4[A-HJ-NP-Z2-9]{8}$/);
   });
 
   it('reads a live room from the URL', () => {
@@ -153,17 +153,18 @@ describe('survey url', () => {
 
   it('sends one row of numbers back to the survey, without the event log', () => {
     const built = buildHandoffUrl('https://survey.example/next?keep=1&pid=old', {
-      pid: 'abc', cond: 'JH', status: 'complete', clips: 2, tracklost: '12.4', storems: 300012, tutok: 1, gestures: 20, tried: 5, effects: 3, jointfx: 2, emoji: 4,
+      pid: 'abc', mode: 2, psc: 1, cond: 'JH', status: 'complete', clips: 2, tracklost: '12.4', storems: 300012, tutok: 1, gestures: 20, tried: 5, effects: 3, jointfx: 2, emoji: 4,
       room: 'k3m9xz', seat: 'host', partnerpid: 'abc-b', buy: 1, buyqty: 3, buyval: 4570, buyitems: 'sunglass-aviator:black:2,hat-cap:khaki:1',
     });
     const url = new URL(built.url);
     expect(url.searchParams.get('pid')).toBe('abc');
     expect(url.searchParams.get('keep')).toBe('1');
     expect(url.searchParams.get('tried')).toBe('5');
+    expect([...url.searchParams.keys()].slice(1, 4)).toEqual(['pid', 'mode', 'psc']);
     expect(url.searchParams.get('buyitems')).toBe('sunglass-aviator:black:2,hat-cap:khaki:1');
     expect(url.searchParams.has('log')).toBe(false);
     expect(url.searchParams.has('events')).toBe(false);
-    expect(summarySearchParams({ pid: 'a', cond: 'IH', status: 'complete', clips: 0, tracklost: '0.0', storems: 1, tutok: 1, gestures: 0, tried: 0, effects: 0, jointfx: 0, emoji: 0 }).room).toBeUndefined();
+    expect(summarySearchParams({ pid: 'a', mode: 1, psc: 1, cond: 'IH', status: 'complete', clips: 0, tracklost: '0.0', storems: 1, tutok: 1, gestures: 0, tried: 0, effects: 0, jointfx: 0, emoji: 0 }).room).toBeUndefined();
   });
 });
 

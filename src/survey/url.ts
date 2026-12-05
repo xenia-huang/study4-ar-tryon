@@ -8,6 +8,14 @@ export function isValidPid(pid: string | null | undefined): pid is string {
   return !!pid && PID_RE.test(pid);
 }
 
+/** A new participant code, e.g. S4K7M2QX9A: 'S4' plus 8 characters without look-alikes (0/O, 1/l/I). */
+export function newParticipantCode(rand: () => number = Math.random): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = 'S4';
+  for (let i = 0; i < 8; i++) code += alphabet[Math.floor(rand() * alphabet.length)];
+  return code;
+}
+
 export function parseInbound(href: string, expectedKeySha256: string, providedKeySha256 = ''): Inbound {
   const url = new URL(href);
   const q = url.searchParams;
@@ -60,6 +68,10 @@ function clamp(value: number | null, min: number, max: number): number | null {
 
 export interface SummaryParams {
   pid: string;
+  /** 1 = individual, 2 = joint. */
+  mode: 1 | 2;
+  /** 1 = high PSC, 0 = low PSC. */
+  psc: 0 | 1;
   rid?: string;
   cond: string;
   status: SessionStatus;
@@ -90,6 +102,8 @@ export interface SummaryParams {
 export function summarySearchParams(summary: SummaryParams): Record<string, string> {
   const out: Record<string, string> = {
     pid: summary.pid,
+    mode: String(summary.mode),
+    psc: String(summary.psc),
     cond: summary.cond,
     status: summary.status,
     tutok: String(summary.tutok),
@@ -138,14 +152,13 @@ export function postMessageTarget(returnUrl: string | null): string {
 
 /**
  * Link the first participant sends to their partner: same condition, room and return URL,
- * a second participant id (pid + "-b"), and no fixed seat.
+ * no participant id (the partner gets a code of their own when the page opens), and no fixed seat.
  */
 export function partnerShareLink(href: string, room: string): string {
   const url = new URL(href);
-  const pid = url.searchParams.get('pid') ?? '';
   url.searchParams.set('room', room);
   url.searchParams.set('partner', 'live');
   url.searchParams.delete('seat');
-  if (pid) url.searchParams.set('pid', /-b$/.test(pid) ? pid : `${pid.slice(0, 62)}-b`);
+  url.searchParams.delete('pid');
   return url.toString();
 }

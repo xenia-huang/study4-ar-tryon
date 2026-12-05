@@ -1643,6 +1643,8 @@ export class Session {
     const summary = this.summary;
     return {
       pid: this.pid,
+      mode: this.plan.participation === 'joint' ? 2 : 1,
+      psc: this.plan.code.endsWith('L') ? 0 : 1,
       rid: this.inbound.rid ?? undefined,
       cond: this.plan.code || this.inbound.condRaw || 'NA',
       status,
@@ -1677,6 +1679,7 @@ export class Session {
           <h1>${esc(bi('Thank you! Now please take the survey.'))}</h1>
           <p>${esc(bi('The store part is done. Press the button to answer a short questionnaire.'))}</p>
           ${button}
+          <p class="note">${esc(`Your participant code: ${this.pid}\n你的受試者代碼：${this.pid}`)}</p>
           ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
         </section>`);
       return;
