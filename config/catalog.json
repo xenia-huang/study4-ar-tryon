@@ -5,6 +5,7 @@
       "name": "Aviator",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-aviator.png",
+      "price": 1890,
       "colors": [
         {
           "id": "gold",
@@ -33,6 +34,7 @@
       "name": "Wayfarer",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-wayfarer.png",
+      "price": 1590,
       "colors": [
         {
           "id": "black",
@@ -61,6 +63,7 @@
       "name": "Rectangle",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-rectangle.png",
+      "price": 1290,
       "colors": [
         {
           "id": "black",
@@ -89,6 +92,7 @@
       "name": "Round",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-round.png",
+      "price": 1490,
       "colors": [
         {
           "id": "black",
@@ -117,6 +121,7 @@
       "name": "Cat-eye",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-cateye.png",
+      "price": 1590,
       "colors": [
         {
           "id": "black",
@@ -145,6 +150,7 @@
       "name": "Square",
       "category": "sunglasses",
       "asset": "assets/products/sunglass-square.png",
+      "price": 1390,
       "colors": [
         {
           "id": "black",
@@ -175,6 +181,7 @@
       "name": "Western",
       "category": "hats",
       "asset": "assets/products/hat-western.png",
+      "price": 1790,
       "colors": [
         {
           "id": "brown",
@@ -192,10 +199,7 @@
           "hex": "#2a2a2a"
         }
       ],
-      "anchor": [
-        0.5,
-        0.72
-      ],
+      "anchor": [0.5, 0.72],
       "assetColor": "#542d1d",
       "brim": 0.72,
       "wearScale": 1.45
@@ -205,6 +209,7 @@
       "name": "Newsboy",
       "category": "hats",
       "asset": "assets/products/hat-newsboy.png",
+      "price": 1190,
       "colors": [
         {
           "id": "tweed",
@@ -222,10 +227,7 @@
           "hex": "#2c3e62"
         }
       ],
-      "anchor": [
-        0.5,
-        0.8
-      ],
+      "anchor": [0.5, 0.8],
       "assetColor": "#755d4c",
       "brim": 0.8,
       "wearScale": 1.2
@@ -235,6 +237,7 @@
       "name": "Cap",
       "category": "hats",
       "asset": "assets/products/hat-cap.png",
+      "price": 790,
       "colors": [
         {
           "id": "black",
@@ -252,10 +255,7 @@
           "hex": "#2c3e62"
         }
       ],
-      "anchor": [
-        0.5,
-        0.74
-      ],
+      "anchor": [0.5, 0.74],
       "assetColor": "#2e2d2d",
       "brim": 0.74,
       "wearScale": 1.2
@@ -265,6 +265,7 @@
       "name": "Bucket hat",
       "category": "hats",
       "asset": "assets/products/hat-bucket.png",
+      "price": 890,
       "colors": [
         {
           "id": "cream",
@@ -282,10 +283,7 @@
           "hex": "#2a2a2a"
         }
       ],
-      "anchor": [
-        0.5,
-        0.72
-      ],
+      "anchor": [0.5, 0.72],
       "assetColor": "#e2ceba",
       "brim": 0.72,
       "wearScale": 1.3
@@ -295,6 +293,7 @@
       "name": "Beanie",
       "category": "hats",
       "asset": "assets/products/hat-beanie.png",
+      "price": 690,
       "colors": [
         {
           "id": "charcoal",
@@ -312,10 +311,7 @@
           "hex": "#7d3048"
         }
       ],
-      "anchor": [
-        0.5,
-        0.95
-      ],
+      "anchor": [0.5, 0.95],
       "assetColor": "#2a2a2d",
       "brim": 0.95,
       "wearScale": 1.05
@@ -325,6 +321,7 @@
       "name": "Beret",
       "category": "hats",
       "asset": "assets/products/hat-beret.png",
+      "price": 990,
       "colors": [
         {
           "id": "brown",
@@ -342,10 +339,7 @@
           "hex": "#7d3048"
         }
       ],
-      "anchor": [
-        0.5,
-        0.9
-      ],
+      "anchor": [0.5, 0.9],
       "assetColor": "#412015",
       "brim": 0.9,
       "wearScale": 1.2

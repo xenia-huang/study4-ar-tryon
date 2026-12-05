@@ -9,6 +9,7 @@ export interface PartnerLook {
 export type LiveWire =
   | { type: 'hello'; seat: 'host' | 'guest' }
   | { type: 'welcome' }
+  | { type: 'id'; pid: string; reply: boolean }
   | { type: 'full' }
   | { type: 'bye' }
   | { type: 'ping'; id: number; t0: number }
@@ -67,5 +68,5 @@ export function isLiveWire(value: unknown): value is LiveWire {
   const type = (value as { type?: unknown }).type;
   return type === 'hello' || type === 'welcome' || type === 'full' || type === 'bye'
     || type === 'ping' || type === 'pong' || type === 'look' || type === 'gesture' || type === 'emoji'
-    || type === 'attempt' || type === 'effect';
+    || type === 'attempt' || type === 'effect' || type === 'id';
 }

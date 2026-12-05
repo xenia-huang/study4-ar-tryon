@@ -1,4 +1,5 @@
 import { ZH, bi, biJoin, biName } from '../i18n';
+import { addOne, cartRecord, freshCart, priceOf, stepQty, totals, type CartTotals } from '../cart/cart';
 import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
 import { planCondition } from '../conditions';
@@ -81,6 +82,14 @@ export class Session {
   private remoteGestureWall = 0;
   private queuedEffects = new Set<string>();
   private micOn = true;
+  private partnerPid: string | null = null;
+  private liveRole: 'host' | 'guest' | null = null;
+  private cart = freshCart();
+  private cartCarry: { itemId: string; colorIndex: number } | null = null;
+  private cartPinch = false;
+  private cartPoint: { x: number; y: number; closed: boolean } | null = null;
+  private cartStartedPerf = 0;
+  private cartResult: { decision: 'buy' | 'skip'; totals: CartTotals; ms: number } | null = null;
   /** The chip pinch has opened, so the next close anywhere can confirm Window display. */
   private sawArmed = false;
   private missedUntil = 0;
@@ -186,8 +195,15 @@ export class Session {
         signal: inbound.signal,
         seat: inbound.seat,
         shareLink: this.shareLink,
+        pid: this.pid,
+        onPartnerId: (partnerPid) => {
+          if (this.partnerPid === partnerPid) return;
+          this.partnerPid = partnerPid;
+          this.log.push(performance.now(), { type: 'partner_id', actor: 'system', partnerPid, room: this.inbound.room });
+        },
         onStatus: (status) => {
           this.liveStatus = status;
+          if (status.state === 'connected' && 'role' in status && status.role) this.liveRole = status.role;
           if (status.state === 'connected') this.publishLook();
           this.paintLiveStatus();
           this.paintPartnerFeed();
@@ -390,6 +406,14 @@ export class Session {
     else if (button?.dataset.emoji) this.sendEmoji(button.dataset.emoji);
     else if (button?.dataset.remove === 'sunglasses' || button?.dataset.remove === 'hats') this.removeWorn(button.dataset.remove, 'chip');
     else if (button?.dataset.mic != null) this.toggleMic();
+    else if (id === 'cart-buy') this.finishCart('buy');
+    else if (id === 'cart-skip') this.finishCart('skip');
+    else if (button?.dataset.cartSwatch) this.pickCartColor(button.dataset.cartSwatch);
+    else if (button?.dataset.cartStep) this.stepCartLine(button.dataset.cartStep, 'click');
+    else if (!button && this.phase === 'cart' && target.closest<HTMLElement>('[data-cart-product]')) {
+      const card = target.closest<HTMLElement>('[data-cart-product]');
+      if (card?.dataset.cartProduct) this.addToCart(card.dataset.cartProduct, 'click');
+    }
     else if (button?.dataset.discard != null) this.discardClip(Number(button.dataset.discard));
     else if (button?.dataset.save != null) this.saveClip(Number(button.dataset.save));
     else if (button?.dataset.suggestion) this.saveSuggestion(button.dataset.suggestion);
@@ -1155,9 +1179,9 @@ export class Session {
     this.frozenHandMs = Math.round(this.handClock.total(now));
     this.storeEndedAt = isoWithOffset();
     this.log.push(now, { type: 'store_end', actor: 'system', note: kind === 'researcher' ? 'researcher_end' : undefined });
-    this.tracker.stop();
+    // The camera keeps tracking on the cart page, so products can be pinched into the cart.
     void this.recorder.stop().finally(() => {
-      if (!this.destroyed) this.renderClips();
+      if (!this.destroyed) this.renderCart();
     });
   }
 
@@ -1189,6 +1213,236 @@ export class Session {
     this.log.push(performance.now(), { type: 'clip_delete', actor: 'participant', index });
     this.clipMessage = '';
     this.syncStore();
+  }
+
+  // ---------- Cart page (after the store, before the clips) ----------
+
+  private renderCart(): void {
+    this.setPhase('cart');
+    this.looping = false;
+    this.cart = freshCart();
+    this.cartCarry = null;
+    this.cartStartedPerf = performance.now();
+    this.log.push(this.cartStartedPerf, { type: 'cart_open', actor: 'system' });
+    const card = (itemId: string) => {
+      const item = itemById(this.config.catalog, itemId);
+      if (!item) return '';
+      const swatches = item.colors.map((color, index) => {
+        const background = color.lens ? `linear-gradient(135deg, ${color.hex} 50%, ${color.lens} 50%)` : color.hex;
+        return `<button type="button" class="swatch${index === 0 ? ' is-on' : ''}" data-cart-swatch="${esc(item.id)}|${index}" style="background:${esc(background)}" aria-label="${esc(item.name)} ${esc(color.label)}"></button>`;
+      }).join('');
+      return `<div class="cart-card" data-cart-product="${esc(item.id)}">
+        <canvas data-cart-icon="${esc(item.id)}" width="220" height="120"></canvas>
+        <b>${esc(biName(item.name))}</b>
+        <span class="cart-price">${ntd(priceOf(item))}</span>
+        <div class="cart-swatches">${swatches}</div>
+        <span class="cart-color" data-cart-color="${esc(item.id)}">${esc(biName(item.colors[0]?.label ?? ''))}</span>
+      </div>`;
+    };
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="cart-page">
+        <header class="cart-head">
+          <h1>${esc(bi('Shopping cart'))}</h1>
+          <p>${esc(bi('Would you like to buy any of these? Pinch a color, then pinch a product and drop it in the cart. Add as many as you like.'))}</p>
+        </header>
+        <div class="cart-shelf">${this.config.catalog.sunglasses.map((item) => card(item.id)).join('')}</div>
+        <aside class="cart-box" data-cart-drop="cart">
+          <h2>${esc(bi('Your cart'))}</h2>
+          <div class="cart-lines" data-cart-lines></div>
+          <p class="cart-total" data-cart-total></p>
+          <div class="cart-actions">
+            <button type="button" class="primary" id="cart-buy" data-press="cart-buy" disabled>${esc(bi('Buy these'))}</button>
+            <button type="button" id="cart-skip" data-press="cart-skip">${esc(bi('Buy nothing'))}</button>
+          </div>
+        </aside>
+        <div class="cart-shelf">${this.config.catalog.hats.map((item) => card(item.id)).join('')}</div>
+        <div class="hand-cursor" data-cart-cursor hidden></div>
+        <div class="grab-ghost" data-cart-ghost hidden><canvas width="160" height="100"></canvas></div>
+      </section>`);
+    this.paintCartIcons();
+    this.paintCartLines();
+  }
+
+  private paintCartIcons(only?: string, retry = !only): void {
+    this.shell.stage.querySelectorAll<HTMLCanvasElement>('[data-cart-icon]').forEach((canvas) => {
+      const itemId = canvas.dataset.cartIcon ?? '';
+      if (only && only !== itemId) return;
+      const item = itemById(this.config.catalog, itemId);
+      const ctx = canvas.getContext('2d');
+      if (!item || !ctx) return;
+      const color = item.colors[this.cart.cardColor[itemId] ?? 0];
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      paintCatalogIcon(ctx, item, color?.hex ?? '#333', canvas.width * 0.92, canvas.height * 0.92);
+      ctx.restore();
+    });
+    // Product images load asynchronously the first time; paint again once they are in.
+    if (retry) for (const ms of [250, 900]) window.setTimeout(() => { if (this.phase === 'cart') this.paintCartIcons(undefined, false); }, ms);
+  }
+
+  private paintCartLines(): void {
+    const box = this.q('[data-cart-lines]');
+    if (!box) return;
+    const rows = this.cart.lines.map((line, index) => {
+      const item = itemById(this.config.catalog, line.itemId);
+      const color = item?.colors[line.colorIndex];
+      return `<div class="cart-line">
+        <span class="cart-dot" style="background:${esc(color?.hex ?? '#999')}"></span>
+        <span class="cart-line-name">${esc(biName(item?.name ?? line.itemId))}<small>${esc(biName(color?.label ?? ''))}</small></span>
+        <button type="button" class="cart-step" data-cart-step="${index}|-1" aria-label="minus">−</button>
+        <b class="cart-qty">${line.qty}</b>
+        <button type="button" class="cart-step" data-cart-step="${index}|1" aria-label="plus">+</button>
+        <span class="cart-line-price">${ntd(line.qty * priceOf(item))}</span>
+      </div>`;
+    }).join('');
+    box.innerHTML = rows || `<p class="cart-empty">${esc(bi('Your cart is empty. Drop products here.'))}</p>`;
+    const sum = totals(this.cart, this.config.catalog);
+    const total = this.q('[data-cart-total]');
+    if (total) setText(total, `${sum.units} items · Total ${ntd(sum.value)}\n共 ${sum.units} 件 · 總計 ${ntd(sum.value)}`);
+    const buy = this.q<HTMLButtonElement>('#cart-buy');
+    if (buy) buy.disabled = sum.units === 0;
+  }
+
+  private pickCartColor(value: string): void {
+    const [itemId, indexText] = value.split('|');
+    const item = itemById(this.config.catalog, itemId);
+    const index = Number(indexText);
+    if (!item || !item.colors[index]) return;
+    this.cart.cardColor[itemId] = index;
+    this.shell.stage.querySelectorAll<HTMLElement>(`[data-cart-swatch^="${itemId}|"]`).forEach((node) => node.classList.toggle('is-on', node.dataset.cartSwatch === value));
+    const label = this.q(`[data-cart-color="${itemId}"]`);
+    if (label) setText(label, biName(item.colors[index].label));
+    this.paintCartIcons(itemId);
+    this.log.push(performance.now(), { type: 'cart_color', actor: 'participant', itemId, colorId: item.colors[index].id, color: item.colors[index].label });
+  }
+
+  private addToCart(itemId: string, method: 'drag' | 'click'): void {
+    const item = itemById(this.config.catalog, itemId);
+    if (!item) return;
+    const line = addOne(this.cart, itemId);
+    const color = item.colors[line.colorIndex];
+    const sum = totals(this.cart, this.config.catalog);
+    this.log.push(performance.now(), {
+      type: 'cart_add', actor: 'participant', itemId, itemName: item.name, colorId: color?.id ?? '', color: color?.label ?? '',
+      qty: line.qty, unitPrice: priceOf(item), cartUnits: sum.units, cartValue: sum.value, method,
+    });
+    this.paintCartLines();
+    const box = this.q('[data-cart-drop]');
+    box?.classList.remove('is-bump');
+    void (box as HTMLElement | null)?.offsetWidth;
+    box?.classList.add('is-bump');
+  }
+
+  private stepCartLine(value: string, method: 'pinch' | 'click'): void {
+    const [indexText, deltaText] = value.split('|');
+    const index = Number(indexText);
+    const delta = Number(deltaText) === 1 ? 1 : -1;
+    const line = this.cart.lines[index];
+    if (!line) return;
+    const item = itemById(this.config.catalog, line.itemId);
+    const color = item?.colors[line.colorIndex];
+    const qty = stepQty(this.cart, index, delta);
+    const sum = totals(this.cart, this.config.catalog);
+    this.log.push(performance.now(), {
+      type: delta > 0 ? 'cart_increase' : qty === 0 ? 'cart_remove' : 'cart_decrease', actor: 'participant',
+      itemId: line.itemId, colorId: color?.id ?? '', color: color?.label ?? '', qty, cartUnits: sum.units, cartValue: sum.value, method,
+    });
+    this.paintCartLines();
+  }
+
+  private applyCartHands(hands: TrackFrame['hands']): void {
+    const hand = hands.slice().sort((a, b) => pinchSpan(a.landmarks) - pinchSpan(b.landmarks))[0];
+    const point = hand ? mirroredPinch(hand.landmarks) : null;
+    const closed = !!point && point.dist < this.config.gestures.pinchMaxWidthFrac;
+    const open = !point || point.dist > this.config.gestures.pinchReleaseFrac;
+    const justClosed = closed && !this.cartPinch;
+    if (closed) this.cartPinch = true;
+    else if (open) this.cartPinch = false;
+    this.cartPoint = point ? { x: point.x, y: point.y, closed } : null;
+    if (point) this.paintCartHover(point);
+    if (point && justClosed && !this.cartCarry) {
+      const press = this.hitData(point, '[data-press]:not([hidden]):not([disabled])', 'press');
+      const swatch = press ? null : this.hitData(point, '[data-cart-swatch]', 'cartSwatch', 8);
+      const step = press || swatch ? null : this.hitData(point, '[data-cart-step]', 'cartStep', 8);
+      const product = press || swatch || step ? null : this.hitData(point, '[data-cart-product]', 'cartProduct', 4);
+      if (press) this.q<HTMLButtonElement>(`#${press}`)?.click();
+      else if (swatch) this.pickCartColor(swatch);
+      else if (step) this.stepCartLine(step, 'pinch');
+      else if (product) {
+        this.cartCarry = { itemId: product, colorIndex: this.cart.cardColor[product] ?? 0 };
+        this.log.push(performance.now(), { type: 'cart_pickup', actor: 'participant', itemId: product });
+      }
+    } else if (this.cartCarry && (open || !point)) {
+      const dropped = point ? this.hitData(point, '[data-cart-drop]', 'cartDrop', 10) : null;
+      if (dropped) this.addToCart(this.cartCarry.itemId, 'drag');
+      else this.log.push(performance.now(), { type: 'cart_drop_miss', actor: 'participant', itemId: this.cartCarry.itemId });
+      this.cartCarry = null;
+    }
+    this.paintCartGrab();
+  }
+
+  private paintCartHover(point: { x: number; y: number }): void {
+    const stage = this.shell.stage.getBoundingClientRect();
+    const px = stage.left + point.x * stage.width;
+    const py = stage.top + point.y * stage.height;
+    this.shell.stage.querySelectorAll<HTMLElement>('[data-cart-product], [data-cart-swatch], [data-cart-step], [data-press], [data-cart-drop]').forEach((node) => {
+      const rect = node.getBoundingClientRect();
+      node.classList.toggle('is-hover', px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom);
+    });
+  }
+
+  private paintCartGrab(): void {
+    const cursor = this.q<HTMLElement>('[data-cart-cursor]');
+    const ghost = this.q<HTMLElement>('[data-cart-ghost]');
+    const point = this.cartPoint;
+    if (cursor) {
+      cursor.hidden = !point;
+      if (point) {
+        cursor.style.left = `${point.x * 100}%`;
+        cursor.style.top = `${point.y * 100}%`;
+        cursor.classList.toggle('is-pinching', point.closed);
+      }
+    }
+    if (!ghost) return;
+    const carry = this.cartCarry;
+    ghost.hidden = !carry || !point;
+    this.q('[data-cart-drop]')?.classList.toggle('is-target', !!carry);
+    if (!carry || !point) {
+      delete ghost.dataset.painted;
+      return;
+    }
+    ghost.style.left = `${point.x * 100}%`;
+    ghost.style.top = `${point.y * 100}%`;
+    const key = `${carry.itemId}|${carry.colorIndex}`;
+    if (ghost.dataset.painted === key) return;
+    ghost.dataset.painted = key;
+    const canvas = ghost.querySelector('canvas');
+    const item = itemById(this.config.catalog, carry.itemId);
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !item || !ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    paintCatalogIcon(ctx, item, item.colors[carry.colorIndex]?.hex ?? '#333', canvas.width * 0.9, canvas.height * 0.9);
+    ctx.restore();
+  }
+
+  private finishCart(decision: 'buy' | 'skip'): void {
+    if (this.phase !== 'cart') return;
+    const now = performance.now();
+    const sum = totals(this.cart, this.config.catalog);
+    const ms = Math.round(now - this.cartStartedPerf);
+    if (decision === 'buy' && sum.units === 0) return;
+    this.cartResult = { decision, totals: sum, ms };
+    this.log.push(now, {
+      type: decision === 'buy' ? 'cart_checkout' : 'cart_skip', actor: 'participant',
+      units: decision === 'buy' ? sum.units : 0, value: decision === 'buy' ? sum.value : 0,
+      unitsInCartAtSkip: decision === 'skip' ? sum.units : undefined,
+      lines: decision === 'buy' ? cartRecord(this.cart, this.config.catalog) : [], ms,
+    });
+    this.tracker.stop();
+    this.renderClips();
   }
 
   private renderClips(): void {
@@ -1321,6 +1575,8 @@ export class Session {
       partnerType,
       partnerMode: partnerType,
       room: this.inbound.room,
+      seat: this.liveRole,
+      partnerPid: this.partnerPid,
       partnerScriptId: this.link ? null : this.config.script.id,
       reactiveJoin: this.config.psc.reactiveJoin,
       brandId: this.config.brand.id,
@@ -1329,11 +1585,15 @@ export class Session {
       simulation: this.inbound.sim,
       ua: { browser: browserName(navigator.userAgent), viewport: [window.innerWidth, window.innerHeight] },
       summary,
+      cart: this.cartResult
+        ? { decision: this.cartResult.decision, ms: this.cartResult.ms, ...this.cartResult.totals, items: this.cartResult.decision === 'buy' ? cartRecord(this.cart, this.config.catalog) : [] }
+        : null,
       events: this.log.events,
     };
     const slim = slimLog({ ...this.rootLog, events: undefined }, this.log.events);
     const params = this.summaryParams(status, reason);
-    const built = this.inbound.returnUrl ? buildHandoffUrl(this.inbound.returnUrl, params, slim) : null;
+    const surveyTarget = this.inbound.returnUrl ?? (/^https:\/\//.test(this.config.session.surveyUrl ?? '') ? this.config.session.surveyUrl ?? null : null);
+    const built = surveyTarget ? buildHandoffUrl(surveyTarget, params, slim) : null;
     this.handoffUrl = built?.url ?? '';
     if (status === 'complete') writeDone(this.pid, this.plan.code, params);
     try {
@@ -1358,7 +1618,8 @@ export class Session {
     this.renderHandoff(status, reason);
     if (status === 'complete') this.downloadLog(true);
     this.releaseMedia();
-    if (this.handoffUrl) {
+    // A finished session waits for the participant to press Take survey; other endings go back on their own.
+    if (this.handoffUrl && status !== 'complete') {
       const wait = this.inbound.handoffMs ?? this.config.session.handoffDelayMs;
       window.setTimeout(() => {
         if (this.handoffUrl) location.replace(this.handoffUrl);
@@ -1382,10 +1643,30 @@ export class Session {
       gestures: summary?.gesturesN ?? 0,
       effects: summary?.effectsN ?? 0,
       jointfx: summary?.jointEffectsN ?? 0,
+      room: this.inbound.room ?? undefined,
+      seat: this.liveRole ?? undefined,
+      partnerpid: this.partnerPid ?? undefined,
+      buy: this.cartResult ? (this.cartResult.decision === 'buy' ? 1 : 0) : undefined,
+      buyqty: this.cartResult?.decision === 'buy' ? this.cartResult.totals.units : 0,
+      buyval: this.cartResult?.decision === 'buy' ? this.cartResult.totals.value : 0,
     };
   }
 
   private renderHandoff(status: SessionStatus, reason: BlockReason | null): void {
+    if (status === 'complete') {
+      const button = this.handoffUrl
+        ? `<a class="primary link take-survey" id="continue-survey" href="${esc(this.handoffUrl)}">${esc(bi('Take survey'))}</a>`
+        : `<button type="button" class="primary take-survey" disabled>${esc(bi('Take survey'))}</button><p class="note">${esc(bi('The survey link has not been added yet.'))}</p>`;
+      this.shell.stage.innerHTML = this.frame(`
+        <section class="card">
+          ${this.brandLockup()}
+          <h1>${esc(bi('Thank you! Now please take the survey.'))}</h1>
+          <p>${esc(bi('The store part is done. Press the button to answer a short questionnaire.'))}</p>
+          ${button}
+          ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
+        </section>`);
+      return;
+    }
     const params = this.summaryParams(status, reason);
     const rows = Object.entries(params)
       .filter((entry) => entry[1] != null && entry[0] !== 'rid')
@@ -1396,7 +1677,7 @@ export class Session {
     this.shell.stage.innerHTML = this.frame(`
       <section class="card wide">
         ${this.brandLockup()}
-        <h1>${esc(status === 'complete' ? (this.handoffUrl ? this.config.copy.returning : this.config.copy.completeHeading) : bi('Session ended'))}</h1>
+        <h1>${esc(bi('Session ended'))}</h1>
         ${returning}
         <div class="summary">${rows}</div>
         <div class="row">
@@ -1769,6 +2050,7 @@ export class Session {
         this.log.push(now, { type: 'tracking_sample', actor: 'system', face: faceOk, hands: frame.hands.length, fps: frame.fps });
       }
     }
+    if (this.phase === 'cart' && !this.inbound.sim) this.applyCartHands(frame.hands);
     if (this.phase === 'tutorial' || this.phase === 'store') {
       if (!this.inbound.sim) this.applyHands(frame.hands, frame.faceLandmarks);
       const face = frame.faceLandmarks ? { nose: frame.faceLandmarks[1], chin: frame.faceLandmarks[152] } : null;
@@ -2003,6 +2285,10 @@ export class Session {
   }
 
   private applyHands(hands: TrackFrame['hands'], face: { x: number; y: number }[] | null): void {
+    if (this.phase === 'cart') {
+      this.applyCartHands(hands);
+      return;
+    }
     if (this.phase !== 'tutorial' && this.phase !== 'store') return;
     const hand = hands.slice().sort((a, b) => pinchSpan(a.landmarks) - pinchSpan(b.landmarks))[0];
     const point = hand ? mirroredPinch(hand.landmarks) : null;
@@ -2493,6 +2779,11 @@ function pinchSpan(landmarks: { x: number; y: number }[]): number {
   const index = landmarks[8];
   if (!thumb || !index) return 1;
   return Math.hypot(thumb.x - index.x, thumb.y - index.y);
+}
+
+/** Price in New Taiwan dollars, e.g. NT$1,890. */
+function ntd(value: number): string {
+  return `NT$${Math.round(value).toLocaleString('en-US')}`;
 }
 
 function esc(value: string): string {

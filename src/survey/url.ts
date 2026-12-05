@@ -73,6 +73,14 @@ export interface SummaryParams {
   gestures: number;
   effects: number;
   jointfx: number;
+  /** Joint conditions: room code, this person's seat (host opened the room, guest joined), and the partner's pid. */
+  room?: string;
+  seat?: 'host' | 'guest';
+  partnerpid?: string;
+  /** Cart page: 1 bought, 0 bought nothing; missing if the cart page was not reached. */
+  buy?: 0 | 1;
+  buyqty?: number;
+  buyval?: number;
 }
 
 export function summarySearchParams(summary: SummaryParams, log: string): Record<string, string> {
@@ -90,6 +98,14 @@ export function summarySearchParams(summary: SummaryParams, log: string): Record
     jointfx: String(summary.jointfx),
     log,
   };
+  if (summary.room) out.room = summary.room;
+  if (summary.seat) out.seat = summary.seat;
+  if (summary.partnerpid) out.partnerpid = summary.partnerpid;
+  if (summary.buy !== undefined) {
+    out.buy = String(summary.buy);
+    out.buyqty = String(summary.buyqty ?? 0);
+    out.buyval = String(summary.buyval ?? 0);
+  }
   if (summary.rid) out.rid = summary.rid;
   if (summary.reason && summary.status !== 'complete') out.reason = summary.reason;
   return out;

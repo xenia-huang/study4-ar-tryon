@@ -21,6 +21,9 @@ export interface LiveLinkOptions {
   signal: 'peerjs' | 'local';
   seat: 'host' | 'guest' | null;
   shareLink: string;
+  /** This participant's id, told to the partner so each log names the other person. */
+  pid: string;
+  onPartnerId: (pid: string) => void;
   onStatus: (status: LiveStatus) => void;
   onRemoteStream: (stream: MediaStream | null) => void;
   onLook: (look: PartnerLook) => void;
@@ -403,7 +406,14 @@ export class LiveLink {
       this.markConnected();
       return;
     }
+    if (body.type === 'id') {
+      if (typeof body.pid === 'string') this.opts.onPartnerId(body.pid.slice(0, 64));
+      if (!body.reply) this.bus?.send({ type: 'id', pid: this.opts.pid, reply: true }, from);
+      return;
+    }
     if (body.type === 'welcome') {
+      // Whoever is welcomed joined a room someone else opened.
+      this.role = 'guest';
       this.partnerId = from;
       this.dataReady = true;
       this.markConnected();
@@ -469,6 +479,7 @@ export class LiveLink {
     this.diagnostics.data = true;
     this.diagnostics.role = this.role;
     this.opts.onStatus({ state: 'connected', role: this.role });
+    this.bus?.send({ type: 'id', pid: this.opts.pid, reply: false }, this.partnerId);
     this.opts.onLog({
       type: 'peer_connect',
       actor: 'system',

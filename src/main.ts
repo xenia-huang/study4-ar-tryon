@@ -16,6 +16,15 @@ async function boot(): Promise<void> {
   try {
     const config = await loadConfig();
     if (inbound.researcher) applyResearcherOverrides(config);
+    // Only links that carry the study access key (k=…) can open the study.
+    const needKey = config.session.accessKeySha256 ?? '';
+    if (needKey && !inbound.researcher) {
+      const given = new URL(window.location.href).searchParams.get('k') ?? '';
+      if ((await sha256Hex(given)) !== needKey) {
+        root.innerHTML = '<section class="card" style="margin:auto"><h1>This link is not valid<span class="zh">此連結無效</span></h1><p>Please open the study from the link in your survey.<span class="zh">請從問卷裡的連結進入本實驗。</span></p></section>';
+        return;
+      }
+    }
     // Joint conditions: open a fresh two-person room when the link has none, and keep it in the address bar.
     if (planCondition(inbound.condRaw, config.psc.lowProfile).participation === 'joint' && inbound.partnerMode === 'live' && !inbound.room) {
       inbound = { ...inbound, room: randomRoom() };

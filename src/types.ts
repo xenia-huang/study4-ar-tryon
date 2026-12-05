@@ -7,6 +7,7 @@ export type Phase =
   | 'tutorial_video'
   | 'interstitial'
   | 'store'
+  | 'cart'
   | 'clips'
   | 'handoff'
   | 'resume';
@@ -53,6 +54,8 @@ export interface CatalogItem {
   brim?: number;
   /** Hat width as a multiple of the face width. */
   wearScale?: number;
+  /** Price shown on the cart page, in New Taiwan dollars (NT$). */
+  price?: number;
   colors: Colorway[];
 }
 
@@ -129,6 +132,10 @@ export interface SessionConfig {
   webcamFallbackMs: number;
   webcamGapMs: number;
   handoffDelayMs: number;
+  /** Survey to open from the Take survey button when the link has no return URL. Empty: not set yet. */
+  surveyUrl?: string;
+  /** SHA-256 of the study access key (the k= link parameter). Empty: no key needed. */
+  accessKeySha256?: string;
   overlayHideMs: number;
   trackingSampleMs: number;
   viewportMinWidth: number;
