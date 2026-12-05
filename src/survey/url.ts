@@ -83,6 +83,12 @@ export interface SummaryParams {
   gestures: number;
   /** Different products tried on. */
   tried: number;
+  /** Times sunglasses / a hat went on, and color changes of each; light changes. */
+  glasstry?: number;
+  glasscolor?: number;
+  hattry?: number;
+  hatcolor?: number;
+  light?: number;
   effects: number;
   jointfx: number;
   emoji: number;
@@ -111,6 +117,11 @@ export function summarySearchParams(summary: SummaryParams): Record<string, stri
     tracklost: summary.tracklost,
     gestures: String(summary.gestures),
     tried: String(summary.tried),
+    glasstry: String(summary.glasstry ?? 0),
+    glasscolor: String(summary.glasscolor ?? 0),
+    hattry: String(summary.hattry ?? 0),
+    hatcolor: String(summary.hatcolor ?? 0),
+    light: String(summary.light ?? 0),
     effects: String(summary.effects),
     jointfx: String(summary.jointfx),
     emoji: String(summary.emoji),

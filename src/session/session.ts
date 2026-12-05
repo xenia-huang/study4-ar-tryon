@@ -83,6 +83,8 @@ export class Session {
   private remoteGestureWall = 0;
   private queuedEffects = new Set<string>();
   private micOn = true;
+  /** What the participant did in the store (counted when the store shows the result). */
+  private counts = { glassTry: 0, hatTry: 0, glassColor: 0, hatColor: 0, light: 0 };
   private lastSamplePerf = -Infinity;
   private partnerPid: string | null = null;
   private liveRole: 'host' | 'guest' | null = null;
@@ -362,6 +364,14 @@ export class Session {
   };
 
   private onKey = (event: KeyboardEvent): void => {
+    // Ctrl+S (Cmd+S on a Mac) skips the tutorial video, for testing. Logged, and tutok stays 0.
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && this.phase === 'tutorial_video') {
+      event.preventDefault();
+      this.q<HTMLVideoElement>('[data-tutorial-video]')?.pause();
+      this.log.push(performance.now(), { type: 'tutorial_video_skipped', actor: 'participant' });
+      this.finishVideoTutorial();
+      return;
+    }
     if (!this.inbound.sim) return;
     if (this.phase !== 'tutorial' && this.phase !== 'store') return;
     if (this.phase === 'store' && this.viewportBlocked) return;
@@ -1139,7 +1149,10 @@ export class Session {
         this.playEffect(actual.effect, x, y, meta.label);
       } else {
         applyIntent(this.storeState, actual, this.config.catalog);
-        if (meta.actor === 'participant') this.noteAction(actual);
+        if (meta.actor === 'participant') {
+          this.noteAction(actual);
+          this.countAction(actual);
+        }
         if (actual.action === 'tryon' && this.firstTryOnPerf == null) this.firstTryOnPerf = performance.now();
         if (meta.label) this.addLabel(meta.label, x, y);
         if (meta.actor === 'participant' && (actual.action === 'tryon' || actual.action === 'remove' || actual.action === 'color')) this.publishLook();
@@ -1535,6 +1548,15 @@ export class Session {
     void this.handoff('complete', null);
   }
 
+  private countAction(intent: ActionIntent): void {
+    if (this.phase !== 'store') return;
+    const item = intent.itemId ? itemById(this.config.catalog, intent.itemId) : undefined;
+    const hat = item?.category === 'hats';
+    if (intent.action === 'tryon' && item) hat ? this.counts.hatTry++ : this.counts.glassTry++;
+    else if (intent.action === 'color' && item) hat ? this.counts.hatColor++ : this.counts.glassColor++;
+    else if (intent.action === 'lighting') this.counts.light++;
+  }
+
   private highlightsSaved(): number {
     return this.highlights.filter((clip) => clip.saved).length;
   }
@@ -1754,6 +1776,11 @@ export class Session {
       tutok: summary?.tutok ? 1 : 0,
       gestures: summary?.gesturesN ?? 0,
       tried: summary?.itemsTriedN ?? 0,
+      glasstry: this.counts.glassTry,
+      glasscolor: this.counts.glassColor,
+      hattry: this.counts.hatTry,
+      hatcolor: this.counts.hatColor,
+      light: this.counts.light,
       effects: summary?.effectsN ?? 0,
       jointfx: summary?.jointEffectsN ?? 0,
       emoji: summary?.emojiSent ?? 0,

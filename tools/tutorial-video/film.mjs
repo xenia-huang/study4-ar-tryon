@@ -195,14 +195,25 @@ const scenes = {
     await ui.badge(BADGE.effects);
     if (JOINT) await ui.cap('Pinch an effect together', 'You pinch an effect, your partner pinches the same one within 2 seconds.', '一起捏特效', '你捏一個特效，同伴在 2 秒內也捏同一個，特效就啟動。');
     else await ui.cap('Pinch an effect to start it', 'Pinch Spotlight, Window display or Light show at the top.', '捏特效就啟動', '在畫面上方捏一下 Spotlight、Window display 或 Light show。');
-    for (const fx of ['spotlight', 'window_display', 'light_show']) {
+    // The hand starts at the middle of the screen and moves straight up to the effects.
+    let from = [0.5, 0.45];
+    const pinchAt = async (fx, partnerToo) => {
       const [ex, ey] = await norm(`[data-effect="${fx}"]`);
-      await glide(0.5, 0.75, ex, ey, 0.2, 800, '✋'); await wait(250);
+      await glide(from[0], from[1], ex, ey, 0.2, 450, '✋'); await wait(150);
       await ui.hand('a', '🤏', ...page(ex, ey).map((v, i) => v + (i ? 0.06 : 0.02)), true, true);
       await p.click(`[data-effect="${fx}"]`); await simHand(null);
-      if (JOINT) { await wait(900); await q.click(`[data-effect="${fx}"]`, { force: true }); await wait(2600); } else await wait(2600);
-      await ui.hand('a', '✋', 0, 0, false, true);
+      if (JOINT && partnerToo) { await wait(800); await q.click(`[data-effect="${fx}"]`, { force: true }); }
+      from = [ex, ey];
+    };
+    for (const fx of ['spotlight', 'window_display', 'light_show']) {
+      await pinchAt(fx, true); await wait(2200);
+      await ui.hand('a', '✋', ...page(...from).map((v, i) => v + (i ? 0.06 : 0.02)), true, true);
     }
+    await wait(1000);
+    await ui.cap('Pinch it again to stop', 'Pinch the playing effect once more and it stops. Pinch another effect to switch.', '再捏一次就停止', '特效播放時再捏一次就會停止；捏另一個特效就直接換過去。');
+    await wait(1200);
+    await pinchAt('light_show', false); await wait(1800);
+    await ui.hand('a', '✋', 0, 0, false, true);
     await reset(); await wait(300);
   },
 
