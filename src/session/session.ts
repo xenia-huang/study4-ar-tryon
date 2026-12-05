@@ -2302,6 +2302,9 @@ export class Session {
     this.shell.stage.querySelectorAll<HTMLElement>('[data-live-share]').forEach((node) => {
       node.hidden = !link;
     });
+    this.shell.stage.querySelectorAll<HTMLElement>('.live-banner').forEach((node) => {
+      node.classList.toggle('is-connected', this.liveStatus.state === 'connected');
+    });
     this.shell.stage.querySelectorAll<HTMLElement>('[data-live-status]').forEach((node) => {
       node.hidden = !text;
       setText(node, text);

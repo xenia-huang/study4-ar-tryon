@@ -207,7 +207,7 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   left: 24.5%;
   bottom: 4.5%;
   width: 330px;
-  max-height: 250px;
+  max-height: 285px;
   overflow: hidden;
   z-index: 4;
   background: rgba(255, 248, 240, 0.72);
@@ -601,3 +601,8 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .partner.pip .live-link { font-size: 10.5px; }
 .hud-bar .your-look, .hud-bar .lighting, .hud-bar .gesture-legend { font-size: 11.5px; line-height: 1.35; }
 .partner.pip .live-room { font-size: 11px; }
+/* Partner window stays clear of the hat rail: one-line labels, room code only while waiting. */
+.partner-top .zh, .partner.pip [data-live-status] .zh { display: inline; margin-left: 0.35em; }
+.live-banner.is-connected .live-room { display: none; }
+.is-together .partner-stage { height: 150px; }
+.partner.pip .mic-toggle { padding: 5px 12px; font-size: 13px; }
