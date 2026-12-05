@@ -7,6 +7,7 @@ export type Phase =
   | 'tutorial_video'
   | 'interstitial'
   | 'store'
+  | 'cart'
   | 'clips'
   | 'handoff'
   | 'resume';
@@ -53,6 +54,8 @@ export interface CatalogItem {
   brim?: number;
   /** Hat width as a multiple of the face width. */
   wearScale?: number;
+  /** Price shown on the cart page (USD). */
+  price?: number;
   colors: Colorway[];
 }
 

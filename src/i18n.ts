@@ -141,6 +141,14 @@ export const ZH: Record<string, string> = {
   Tan: '淺棕色',
   Tortoise: '玳瑁色',
 
+  // cart page
+  'Shopping cart': '購物車',
+  'Would you like to buy any of these? Pinch a color, then pinch a product and drop it in the cart. Add as many as you like.':
+    '想買哪些商品嗎？先捏選顏色，再捏住商品拖進購物車。想買幾件都可以。',
+  'Your cart': '你的購物車',
+  'Buy these': '購買',
+  'Buy nothing': '都不買',
+  'Your cart is empty. Drop products here.': '購物車是空的，把商品拖到這裡。',
   // session.ts and effects
   'Pinch Spotlight to start it.': '捏「聚光燈」即可啟動。',
   'Pinch Spotlight. Your partner pinches it too, within two seconds.': '捏「聚光燈」，夥伴也要在兩秒內捏它。',

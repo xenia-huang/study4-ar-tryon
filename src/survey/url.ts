@@ -73,6 +73,10 @@ export interface SummaryParams {
   gestures: number;
   effects: number;
   jointfx: number;
+  /** Cart page: 1 bought, 0 bought nothing; missing if the cart page was not reached. */
+  buy?: 0 | 1;
+  buyqty?: number;
+  buyval?: number;
 }
 
 export function summarySearchParams(summary: SummaryParams, log: string): Record<string, string> {
@@ -90,6 +94,11 @@ export function summarySearchParams(summary: SummaryParams, log: string): Record
     jointfx: String(summary.jointfx),
     log,
   };
+  if (summary.buy !== undefined) {
+    out.buy = String(summary.buy);
+    out.buyqty = String(summary.buyqty ?? 0);
+    out.buyval = String(summary.buyval ?? 0);
+  }
   if (summary.rid) out.rid = summary.rid;
   if (summary.reason && summary.status !== 'complete') out.reason = summary.reason;
   return out;
