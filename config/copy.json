@@ -10,7 +10,13 @@
   "consentLead": "This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.",
   "consentLive": "This page uses your webcam and microphone so you can try on items with one other person. Your video and audio go directly to your partner's browser. They are not recorded, uploaded, or stored on a server. A public signaling service only helps the two browsers find each other.",
   "consentLiveQuiet": "This page uses your webcam so you can try on items with one other person. Your video goes directly to your partner's browser. It is not uploaded or stored on a server. The microphone stays off. A public signaling service only helps the two browsers find each other.",
-  "consentNext": "What will happen: a short practice, about five minutes in a virtual store, then an option to save up to three clips to your own device, then a return to the survey.",
+  "consentNext": "What will happen:",
+  "consentSteps": [
+    "Watch a short introduction video.",
+    "Shop in the virtual store for five minutes.",
+    "Put the items you want in the shopping cart.",
+    "Answer the survey."
+  ],
   "lightingHint": "Face the camera in a well-lit room. Your hands are not needed to continue.",
   "webcamHeading": "Check the camera",
   "modelsFailed": "The try-on models could not be loaded. Reload the page, or return to the survey.",
