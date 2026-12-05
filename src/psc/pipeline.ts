@@ -20,10 +20,11 @@ export interface PscOutcome {
 
 export interface ResolvedPsc {
   params: PscParams;
-  appliedProfile: 'A';
+  appliedProfile: PscProfileId;
   assignedProfile: PscProfileId;
+  /** True when the assigned profile asks for something this build does not do (location jitter, inconsistency, yoked replay). */
   deferred: boolean;
-  implementation: 'high-baseline';
+  implementation: 'high-baseline' | 'delay';
 }
 
 /**
@@ -33,12 +34,17 @@ export interface ResolvedPsc {
 export function resolveSessionPsc(plan: ConditionPlan, psc: PscConfig): ResolvedPsc {
   const assigned = plan.assignedProfile;
   const params = { ...psc.profiles[assigned] };
+  // Yoked replay is not built: those sessions run as high PSC.
+  if (params.yokedReplay) {
+    return { params: { ...psc.profiles.A }, appliedProfile: 'A', assignedProfile: assigned, deferred: true, implementation: 'high-baseline' };
+  }
+  const unbuilt = params.locationJitterPx > 0 || params.consistency < 1 || params.delayJitterMs > 0;
   return {
     params,
-    appliedProfile: 'A',
+    appliedProfile: assigned,
     assignedProfile: assigned,
-    deferred: assigned !== 'A' || params.yokedReplay === true,
-    implementation: 'high-baseline',
+    deferred: unbuilt,
+    implementation: params.responseDelayMs > 0 ? 'delay' : 'high-baseline',
   };
 }
 
@@ -61,7 +67,8 @@ export function applyPsc(intended: ActionIntent, ctx: PscContext): PscOutcome {
   return {
     intended,
     actual: { ...intended },
-    delayMs: 0,
+    // Low PSC, this build: every store response waits responseDelayMs. Location jitter and inconsistency are not applied yet.
+    delayMs: Math.max(0, ctx.params.responseDelayMs || 0),
     jitterX: 0,
     jitterY: 0,
     consistent: true,

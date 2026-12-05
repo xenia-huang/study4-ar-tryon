@@ -17,7 +17,7 @@ export type Actor = 'participant' | 'partner' | 'system' | 'replay';
 export type Rail = 'sunglasses' | 'hats';
 export type GestureName = 'swipe' | 'pinch' | 'one_hand' | 'two_hands';
 export type EffectName = 'spotlight' | 'window_display' | 'light_show';
-export type PscProfileId = 'A' | 'B' | 'C' | 'D';
+export type PscProfileId = 'A' | 'B' | 'C' | 'D' | 'E';
 export type BlockReason =
   | 'browser'
   | 'mobile'

@@ -2375,6 +2375,10 @@ export class Session {
   }
 
   private chooseColor(itemId: string, index: number): void {
+    this.afterPsc(() => this.chooseColorNow(itemId, index));
+  }
+
+  private chooseColorNow(itemId: string, index: number): void {
     const state = this.phase === 'store' ? this.storeState : this.practiceState;
     const intent = setColorIntent(state, this.config.catalog, itemId, index);
     if (intent.noop) return;
@@ -2424,6 +2428,10 @@ export class Session {
   }
 
   private removeWorn(slot: 'sunglasses' | 'hats', method: 'drag' | 'chip'): void {
+    this.afterPsc(() => this.removeNow(slot, method));
+  }
+
+  private removeNow(slot: 'sunglasses' | 'hats', method: 'drag' | 'chip'): void {
     const state = this.phase === 'store' ? this.storeState : this.practiceState;
     const itemId = state.worn[slot];
     if (!itemId) return;
@@ -2440,7 +2448,21 @@ export class Session {
     this.publishLook();
   }
 
+  /** Low PSC: in the store, every visible response waits the condition's delay. */
+  private afterPsc(apply: () => void): void {
+    const delay = this.phase === 'store' ? this.resolved.params.responseDelayMs || 0 : 0;
+    if (delay > 0) {
+      window.setTimeout(() => { if (this.phase === 'store' && !this.destroyed) apply(); }, delay);
+      return;
+    }
+    apply();
+  }
+
   private wearCarried(itemId: string): void {
+    this.afterPsc(() => this.wearNow(itemId));
+  }
+
+  private wearNow(itemId: string): void {
     const state = this.phase === 'store' ? this.storeState : this.practiceState;
     if (!wearSlot(state, this.config.catalog, itemId)) return;
     if (this.phase === 'store') this.syncStore();

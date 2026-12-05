@@ -182,28 +182,28 @@ describe('survey url', () => {
 });
 
 describe('psc hook', () => {
-  it('passes low-PSC numbers through and still applies high PSC', () => {
-    const plan = planCondition('JL', 'C');
+  it('low PSC delays every store response by the profile delay', () => {
+    const plan = planCondition('JL', 'E');
     const resolved = resolveSessionPsc(plan, psc);
-    expect(resolved.assignedProfile).toBe('C');
-    expect(resolved.params.responseDelayMs).toBe(1000);
-    expect(resolved.params.locationJitterPx).toBe(80);
-    expect(resolved.deferred).toBe(true);
+    expect(resolved.assignedProfile).toBe('E');
+    expect(resolved.appliedProfile).toBe('E');
+    expect(resolved.implementation).toBe('delay');
+    expect(resolved.deferred).toBe(false);
     const outcome = applyPsc(
       { action: 'color', itemId: 'hat-cap', from: 'navy', to: 'black', colorIndex: 1 },
       { params: resolved.params, rand: () => 0.01, actionIndex: 3 },
     );
-    expect(outcome.delayMs).toBe(0);
+    expect(outcome.delayMs).toBe(5000);
     expect(outcome.jitterX).toBe(0);
     expect(outcome.jitterY).toBe(0);
     expect(outcome.consistent).toBe(true);
     expect(outcome.actual).toEqual(outcome.intended);
-    expect(outcome.configured.responseDelayMs).toBe(1000);
+    expect(outcome.configured.responseDelayMs).toBe(5000);
   });
 
-  it('uses the same applied profile for JH and JL', () => {
-    expect(resolveSessionPsc(planCondition('JH', 'C'), psc).appliedProfile).toBe('A');
-    expect(resolveSessionPsc(planCondition('JL', 'C'), psc).appliedProfile).toBe('A');
+  it('high PSC has no delay; profile C is marked as only partly built', () => {
+    expect(resolveSessionPsc(planCondition('JH', 'E'), psc).params.responseDelayMs).toBe(0);
+    expect(resolveSessionPsc(planCondition('IL', 'C'), psc).deferred).toBe(true);
   });
 });
 
