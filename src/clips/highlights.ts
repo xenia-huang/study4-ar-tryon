@@ -7,6 +7,8 @@ export interface Moment {
   zh: string;
   /** Something (sunglasses or a hat) was worn right after this moment. */
   worn: boolean;
+  /** What the clip shows first of all: a hat, sunglasses, or an effect. */
+  slot?: 'hat' | 'glasses' | 'effect';
 }
 
 export interface Highlight {
@@ -29,19 +31,27 @@ export function pickHighlights(moments: Moment[], recStart: number, recEnd: numb
   const usable = moments.filter((moment) => (moment.kind === 'effect' || moment.worn) && moment.perf >= recStart && moment.perf <= recEnd);
   const picked: Highlight[] = [];
   const pool = usable.map((moment) => ({ moment, window: windowFor(moment, recStart, recEnd, lengthMs) }));
-  while (picked.length < count) {
+  // First one clip per slot (hat, sunglasses, effect) where the session has one; then the best of the rest.
+  const slots: (Moment['slot'] | null)[] = ['hat', 'glasses', 'effect'];
+  for (let round = 0; picked.length < count && round < slots.length + count; round += 1) {
+    const slot = round < slots.length ? slots[round] : null;
     let best: (typeof pool)[number] | null = null;
     let bestScore = -Infinity;
     for (const entry of pool) {
+      if (slot && entry.moment.slot !== slot) continue;
       if (picked.some((clip) => entry.window.start < clip.end && clip.start < entry.window.end)) continue;
       const repeats = picked.filter((clip) => clip.label === entry.moment.label).length;
       const score = SCORE[entry.moment.kind] - repeats * 1.2;
-      if (score > bestScore || (score === bestScore && best && entry.moment.perf < best.moment.perf)) {
+      // Within a slot, the latest moment wins: the item was worn longest by then.
+      if (score > bestScore || (score === bestScore && best && (slot ? entry.moment.perf > best.moment.perf : entry.moment.perf < best.moment.perf))) {
         best = entry;
         bestScore = score;
       }
     }
-    if (!best) break;
+    if (!best) {
+      if (slot) continue;
+      break;
+    }
     picked.push({ ...best.window, kind: best.moment.kind, label: best.moment.label, zh: best.moment.zh });
   }
   return picked.sort((a, b) => a.start - b.start);

@@ -4,93 +4,124 @@ function pickMime(): string {
   return types.find((type) => MediaRecorder.isTypeSupported(type)) ?? '';
 }
 
-interface Chunk {
-  t: number;
+interface Segment {
+  start: number;
+  end: number;
   blob: Blob;
 }
 
-/** Records the mirror canvas and can cut out an 8 second slice. Stays in memory. */
+/**
+ * Records the mirror canvas as short, complete video files (one MediaRecorder per segment),
+ * so every clip plays on its own. Two recorders run 4 s apart, so any moment sits well inside
+ * some segment. Segments with nothing worth keeping are dropped as soon as they finish.
+ */
 export class ClipRecorder {
-  private chunks: Chunk[] = [];
-  private recorder: MediaRecorder | null = null;
+  private stream: MediaStream | null = null;
+  private segments: Segment[] = [];
+  private live = new Set<MediaRecorder>();
+  private timers: number[] = [];
   private mime = 'video/webm';
-  private total = 0;
-  private trimmed = false;
+  private running = false;
   private startedAt = 0;
   private endedAt = 0;
-  readonly budgetBytes = 60_000_000;
+  private segmentMs = 8000;
+  private wanted: (start: number, end: number) => boolean = () => true;
+  readonly maxSegments = 40;
 
   /** performance.now() when recording started and stopped (0 if it never ran). */
   get span(): { start: number; end: number } {
-    return { start: this.chunks.length ? this.startedAt : 0, end: this.endedAt || performance.now() };
+    return { start: this.startedAt, end: this.endedAt || performance.now() };
   }
 
   get available(): boolean {
-    return this.chunks.length > 0;
+    return this.segments.length > 0;
   }
 
-  start(canvas: HTMLCanvasElement): boolean {
+  /** `wanted` decides, when a segment ends, whether anything in it is worth keeping. */
+  start(canvas: HTMLCanvasElement, segmentMs = 8000, wanted?: (start: number, end: number) => boolean): boolean {
     if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') return false;
-    const mime = pickMime();
-    let stream: MediaStream;
     try {
-      stream = canvas.captureStream(15);
-      this.recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 900_000 } : undefined);
+      this.stream = canvas.captureStream(15);
     } catch {
       return false;
     }
-    this.mime = mime || 'video/webm';
+    this.mime = pickMime() || 'video/webm';
+    this.segmentMs = segmentMs;
+    if (wanted) this.wanted = wanted;
+    this.running = true;
     this.startedAt = performance.now();
-    this.recorder.ondataavailable = (event) => {
-      if (!event.data || event.data.size === 0) return;
-      this.chunks.push({ t: performance.now(), blob: event.data });
-      this.total += event.data.size;
-      this.trim();
-    };
-    this.recorder.start(500);
+    this.endedAt = 0;
+    this.loop();
+    this.timers.push(window.setTimeout(() => this.loop(), segmentMs / 2));
     return true;
   }
 
+  private loop(): void {
+    if (!this.running || !this.stream) return;
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(this.stream, { mimeType: this.mime, videoBitsPerSecond: 900_000 });
+    } catch {
+      return;
+    }
+    const parts: Blob[] = [];
+    const start = performance.now();
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size) parts.push(event.data);
+    };
+    recorder.onstop = () => {
+      this.live.delete(recorder);
+      const end = performance.now();
+      if (parts.length && end - start > 1500 && this.wanted(start, end)) {
+        this.segments.push({ start, end, blob: new Blob(parts, { type: this.mime }) });
+        if (this.segments.length > this.maxSegments) this.segments.shift();
+      }
+    };
+    this.live.add(recorder);
+    recorder.start();
+    this.timers.push(window.setTimeout(() => {
+      if (recorder.state !== 'inactive') recorder.stop();
+      this.loop();
+    }, this.segmentMs));
+  }
+
   async stop(): Promise<void> {
-    const recorder = this.recorder;
+    this.running = false;
     this.endedAt = performance.now();
-    if (!recorder || recorder.state === 'inactive') return;
-    await new Promise<void>((resolve) => {
+    this.timers.forEach((id) => window.clearTimeout(id));
+    this.timers = [];
+    await Promise.all([...this.live].map((recorder) => new Promise<void>((resolve) => {
+      if (recorder.state === 'inactive') return resolve();
       recorder.addEventListener('stop', () => resolve(), { once: true });
       recorder.stop();
-    });
-    recorder.stream.getTracks().forEach((track) => track.stop());
-    this.recorder = null;
+    })));
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
   }
 
   covers(t: number): boolean {
-    if (!this.chunks.length) return false;
-    if (!this.trimmed) return t >= this.startedAt && t <= (this.endedAt || performance.now());
-    return this.chunks.some((chunk) => chunk.t >= t - 8000 && chunk.t <= t + 800);
+    return t >= this.startedAt && t <= (this.endedAt || performance.now());
+  }
+
+  /** The kept segment that best covers [start, end]. */
+  segmentFor(start: number, end: number): Segment | null {
+    let best: Segment | null = null;
+    let bestScore = -Infinity;
+    for (const segment of this.segments) {
+      const overlap = Math.min(end, segment.end) - Math.max(start, segment.start);
+      if (overlap > bestScore) {
+        best = segment;
+        bestScore = overlap;
+      }
+    }
+    return best && bestScore > 0 ? best : null;
   }
 
   build(start: number, end: number): Blob | null {
-    if (!this.chunks.length) return null;
-    const header = this.chunks[0].blob;
-    const body = this.chunks.filter((chunk, index) => index > 0 && chunk.t >= start - 1000 && chunk.t <= end + 700);
-    const parts = body.length ? [header, ...body.map((chunk) => chunk.blob)] : [header];
-    return new Blob(parts, { type: this.mime });
+    return this.segmentFor(start, end)?.blob ?? null;
   }
 
   clear(): void {
-    this.chunks = [];
-    this.total = 0;
-  }
-
-  private trim(): void {
-    if (this.total <= this.budgetBytes) return;
-    this.trimmed = true;
-    const cutoff = performance.now() - 20000;
-    const kept: Chunk[] = [];
-    this.chunks.forEach((chunk, index) => {
-      if (index === 0 || chunk.t >= cutoff) kept.push(chunk);
-    });
-    this.chunks = kept;
-    this.total = kept.reduce((sum, chunk) => sum + chunk.blob.size, 0);
+    this.segments = [];
   }
 }

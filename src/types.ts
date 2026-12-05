@@ -101,6 +101,12 @@ export interface GestureThresholds {
   pinchMinHoldMs: number;
   pinchReleaseFrac: number;
   raiseHoldMs: number;
+  /** After a raise fires, the same raise cannot fire again for this long (stops flicker from repeating it). */
+  raiseCooldownMs?: number;
+  /** One raised hand waits this long, so a second hand on its way up turns it into a both-hands raise. */
+  oneHandHoldMs?: number;
+  /** Left/right swipe to browse. Off in this study. */
+  swipeEnabled?: boolean;
   raiseMargin: number;
   refractoryMs: number;
   basicCooldownMs: number;

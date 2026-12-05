@@ -202,7 +202,7 @@
       "anchor": [0.5, 0.72],
       "assetColor": "#542d1d",
       "brim": 0.72,
-      "wearScale": 1.45
+      "wearScale": 1.35
     },
     {
       "id": "hat-newsboy",
@@ -286,7 +286,7 @@
       "anchor": [0.5, 0.72],
       "assetColor": "#e2ceba",
       "brim": 0.72,
-      "wearScale": 1.3
+      "wearScale": 1.2
     },
     {
       "id": "hat-beanie",

@@ -6,7 +6,7 @@ OUT = '/home/claude/video'
 caps = json.load(open(f'{FR}/captions.json'))
 caps.setdefault('title', {'title': 'Studio Store', 'zhTitle': '手勢教學', 'text': 'How to shop with your hands', 'zhText': '用雙手在鏡頭前購物'})
 caps.setdefault('end', {'title': 'Ready?', 'zhTitle': '準備好了嗎？', 'text': 'Your 5 minutes start in the store.', 'zhText': '進入商店後開始計時 5 分鐘。'})
-scenes = ['title', 'swipe', 'pinch', 'color', 'light', 'partner', 'effects', 'remove', 'mic', 'emoji', 'end'] if MODE == 'joint' else ['title', 'swipe', 'pinch', 'color', 'light', 'partner', 'effects', 'remove', 'end']
+scenes = ['title', 'pinch', 'color', 'light', 'partner', 'effects', 'remove', 'mic', 'emoji', 'end'] if MODE == 'joint' else ['title', 'pinch', 'color', 'light', 'effects', 'remove', 'end']
 def esc(path): return path.replace(':', r'\:')
 for s in scenes:
     c = caps[s]
@@ -29,7 +29,7 @@ for s in scenes:
                         '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-r', '30', tmp])
     if r.returncode: sys.exit(f'failed {s}')
     os.replace(tmp, f'{OUT}/scene_{MODE}_{s}.mp4')
-for name, lst in ([('joint', scenes)] if MODE == 'joint' else [('individual', [x for x in scenes if x != 'partner']), ('joint', scenes)]):
+for name, lst in ([('joint', scenes)] if MODE == 'joint' else [('individual', [x for x in scenes if x != 'partner'])]):
     listfile = f'{OUT}/{name}.txt'
     open(listfile, 'w').write(''.join(f"file 'scene_{MODE}_{x}.mp4'\n" for x in lst))
     tmp = f'{OUT}/tmp_{name}.mp4'

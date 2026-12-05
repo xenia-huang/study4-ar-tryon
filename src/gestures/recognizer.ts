@@ -12,6 +12,8 @@ export interface HandInput {
 
 export interface FacePoints {
   nose: NormPoint;
+  /** Top of the forehead (face landmark 10). A raised hand must be above it. */
+  top?: NormPoint;
   chin: NormPoint;
 }
 
@@ -47,6 +49,7 @@ export class GestureRecognizer {
   private raiseSince: number | null = null;
   private raiseKind: 'one_hand' | 'two_hands' | null = null;
   private latched: GestureName | null = null;
+  private raiseFiredAt = -Infinity;
 
   reset(): void {
     this.pinches = [];
@@ -55,6 +58,7 @@ export class GestureRecognizer {
     this.raiseSince = null;
     this.raiseKind = null;
     this.latched = null;
+    this.raiseFiredAt = -Infinity;
   }
 
   update(args: {
@@ -69,7 +73,7 @@ export class GestureRecognizer {
     if (!raised) {
       const pinch = this.updatePinch(args.now, args.hands, args.thresholds);
       if (pinch) out.push(pinch);
-      const swipe = this.updateSwipe(args.now, args.hands, args.thresholds);
+      const swipe = args.thresholds.swipeEnabled === false ? null : this.updateSwipe(args.now, args.hands, args.thresholds);
       if (swipe) out.push(swipe);
     }
     return out;
@@ -87,15 +91,20 @@ export class GestureRecognizer {
       this.latched = this.latched === 'one_hand' || this.latched === 'two_hands' ? null : this.latched;
       return null;
     }
+    // A raised hand: the wrist is above the top of the forehead and the fingers point up.
+    const line = (face.top?.y ?? face.nose.y) - thresholds.raiseMargin;
     const wrists = hands.map((hand) => ({
       hand,
       y: hand.landmarks[WRIST]?.y ?? 1,
+      up: (hand.landmarks[12]?.y ?? 1) < (hand.landmarks[WRIST]?.y ?? 0),
       pinched: this.distance(hand) < thresholds.pinchReleaseFrac,
     }));
-    const above = wrists.filter((item) => item.y < face.nose.y - thresholds.raiseMargin);
-    const two = above.length >= 2 && wrists.every((item) => item.y < face.nose.y - thresholds.raiseMargin && !item.pinched);
-    // One hand: exactly one wrist above the nose. The other hand may be lowered or out of frame.
-    const one = above.length === 1 && !above[0].pinched;
+    const above = wrists.filter((item) => item.y < line && item.up);
+    const two = above.length >= 2 && wrists.every((item) => item.y < line && item.up && !item.pinched);
+    // One hand: exactly one hand raised, and the other hand absent or down below the chin
+    // (a second hand still on its way up means both hands are being raised).
+    const others = wrists.filter((item) => !above.includes(item));
+    const one = above.length === 1 && !above[0].pinched && others.every((item) => item.y > face.chin.y);
     const kind: 'one_hand' | 'two_hands' | null = two ? 'two_hands' : one ? 'one_hand' : null;
     if (!kind) {
       this.raiseSince = null;
@@ -111,8 +120,11 @@ export class GestureRecognizer {
     }
     if (this.latched === kind) return null;
     if (this.raiseSince == null) this.raiseSince = now;
-    if (now - this.raiseSince < thresholds.raiseHoldMs) return null;
+    const hold = kind === 'one_hand' ? Math.max(thresholds.raiseHoldMs, thresholds.oneHandHoldMs ?? 0) : thresholds.raiseHoldMs;
+    if (now - this.raiseSince < hold) return null;
+    if (now - this.raiseFiredAt < (thresholds.raiseCooldownMs ?? 0)) return null;
     this.latched = kind;
+    this.raiseFiredAt = now;
     const hand = kind === 'two_hands' ? 'both' : raisedSide(above[0].hand, face.nose);
     const point = kind === 'two_hands' ? wrists[0].hand.landmarks[WRIST] : above[0].hand.landmarks[WRIST];
     return {

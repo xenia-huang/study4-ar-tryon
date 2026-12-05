@@ -684,3 +684,30 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .consent-next .zh { display: inline; margin-left: 0.35em; }
 .consent-steps { margin: 0; padding-left: 1.6em; display: grid; gap: 4px; }
 .consent-steps li .zh { display: inline; margin-left: 0.5em; }
+
+/* Store info box: only the task and what you are wearing, small, at the bottom centre, clear of the face. */
+.store:not(.is-practice) .hud-bar {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 2%;
+  width: max-content;
+  max-width: 34%;
+  max-height: none;
+  padding: 5px 14px 6px;
+  text-align: center;
+  background: rgba(255, 248, 240, 0.62);
+  gap: 1px;
+}
+.store:not(.is-practice) .hud-bar :is(.brand, .timer, .lighting, .gesture-legend, #clip-btn, [data-clip-msg], [data-discards]) { display: none; }
+.store:not(.is-practice) .hud-bar .prompt { font-size: 12.5px; font-weight: 600; }
+.store:not(.is-practice) .hud-bar .your-look { font-size: 11.5px; }
+
+/* Tutorial video page: short text on the left, the video large on the right. */
+.card.wide.tutorial-video { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: stretch; padding: 16px 20px; }
+.tutorial-video > .brand { display: none; }
+.tutorial-video .tutorial-side { display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+.tutorial-video .tutorial-side h1 { font-size: 24px; line-height: 1.2; }
+.tutorial-video .tutorial-side p { margin: 0; font-size: 14px; }
+.tutorial-video .tutorial-actions { display: grid; gap: 8px; margin-top: 6px; }
+.tutorial-video .tutorial-actions button { width: 100%; }
+.tutorial-video video { width: 100%; height: 100%; min-height: 0; margin: 0; object-fit: contain; }

@@ -202,51 +202,60 @@ describe('psc hook', () => {
 });
 
 describe('gestures', () => {
-  it('detects a horizontal swipe in mirrored display space', () => {
+  // Face with the forehead top at y 0.3: a raised wrist must be above it with the fingers pointing up.
+  const face = { nose: { x: 0.5, y: 0.45 }, chin: { x: 0.5, y: 0.7 }, top: { x: 0.5, y: 0.3 } };
+  const up = (x: number, handedness?: 'Left' | 'Right') => makeHand({ handedness, 0: { x, y: 0.2 }, 4: { x: x + 0.04, y: 0.14 }, 8: { x: x - 0.04, y: 0.1 }, 12: { x, y: 0.08 } });
+  const fire = (r: GestureRecognizer, t: number, hands: ReturnType<typeof makeHand>[], th = gestures) => r.update({ now: t, hands, face, thresholds: th }).map((e) => [e.gesture, e.hand]);
+
+  it('swipe is off: a fast horizontal sweep does nothing', () => {
     const recognizer = new GestureRecognizer();
-    let found = null;
+    const seen: string[] = [];
     for (let step = 0; step <= 4; step += 1) {
       const x = 0.2 + step * 0.08;
       const hands = [makeHand({ 0: { x, y: 0.7 }, 4: { x: x - 0.08, y: 0.62 }, 8: { x, y: 0.5 } })];
-      const events = recognizer.update({ now: step * 80, hands, face: { nose: { x: 0.5, y: 0.4 }, chin: { x: 0.5, y: 0.7 } }, thresholds: gestures });
-      found = events.find((event) => event.gesture === 'swipe') ?? found;
+      seen.push(...recognizer.update({ now: step * 80, hands, face, thresholds: gestures }).map((e) => e.gesture));
     }
-    expect(found?.gesture).toBe('swipe');
-    expect(found?.direction).toBe('prev');
+    expect(seen).not.toContain('swipe');
   });
 
-  it('fires one hand only after the hold when a hold is set, and both hands take priority', () => {
-    const gestures = { ...baseGestures, raiseHoldMs: 300 };
-    const recognizer = new GestureRecognizer();
-    const face = { nose: { x: 0.5, y: 0.45 }, chin: { x: 0.5, y: 0.7 } };
-    const raised = makeHand({ handedness: 'Right', 0: { x: 0.7, y: 0.2 }, 4: { x: 0.74, y: 0.28 }, 8: { x: 0.66, y: 0.28 } });
-    const down = makeHand({ handedness: 'Left', 0: { x: 0.3, y: 0.85 }, 4: { x: 0.34, y: 0.9 }, 8: { x: 0.26, y: 0.9 } });
-    expect(recognizer.update({ now: 0, hands: [raised, down], face, thresholds: gestures })).toEqual([]);
-    const fired = recognizer.update({ now: 300, hands: [raised, down], face, thresholds: gestures });
-    expect(fired.map((event) => event.gesture)).toContain('one_hand');
-    const alone = new GestureRecognizer();
-    alone.update({ now: 0, hands: [raised], face, thresholds: gestures });
-    expect(alone.update({ now: 300, hands: [raised], face, thresholds: gestures }).map((event) => event.gesture)).toContain('one_hand');
-    const both = new GestureRecognizer();
-    const other = makeHand({ handedness: 'Left', 0: { x: 0.3, y: 0.2 }, 4: { x: 0.34, y: 0.28 }, 8: { x: 0.26, y: 0.28 } });
-    both.update({ now: 0, hands: [raised, other], face, thresholds: gestures });
-    const two = both.update({ now: 320, hands: [raised, other], face, thresholds: gestures });
-    expect(two.map((event) => event.gesture)).toEqual(['two_hands']);
-  });
-
-  it('fires one hand when the other hand is out of frame, and reports the screen side', () => {
-    const face = { nose: { x: 0.5, y: 0.45 }, chin: { x: 0.5, y: 0.7 } };
-    // Raw camera x 0.7 shows on the mirrored screen's left (sunglasses side).
-    const left = makeHand({ 0: { x: 0.7, y: 0.2 }, 4: { x: 0.74, y: 0.28 }, 8: { x: 0.66, y: 0.28 } });
-    // Default config: no hold, fires on the first frame the hand is above the nose, once per raise.
+  it('one hand above the forehead fires after a short hold, and reports the screen side', () => {
     const a = new GestureRecognizer();
-    const leftFired = a.update({ now: 0, hands: [left], face, thresholds: gestures });
-    expect(leftFired.map((event) => [event.gesture, event.hand])).toEqual([['one_hand', 'left']]);
-    expect(a.update({ now: 33, hands: [left], face, thresholds: gestures })).toEqual([]);
-    const right = makeHand({ 0: { x: 0.3, y: 0.2 }, 4: { x: 0.34, y: 0.28 }, 8: { x: 0.26, y: 0.28 } });
+    expect(fire(a, 0, [up(0.7)])).toEqual([]);
+    expect(fire(a, 250, [up(0.7)])).toEqual([]);
+    expect(fire(a, 460, [up(0.7)])).toEqual([['one_hand', 'left']]);
+    expect(fire(a, 600, [up(0.7)])).toEqual([]);
     const b = new GestureRecognizer();
-    const rightFired = b.update({ now: 0, hands: [right], face, thresholds: gestures });
-    expect(rightFired.map((event) => [event.gesture, event.hand])).toEqual([['one_hand', 'right']]);
+    fire(b, 0, [up(0.3)]);
+    expect(fire(b, 460, [up(0.3)])).toEqual([['one_hand', 'right']]);
+  });
+
+  it('ignores hands at face height, hands pointing down, and one-frame flickers', () => {
+    const r = new GestureRecognizer();
+    const chinHigh = makeHand({ 0: { x: 0.7, y: 0.4 }, 4: { x: 0.74, y: 0.35 }, 8: { x: 0.66, y: 0.3 }, 12: { x: 0.7, y: 0.28 } });
+    const pointingDown = makeHand({ 0: { x: 0.7, y: 0.2 }, 4: { x: 0.74, y: 0.26 }, 8: { x: 0.66, y: 0.3 }, 12: { x: 0.7, y: 0.32 } });
+    expect([...fire(r, 0, [chinHigh]), ...fire(r, 300, [chinHigh])]).toEqual([]);
+    expect([...fire(r, 400, [pointingDown]), ...fire(r, 700, [pointingDown])]).toEqual([]);
+    const flicker = new GestureRecognizer();
+    expect([...fire(flicker, 0, [up(0.7), up(0.3)]), ...fire(flicker, 33, []), ...fire(flicker, 66, [up(0.7), up(0.3)])]).toEqual([]);
+  });
+
+  it('raising both hands, one slightly after the other, changes only the light', () => {
+    const r = new GestureRecognizer();
+    const rising = makeHand({ 0: { x: 0.3, y: 0.5 }, 4: { x: 0.34, y: 0.44 }, 8: { x: 0.26, y: 0.4 }, 12: { x: 0.3, y: 0.38 } });
+    const seen = [...fire(r, 0, [up(0.7), rising]), ...fire(r, 150, [up(0.7), rising]), ...fire(r, 300, [up(0.7), rising]), ...fire(r, 350, [up(0.7), up(0.3)]), ...fire(r, 600, [up(0.7), up(0.3)])];
+    expect(seen).toEqual([['two_hands', 'both']]);
+  });
+
+  it('both hands take priority, and a quick second raise waits for the cooldown', () => {
+    const r = new GestureRecognizer();
+    fire(r, 0, [up(0.7), up(0.3)]);
+    expect(fire(r, 220, [up(0.7), up(0.3)])).toEqual([['two_hands', 'both']]);
+    fire(r, 300, []);
+    fire(r, 400, [up(0.7), up(0.3)]);
+    expect(fire(r, 650, [up(0.7), up(0.3)])).toEqual([]);
+    fire(r, 1000, []);
+    fire(r, 1300, [up(0.7), up(0.3)]);
+    expect(fire(r, 1550, [up(0.7), up(0.3)])).toEqual([['two_hands', 'both']]);
   });
 });
 
@@ -358,7 +367,7 @@ describe('try-on placement', () => {
     expect(roll).toBeLessThan(Math.PI / 2);
   });
 
-  it('puts the crown above the forehead and the brim at the hairline', () => {
+  it('puts the crown above the skull and the band on the upper forehead', () => {
     const marks = faceLandmarks({ eyeL: 0.42, eyeR: 0.58, eyeY: 0.42, cheekL: 0.66, cheekR: 0.34, foreheadY: 0.3 });
     marks[152] = { x: 0.5, y: 0.64 };
     const placed = tryOnPlacement(marks, 640, 480);
@@ -369,7 +378,8 @@ describe('try-on placement', () => {
     const aspect = 0.8;
     const top = placed!.hatY - brim * placed!.hatWidth * aspect;
     const bottom = placed!.hatY + (1 - brim) * placed!.hatWidth * aspect;
-    expect(top).toBeLessThanOrEqual(forehead - faceH * 0.42 + 1);
+    expect(top).toBeLessThanOrEqual(forehead - faceH * 0.3 + 1);
+    expect(placed!.hatY).toBeGreaterThanOrEqual(forehead);
     expect(bottom).toBeLessThan(0.42 * 480 - 8);
     expect(hatOrigin(forehead, faceH, placed!.hatWidth, aspect, brim)).toBeCloseTo(placed!.hatY, 3);
   });
