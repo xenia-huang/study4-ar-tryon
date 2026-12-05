@@ -8,6 +8,8 @@ export interface TrackFrame {
 }
 
 export class Tracker {
+  /** Skip face detection (cart page: only the hand is needed, so it runs about twice as fast). */
+  handsOnly = false;
   private face: FaceLandmarker | null = null;
   private hands: HandLandmarker | null = null;
   private running = false;
@@ -36,7 +38,7 @@ export class Tracker {
       let face: FaceLandmarkerResult | null = null;
       let hands: HandLandmarkerResult | null = null;
       try {
-        face = this.face.detectForVideo(video, ts);
+        face = this.handsOnly ? ({ faceLandmarks: [], faceBlendshapes: [], facialTransformationMatrixes: [] } as unknown as FaceLandmarkerResult) : this.face.detectForVideo(video, ts);
       } catch {
         face = null;
       }

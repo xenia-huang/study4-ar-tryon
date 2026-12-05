@@ -633,14 +633,16 @@ export class Session {
     this.shell.stage.innerHTML = this.frame(`
       <section class="card wide tutorial-video">
         ${this.brandLockup()}
-        <h1>${esc(copy.tutorialVideoTitle)}</h1>
-        <p>${esc(copy.tutorialVideoBody)}</p>
-        <video data-tutorial-video src="${esc(src)}" playsinline muted autoplay disablepictureinpicture></video>
-        <p class="note" data-tutorial-video-note>${esc(copy.tutorialVideoWait)}</p>
-        <div class="row">
-          <button type="button" class="ghost" id="tutorial-video-replay" hidden>${esc(copy.tutorialVideoReplay)}</button>
-          <button type="button" class="primary" id="tutorial-video-next" disabled>${esc(copy.continue)}</button>
+        <div class="tutorial-side">
+          <h1>${esc(copy.tutorialVideoTitle)}</h1>
+          <p>${esc(copy.tutorialVideoBody)}</p>
+          <p class="note" data-tutorial-video-note>${esc(copy.tutorialVideoWait)}</p>
+          <div class="tutorial-actions">
+            <button type="button" class="primary" id="tutorial-video-next" disabled>${esc(copy.continue)}</button>
+            <button type="button" class="ghost" id="tutorial-video-replay" hidden>${esc(copy.tutorialVideoReplay)}</button>
+          </div>
         </div>
+        <video data-tutorial-video src="${esc(src)}" playsinline muted autoplay disablepictureinpicture></video>
       </section>`);
     const video = this.q<HTMLVideoElement>('[data-tutorial-video]');
     if (!video) return;
@@ -806,7 +808,9 @@ export class Session {
     this.updatePrompts(0);
     this.partner.start(this.storeStartedPerf);
     const canvas = this.canvas();
-    if (canvas) this.recorder.start(canvas);
+    // Keep only video segments that hold a highlight moment (something worn, or an effect).
+    if (canvas) this.recorder.start(canvas, this.config.session.clipDurationMs, (start, end) =>
+      this.moments.some((moment) => (moment.kind === 'effect' || moment.worn) && moment.perf >= start + 300 && moment.perf <= end - 1500));
     if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
     window.clearTimeout(this.storeTimer);
     this.storeTimer = window.setTimeout(() => this.endStore(), duration);
@@ -1270,6 +1274,32 @@ export class Session {
       </section>`);
     this.paintCartIcons();
     this.paintCartLines();
+    this.tracker.handsOnly = true;
+    this.cartRects = null;
+  }
+
+  /** Hit boxes on the cart page, measured once (and again after the cart list changes). */
+  private cartRects: { node: HTMLElement; rect: DOMRect }[] | null = null;
+  private cartHover: HTMLElement[] = [];
+
+  private measureCart(): { node: HTMLElement; rect: DOMRect }[] {
+    if (!this.cartRects) {
+      this.cartRects = [...this.shell.stage.querySelectorAll<HTMLElement>('[data-cart-product], [data-cart-swatch], [data-cart-step], [data-press], [data-cart-drop]')]
+        .map((node) => ({ node, rect: node.getBoundingClientRect() }));
+    }
+    return this.cartRects;
+  }
+
+  private cartHit(point: { x: number; y: number }, selector: string): HTMLElement | null {
+    const stage = this.shell.stage.getBoundingClientRect();
+    const px = stage.left + point.x * stage.width;
+    const py = stage.top + point.y * stage.height;
+    let hit: HTMLElement | null = null;
+    for (const { node, rect } of this.measureCart()) {
+      if (!node.matches(selector) || node.hidden || (node as HTMLButtonElement).disabled) continue;
+      if (px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom) hit = node;
+    }
+    return hit;
   }
 
   private paintCartIcons(only?: string, retry = !only): void {
@@ -1306,6 +1336,7 @@ export class Session {
       </div>`;
     }).join('');
     box.innerHTML = rows || `<p class="cart-empty">${esc(bi('Your cart is empty. Drop products here.'))}</p>`;
+    this.cartRects = null;
     const sum = totals(this.cart, this.config.catalog);
     const total = this.q('[data-cart-total]');
     if (total) setText(total, `${sum.units} items · Total ${ntd(sum.value)}\n共 ${sum.units} 件 · 總計 ${ntd(sum.value)}`);
@@ -1382,6 +1413,10 @@ export class Session {
         this.cartCarry = { itemId: product, colorIndex: this.cart.cardColor[product] ?? 0 };
         this.log.push(performance.now(), { type: 'cart_pickup', actor: 'participant', itemId: product });
       }
+    } else if (this.cartCarry && point && this.cartHit(point, '[data-cart-drop]')) {
+      // Dropped as soon as the product touches the cart: no need to open the hand.
+      this.addToCart(this.cartCarry.itemId, 'drag');
+      this.cartCarry = null;
     } else if (this.cartCarry && (open || !point)) {
       const dropped = point ? this.hitData(point, '[data-cart-drop]', 'cartDrop', 10) : null;
       if (dropped) this.addToCart(this.cartCarry.itemId, 'drag');
@@ -1395,10 +1430,10 @@ export class Session {
     const stage = this.shell.stage.getBoundingClientRect();
     const px = stage.left + point.x * stage.width;
     const py = stage.top + point.y * stage.height;
-    this.shell.stage.querySelectorAll<HTMLElement>('[data-cart-product], [data-cart-swatch], [data-cart-step], [data-press], [data-cart-drop]').forEach((node) => {
-      const rect = node.getBoundingClientRect();
-      node.classList.toggle('is-hover', px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom);
-    });
+    const now = this.measureCart().filter(({ rect }) => px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom).map(({ node }) => node);
+    for (const node of this.cartHover) if (!now.includes(node)) node.classList.remove('is-hover');
+    for (const node of now) if (!this.cartHover.includes(node)) node.classList.add('is-hover');
+    this.cartHover = now;
   }
 
   private paintCartGrab(): void {
@@ -1459,16 +1494,16 @@ export class Session {
   }
 
   /** Remembers a store moment that could become a highlight clip. */
-  private noteMoment(kind: Moment['kind'], label: string, zh: string): void {
+  private noteMoment(kind: Moment['kind'], label: string, zh: string, slot?: Moment['slot']): void {
     if (this.phase !== 'store') return;
     const worn = !!(this.storeState.worn.sunglasses || this.storeState.worn.hats);
-    this.moments.push({ perf: performance.now(), kind, label, zh, worn });
+    this.moments.push({ perf: performance.now(), kind, label, zh, worn, slot: slot ?? (kind === 'effect' ? 'effect' : undefined) });
   }
 
   private noteAction(intent: ActionIntent): void {
     const item = intent.itemId ? itemById(this.config.catalog, intent.itemId) : undefined;
     const zhItem = item ? ZH[item.name] ?? item.name : '';
-    if (intent.action === 'tryon' && item) this.noteMoment('tryon', `Trying on ${item.name}`, `試戴${zhItem}`);
+    if (intent.action === 'tryon' && item) this.noteMoment('tryon', `Trying on ${item.name}`, `試戴${zhItem}`, item.category === 'hats' ? 'hat' : 'glasses');
     else if (intent.action === 'color' && item) this.noteMoment('color', `New color: ${item.name}`, `換顏色：${zhItem}`);
     else if (intent.action === 'lighting' && intent.to) this.noteMoment('lighting', `Light: ${intent.to}`, `燈光：${ZH[intent.to] ?? intent.to}`);
   }
@@ -1477,8 +1512,16 @@ export class Session {
     this.setPhase('clips');
     this.looping = false;
     const span = this.recorder.span;
-    const picks = this.recorder.available ? pickHighlights(this.moments, span.start, span.end, this.config.session.maxClips, this.config.session.clipDurationMs) : [];
-    this.highlights = picks.map((clip) => ({ ...clip, saved: false }));
+    const picks = this.recorder.available ? pickHighlights(this.moments, span.start, span.end, this.config.session.maxClips + 3, this.config.session.clipDurationMs) : [];
+    // Each pick plays from the recorded segment that covers it; two picks in the same segment count once.
+    const used = new Set<Blob>();
+    this.highlights = [];
+    for (const clip of picks) {
+      const blob = this.recorder.build(clip.start, clip.end);
+      if (!blob || used.has(blob) || this.highlights.length >= this.config.session.maxClips) continue;
+      used.add(blob);
+      this.highlights.push({ ...clip, saved: false });
+    }
     this.log.push(performance.now(), {
       type: 'clips_offered', actor: 'system', n: this.highlights.length,
       clips: this.highlights.map((clip) => ({ kind: clip.kind, label: clip.label, startTMs: Math.round(clip.start - this.storeStartedPerf), durationMs: Math.round(clip.end - clip.start) })),
@@ -1523,6 +1566,16 @@ export class Session {
         <button type="button" data-save="${index}" ${clip.saved ? 'disabled' : ''}>${esc(clip.saved ? this.config.copy.savedClip : this.config.copy.saveClip)}</button>
       </article>`;
     }).join('');
+    // MediaRecorder files carry no duration: seek to the end once so the player learns it, then show a frame.
+    grid.querySelectorAll<HTMLVideoElement>('video').forEach((video) => {
+      video.preload = 'auto';
+      video.addEventListener('loadedmetadata', () => {
+        if (video.duration === Infinity) {
+          video.currentTime = 1e6;
+          video.addEventListener('timeupdate', () => { video.currentTime = 0.5; }, { once: true });
+        } else video.currentTime = 0.5;
+      }, { once: true });
+    });
     const count = this.q('[data-clip-count]');
     if (count) setText(count, this.highlights.length ? `Saved ${this.highlightsSaved()} of ${this.highlights.length}\n已儲存 ${this.highlightsSaved()} / ${this.highlights.length}` : '');
   }
@@ -1605,7 +1658,7 @@ export class Session {
       events: this.log.events,
     };
     const params = this.summaryParams(status, reason);
-    const surveyTarget = this.inbound.returnUrl ?? (/^https:\/\//.test(this.config.session.surveyUrl ?? '') ? this.config.session.surveyUrl ?? null : null);
+    const surveyTarget = this.surveyTarget();
     const built = surveyTarget ? buildHandoffUrl(surveyTarget, params) : null;
     this.handoffUrl = built?.url ?? '';
     if (status === 'complete') writeDone(this.pid, this.plan.code, params);
@@ -1698,10 +1751,15 @@ export class Session {
         ${returning}
         <div class="summary">${rows}</div>
         <div class="row">
-          <button type="button" class="primary" id="download-log">${esc(this.config.copy.downloadLog)}</button>
+          ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
           ${link}
         </div>
       </section>`);
+  }
+
+  /** Where Take survey goes: the link's return URL, else the configured survey. */
+  private surveyTarget(): string | null {
+    return this.inbound.returnUrl ?? (/^https:\/\//.test(this.config.session.surveyUrl ?? '') ? this.config.session.surveyUrl ?? null : null);
   }
 
   private renderBlocked(reason: BlockReason, message: string): void {
@@ -1727,10 +1785,11 @@ export class Session {
         <h1>${esc(this.config.copy.resumeHeading)}</h1>
         <p>${esc(this.config.copy.resumeBody)}</p>
         <div class="row">
-          ${saved && this.inbound.returnUrl ? `<a class="primary link" href="${esc(buildHandoffUrl(this.inbound.returnUrl, saved).url)}">${esc(this.config.copy.returnToSurvey)}</a>` : ''}
-          <button type="button" class="primary" id="download-log">${esc(this.config.copy.downloadLog)}</button>
+          ${saved && this.surveyTarget() ? `<a class="primary link take-survey" href="${esc(buildHandoffUrl(this.surveyTarget() ?? '', saved).url)}">${esc(bi('Take survey'))}</a>` : ''}
+          ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
           ${restart}
         </div>
+        <p class="note">${esc(`Your participant code: ${this.pid}\n你的受試者代碼：${this.pid}`)}</p>
       </section>`);
   }
 

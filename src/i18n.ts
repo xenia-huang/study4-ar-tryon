@@ -88,8 +88,7 @@ export const ZH: Record<string, string> = {
   'Try on sunglasses first.': '請先試戴墨鏡。',
   'Try on a hat first.': '請先試戴帽子。',
   'How to shop with your hands': '如何用手勢購物',
-  'Watch this one-minute video. It shows every gesture you will use in the store. You can watch it again before you continue.':
-    '請觀看這段一分鐘影片，裡面示範商店中會用到的所有手勢。繼續之前可以再看一次。',
+  'Watch the video. It shows every gesture you will use.': '請觀看影片，裡面示範所有會用到的手勢。',
   'Watch again': '再看一次',
   'Continue appears when the video ends.': '影片播完後會出現「繼續」。',
 

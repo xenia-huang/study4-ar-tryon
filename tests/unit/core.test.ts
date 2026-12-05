@@ -367,7 +367,7 @@ describe('try-on placement', () => {
     expect(roll).toBeLessThan(Math.PI / 2);
   });
 
-  it('puts the crown above the forehead and the brim at the hairline', () => {
+  it('puts the crown above the skull and the band on the upper forehead', () => {
     const marks = faceLandmarks({ eyeL: 0.42, eyeR: 0.58, eyeY: 0.42, cheekL: 0.66, cheekR: 0.34, foreheadY: 0.3 });
     marks[152] = { x: 0.5, y: 0.64 };
     const placed = tryOnPlacement(marks, 640, 480);
@@ -378,7 +378,8 @@ describe('try-on placement', () => {
     const aspect = 0.8;
     const top = placed!.hatY - brim * placed!.hatWidth * aspect;
     const bottom = placed!.hatY + (1 - brim) * placed!.hatWidth * aspect;
-    expect(top).toBeLessThanOrEqual(forehead - faceH * 0.42 + 1);
+    expect(top).toBeLessThanOrEqual(forehead - faceH * 0.3 + 1);
+    expect(placed!.hatY).toBeGreaterThanOrEqual(forehead);
     expect(bottom).toBeLessThan(0.42 * 480 - 8);
     expect(hatOrigin(forehead, faceH, placed!.hatWidth, aspect, brim)).toBeCloseTo(placed!.hatY, 3);
   });

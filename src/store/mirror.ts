@@ -275,17 +275,18 @@ interface Anchors {
 }
 
 /**
- * Y of the hat's hairline contact.
- * The crown is at least 0.42 face-heights above landmark 10. The brim stays at the hairline
- * when the image is tall enough to reach it from that crown.
+ * Y where the hat's band meets the head.
+ * The band sits just below landmark 10 (the top of the face mesh), so the hat covers the upper
+ * forehead the way a real hat does. The crown reaches at least 0.30 face-heights above landmark 10
+ * (the top of the skull); a short hat is lifted only as far as that needs.
  */
 export function hatOrigin(foreheadY: number, faceHeight: number, hatWidth: number, aspect: number, brim: number): number {
   const height = Math.max(0, faceHeight);
-  const hairline = foreheadY - height * 0.05;
-  if (!(aspect > 0) || !(brim > 0) || !(hatWidth > 0)) return foreheadY - height * 0.42;
-  let hatY = hairline;
+  const band = foreheadY + height * 0.03;
+  if (!(aspect > 0) || !(brim > 0) || !(hatWidth > 0)) return foreheadY - height * 0.3;
+  let hatY = band;
   const top = hatY - brim * hatWidth * aspect;
-  const minTop = foreheadY - height * 0.42;
+  const minTop = foreheadY - height * 0.3;
   if (top > minTop) hatY -= top - minTop;
   return hatY;
 }
@@ -324,7 +325,7 @@ function placementFromAnchors(anchors: Anchors): TryOnPlacement {
     glassesX: anchors.eyeX,
     glassesY: anchors.eyeY,
     glassesWidth: anchors.templeSpan,
-    hatX: anchors.eyeX + anchors.yaw * faceW * 0.06,
+    hatX: anchors.eyeX + anchors.yaw * faceW * 0.12,
     hatY: hatOrigin(anchors.foreheadY, anchors.faceHeight, hatWidth, 0.8, 0.86),
     hatWidth,
   };

@@ -10,14 +10,17 @@ const W = 1280, H = 720;
 const JOINT = process.env.MODE === 'joint';
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: W, height: H } });
+// The film does not need highlight recording; MediaRecorder off keeps the frame rate up.
+await ctx.addInitScript(() => { window.MediaRecorder = undefined; });
 const p = await ctx.newPage();
 p.on('pageerror', (e) => console.log('err:', e.message));
 const BASE = 'http://127.0.0.1:4173/?key=testkey123&sim=1&stableMs=200&storeMs=900000';
 const ROOM = `demo${Date.now() % 100000}`;
 await p.goto(JOINT ? `${BASE}&pid=DEMO&cond=JH&partner=live&signal=local&room=${ROOM}` : `${BASE}&pid=DEMO&cond=IH`);
+// Swipe-to-browse was removed from the study, so the videos skip it.
 const BADGE = JOINT
-  ? { swipe: '1 / 8', pinch: '2 / 8', color: '3 / 8', light: '4 / 8', partner: '5 / 8', effects: '5 / 8', mic: '6 / 8', emoji: '7 / 8', remove: '8 / 8' }
-  : { swipe: '1 / 6', pinch: '2 / 6', color: '3 / 6', light: '4 / 6', effects: '5 / 6', remove: '6 / 6' };
+  ? { pinch: '1 / 7', color: '2 / 7', light: '3 / 7', partner: '4 / 7', effects: '4 / 7', remove: '5 / 7', mic: '6 / 7', emoji: '7 / 7' }
+  : { pinch: '1 / 5', color: '2 / 5', light: '3 / 5', effects: '4 / 5', remove: '5 / 5' };
 async function enterStore(p) {
 const clickIf = async (id) => { const l = p.locator(id); if (await l.count() && await l.isVisible() && await l.isEnabled()) { await l.click().catch(() => {}); return true; } return false; };
 for (let i = 0; i < 20; i++) { if (await p.locator('.float-side, [data-tutorial-video]').count()) break; await clickIf('#allow'); await clickIf('#webcam-next'); await p.waitForTimeout(400); }
@@ -156,7 +159,7 @@ const scenes = {
     await reset(); await wait(500);
   },
   async pinch() {
-    await ui.badge(BADGE.pinch); await ui.cap('Pinch to try on', 'Point at a product, pinch your thumb and index finger, and bring it to your face.', '捏取試戴', '手指對準商品，拇指和食指捏住，拖到臉上就能試戴。');
+    await ui.card(''); await ui.badge(BADGE.pinch); await ui.cap('Pinch to try on', 'Point at a product, pinch your thumb and index finger, and bring it to your face.', '捏取試戴', '手指對準商品，拇指和食指捏住，拖到臉上就能試戴。');
     for (const [x, y] of [[g0x, g0y], [h1x, h1y]]) {
       await glide(0.5, 0.75, x, y, 0.2, 900, '✋'); await wait(350);
       await simHand(x, y, 0.01); await ui.hand('a', '🤏', ...page(x, y).map((v, i) => v + (i ? 0.06 : 0.02)), true, true); await wait(450);
@@ -245,7 +248,7 @@ const scenes = {
   },
 };
 
-const names = ONLY.length ? ONLY : Object.keys(scenes).filter((n) => JOINT || !['partner', 'mic', 'emoji'].includes(n));
+const names = ONLY.length ? ONLY : Object.keys(scenes).filter((n) => n !== 'swipe' && (JOINT || !['partner', 'mic', 'emoji'].includes(n)));
 const results = {};
 for (const name of Object.keys(scenes)) {
   if (!names.includes(name)) { continue; }
