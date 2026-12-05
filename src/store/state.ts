@@ -1,3 +1,4 @@
+import { biInline } from '../i18n';
 import type { ActionIntent, Catalog, CatalogItem, Rail, SessionConfig } from '../types';
 
 export interface VisualEffect {
@@ -199,7 +200,7 @@ export function applyIntent(state: StoreState, intent: ActionIntent, catalog: Ca
 export function lookText(state: StoreState, catalog: Catalog, empty: string): string {
   const parts = wornItems(state, catalog).map((item) => {
     const color = item.colors[state.colorIndex[item.id] ?? 0];
-    return `${item.name} · ${color?.label ?? ''}`;
+    return `${biInline(item.name)} · ${biInline(color?.label ?? '')}`;
   });
   return parts.length ? parts.join('  ·  ') : empty;
 }

@@ -1,0 +1,31 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { ZH, bi } from '../../src/i18n';
+
+const read = (name: string) => JSON.parse(readFileSync(new URL(`../../config/${name}`, import.meta.url), 'utf8'));
+
+function strings(value: unknown, skip = new Set(['gesture']), key = ''): string[] {
+  if (typeof value === 'string') return skip.has(key) ? [] : [value];
+  if (Array.isArray(value)) return value.flatMap((entry) => strings(entry, skip, key));
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => strings(v, skip, k));
+  return [];
+}
+
+describe('bilingual interface', () => {
+  it('has Chinese for every participant-facing config string', () => {
+    const copy = strings(read('copy.json')).filter((text) => !text.startsWith('Simulation keys'));
+    const prompts = read('prompts.json').prompts.flatMap((p: { text: string; jointExtra?: string }) => [p.text, p.jointExtra].filter(Boolean));
+    const script = read('partner-script.json');
+    const scriptPrompts = strings(script).filter((text) => text.startsWith('Your partner'));
+    const catalog = read('catalog.json');
+    const names = (['sunglasses', 'hats'] as const).flatMap((rail) => catalog[rail].flatMap((item: { name: string; colors: { label: string }[] }) => [item.name, ...item.colors.map((c) => c.label)]));
+    const lights = read('session.json').lighting.map((l: { label: string }) => l.label);
+    const missing = [...copy, ...prompts, ...scriptPrompts, ...names, ...lights].filter((text) => !ZH[text]);
+    expect(missing).toEqual([]);
+  });
+
+  it('puts English first and Chinese on the next line', () => {
+    expect(bi('Continue')).toBe('Continue\n繼續');
+    expect(bi('no translation here')).toBe('no translation here');
+  });
+});

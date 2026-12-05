@@ -204,10 +204,10 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .hud-bar {
   position: absolute;
-  left: 21%;
+  left: 24.5%;
   bottom: 4.5%;
-  width: 250px;
-  max-height: 108px;
+  width: 330px;
+  max-height: 285px;
   overflow: hidden;
   z-index: 4;
   background: rgba(255, 248, 240, 0.72);
@@ -579,3 +579,33 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .tutorial-video video { flex: 1 1 auto; min-height: 0; width: 100%; height: auto; object-fit: contain; border-radius: 16px; background: transparent; display: block; margin: 8px auto 6px; }
 .tutorial-video .row { margin-top: 4px; justify-content: flex-end; }
 .tutorial-video .note { margin: 0; }
+
+/* Bilingual text: the Traditional Chinese line sits under the English line. */
+.zh {
+  display: block;
+  font-size: 0.88em;
+  line-height: 1.35;
+  margin-top: 0.1em;
+}
+h1 .zh { font-size: 0.8em; }
+
+/* Short labels keep both languages on one line. */
+button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .zh { display: inline; margin-left: 0.35em; margin-top: 0; font-size: 0.92em; }
+.effect-control b .zh { display: block; font-size: 0.92em; }
+/* Consent and info cards: wide enough that Continue stays on screen without scrolling. */
+.card { width: min(880px, calc(100% - 64px)); padding: 26px 36px; gap: 12px; }
+.card p .zh { font-size: 0.9em; }
+/* Partner panel: the waiting text is long in two languages. */
+.partner.pip .live-banner { font-size: 12px; line-height: 1.35; }
+.partner.pip .live-banner [data-live-status] { font-size: 12px; }
+.partner.pip .live-link { font-size: 10.5px; }
+.hud-bar .your-look, .hud-bar .lighting, .hud-bar .gesture-legend { font-size: 11.5px; line-height: 1.35; }
+.partner.pip .live-room { font-size: 11px; }
+/* Partner window stays clear of the hat rail: one-line labels, room code only while waiting. */
+.partner-top .zh, .partner.pip [data-live-status] .zh { display: inline; margin-left: 0.35em; }
+.live-banner.is-connected .live-room { display: none; }
+.is-together .partner-stage { height: 150px; }
+.partner.pip .mic-toggle { padding: 5px 12px; font-size: 13px; }
+/* Joint: the hat rail is two columns wide, so it gets more room and names stay on one line. */
+.is-together .float-side.right { width: 25%; right: 2%; }
+.is-together .float-side.right .item span { white-space: nowrap; font-size: 12px; }

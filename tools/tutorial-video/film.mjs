@@ -7,10 +7,18 @@ const OUT = process.argv[2] || '/home/claude/video/frames';
 const ONLY = process.argv.slice(3);
 const W = 1280, H = 720;
 
+const JOINT = process.env.MODE === 'joint';
 const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: W, height: H } });
+const ctx = await b.newContext({ viewport: { width: W, height: H } });
+const p = await ctx.newPage();
 p.on('pageerror', (e) => console.log('err:', e.message));
-await p.goto('http://127.0.0.1:4173/?pid=DEMO&cond=IH&key=testkey123&sim=1&stableMs=200&storeMs=900000');
+const BASE = 'http://127.0.0.1:4173/?key=testkey123&sim=1&stableMs=200&storeMs=900000';
+const ROOM = `demo${Date.now() % 100000}`;
+await p.goto(JOINT ? `${BASE}&pid=DEMO&cond=JH&partner=live&signal=local&room=${ROOM}` : `${BASE}&pid=DEMO&cond=IH`);
+const BADGE = JOINT
+  ? { swipe: '1 / 8', pinch: '2 / 8', color: '3 / 8', light: '4 / 8', partner: '5 / 8', effects: '5 / 8', mic: '6 / 8', emoji: '7 / 8', remove: '8 / 8' }
+  : { swipe: '1 / 6', pinch: '2 / 6', color: '3 / 6', light: '4 / 6', effects: '5 / 6', remove: '6 / 6' };
+async function enterStore(p) {
 const clickIf = async (id) => { const l = p.locator(id); if (await l.count() && await l.isVisible() && await l.isEnabled()) { await l.click().catch(() => {}); return true; } return false; };
 for (let i = 0; i < 20; i++) { if (await p.locator('.float-side, [data-tutorial-video]').count()) break; await clickIf('#allow'); await clickIf('#webcam-next'); await p.waitForTimeout(400); }
 if (await p.locator('[data-tutorial-video]').count()) {
@@ -23,6 +31,17 @@ if (await p.locator('[data-tutorial-video]').count()) {
   await p.click('[data-effect="spotlight"]'); await p.keyboard.press('u'); await p.waitForTimeout(600);
 }
 for (let i = 0; i < 10; i++) { await clickIf('#tutorial-next'); await clickIf('#enter-store'); await p.waitForTimeout(400); if (await p.locator('[data-timer]').count()) break; }
+}
+await enterStore(p);
+let q = null;
+if (JOINT) {
+  // The partner joins from a second tab through the share link (same browser, local signaling).
+  q = await ctx.newPage();
+  await q.goto(`${BASE}&pid=DEMO-b&cond=JH&partner=live&signal=local&room=${ROOM}`);
+  await enterStore(q);
+  await p.waitForFunction(() => !document.querySelector('[data-live-share]') || document.querySelector('[data-live-share]').hidden || !document.querySelector('[data-live-share]').offsetParent, null, { timeout: 30000 }).catch(() => console.log('still waiting for partner'));
+}
+await p.bringToFront();
 await p.waitForTimeout(800);
 
 // Overlay: captions, step badge, animated hand, title cards.
@@ -74,6 +93,7 @@ const page = (x, y) => [(st.x + x * st.width) / W, (st.y + y * st.height) / H];
 const simHand = (x, y, pinch) => p.evaluate(([x, y, pi]) => window.__study4.setHand(x == null ? null : { rawX: 1 - x, rawY: y, pinch: pi }), [x, y, pinch]);
 const wait = (ms) => p.waitForTimeout(ms);
 /** Moves the real sim hand (cursor) and the drawn hand together. */
+let HOFF = [0.02, 0.06];
 async function glide(x0, y0, x1, y1, pinch, ms, emoji) {
   const n = Math.max(1, Math.round(ms / 40));
   for (let i = 0; i <= n; i++) {
@@ -81,7 +101,7 @@ async function glide(x0, y0, x1, y1, pinch, ms, emoji) {
     const x = x0 + (x1 - x0) * e, y = y0 + (y1 - y0) * e;
     await simHand(x, y, pinch);
     const [hx, hy] = page(x, y);
-    await ui.hand('a', emoji, hx + 0.02, hy + 0.06, true, true);
+    await ui.hand('a', emoji, hx + HOFF[0], hy + HOFF[1], true, true);
     await wait(40);
   }
 }
@@ -128,7 +148,7 @@ const scenes = {
     await wait(4200);
   },
   async swipe() {
-    await ui.card(''); await ui.badge('1 / 6'); await ui.cap('Swipe to browse', 'Move an open hand left or right. The highlight moves to the next product.', '揮手瀏覽', '張開手掌左右揮動，選取框會移到下一個商品。');
+    await ui.card(''); await ui.badge(BADGE.swipe); await ui.cap('Swipe to browse', 'Move an open hand left or right. The highlight moves to the next product.', '揮手瀏覽', '張開手掌左右揮動，選取框會移到下一個商品。');
     for (let k = 0; k < 2; k++) {
       await glide(0.62, 0.62, 0.38, 0.62, 0.2, 700, '✋'); await p.keyboard.press('ArrowRight'); await wait(500);
       await glide(0.38, 0.62, 0.62, 0.62, 0.2, 700, '✋'); await p.keyboard.press('ArrowRight'); await wait(500);
@@ -136,7 +156,7 @@ const scenes = {
     await reset(); await wait(500);
   },
   async pinch() {
-    await ui.badge('2 / 6'); await ui.cap('Pinch to try on', 'Point at a product, pinch your thumb and index finger, and bring it to your face.', '捏取試戴', '手指對準商品，拇指和食指捏住，拖到臉上就能試戴。');
+    await ui.badge(BADGE.pinch); await ui.cap('Pinch to try on', 'Point at a product, pinch your thumb and index finger, and bring it to your face.', '捏取試戴', '手指對準商品，拇指和食指捏住，拖到臉上就能試戴。');
     for (const [x, y] of [[g0x, g0y], [h1x, h1y]]) {
       await glide(0.5, 0.75, x, y, 0.2, 900, '✋'); await wait(350);
       await simHand(x, y, 0.01); await ui.hand('a', '🤏', ...page(x, y).map((v, i) => v + (i ? 0.06 : 0.02)), true, true); await wait(450);
@@ -146,7 +166,7 @@ const scenes = {
     await reset(); await wait(600);
   },
   async color() {
-    await ui.badge('3 / 6'); await ui.cap('Raise one hand to change color', 'Left hand above your head: sunglasses color. Right hand: hat color.', '舉單手換顏色', '舉左手換墨鏡顏色，舉右手換帽子顏色。');
+    await ui.badge(BADGE.color); await ui.cap('Raise one hand to change color', 'Left hand above your head: sunglasses color. Right hand: hat color.', '舉單手換顏色', '舉左手換墨鏡顏色，舉右手換帽子顏色。');
     for (let k = 0; k < 2; k++) {
       await ui.hand('a', '✋', 0.3, 0.85, true, true); await wait(120); await ui.hand('a', '✋', 0.4, 0.26); await wait(700); await p.keyboard.press('u'); await wait(700);
       await ui.hand('a', '✋', 0.3, 0.85, false); await wait(400);
@@ -156,7 +176,7 @@ const scenes = {
     await reset(); await wait(300);
   },
   async light() {
-    await ui.badge('4 / 6'); await ui.cap('Raise both hands to change the light', 'Both hands above your head. Each raise switches to the next light.', '舉雙手換燈光', '雙手舉過頭，每舉一次換下一種燈光。');
+    await ui.badge(BADGE.light); await ui.cap('Raise both hands to change the light', 'Both hands above your head. Each raise switches to the next light.', '舉雙手換燈光', '雙手舉過頭，每舉一次換下一種燈光。');
     for (let k = 0; k < 3; k++) {
       await ui.hand('a', '✋', 0.32, 0.85, true, true); await ui.hand('b', '✋', 0.68, 0.85, true, true); await wait(120);
       await ui.hand('a', '✋', 0.4, 0.24); await ui.hand('b', '✋', 0.6, 0.24); await wait(750); await p.keyboard.press('b'); await wait(800);
@@ -166,27 +186,57 @@ const scenes = {
   },
   // Joint version only: placed before the effects demo.
   async partner() {
-    await ui.badge('5 / 6');
+    await ui.badge(BADGE.partner);
     await ui.cap('Shopping with a partner?', 'You both pinch the same effect within 2 seconds to start it.', '和同伴一起逛？', '兩個人要在 2 秒內捏同一個特效，才會一起啟動。'); await wait(4500);
   },  async effects() {
-    await ui.badge('5 / 6'); await ui.cap('Pinch an effect to start it', 'Pinch Spotlight, Window display or Light show at the top.', '捏特效就啟動', '在畫面上方捏一下 Spotlight、Window display 或 Light show。');
+    await ui.badge(BADGE.effects);
+    if (JOINT) await ui.cap('Pinch an effect together', 'You pinch an effect, your partner pinches the same one within 2 seconds.', '一起捏特效', '你捏一個特效，同伴在 2 秒內也捏同一個，特效就啟動。');
+    else await ui.cap('Pinch an effect to start it', 'Pinch Spotlight, Window display or Light show at the top.', '捏特效就啟動', '在畫面上方捏一下 Spotlight、Window display 或 Light show。');
     for (const fx of ['spotlight', 'window_display', 'light_show']) {
       const [ex, ey] = await norm(`[data-effect="${fx}"]`);
       await glide(0.5, 0.75, ex, ey, 0.2, 800, '✋'); await wait(250);
       await ui.hand('a', '🤏', ...page(ex, ey).map((v, i) => v + (i ? 0.06 : 0.02)), true, true);
-      await p.click(`[data-effect="${fx}"]`); await simHand(null); await wait(2600);
+      await p.click(`[data-effect="${fx}"]`); await simHand(null);
+      if (JOINT) { await wait(900); await q.click(`[data-effect="${fx}"]`, { force: true }); await wait(2600); } else await wait(2600);
       await ui.hand('a', '✋', 0, 0, false, true);
     }
     await reset(); await wait(300);
   },
 
   async remove() {
-    await ui.badge('6 / 6'); await ui.cap('Take an item off', 'Pinch the item on your face and drag it back to the shelf.', '拿掉商品', '捏住臉上的商品，拖回貨架就拿掉了。');
+    await ui.badge(BADGE.remove); await ui.cap('Take an item off', 'Pinch the item on your face and drag it back to the shelf.', '拿掉商品', '捏住臉上的商品，拖回貨架就拿掉了。');
     const top = [0.5, 0.37];
     await glide(0.5, 0.75, top[0], top[1], 0.2, 900, '✋'); await wait(300);
     await simHand(top[0], top[1], 0.01); await ui.hand('a', '🤏', ...page(...top).map((v, i) => v + (i ? 0.06 : 0.02)), true, true); await wait(400);
     await glide(top[0], top[1], h1x, 0.55, 0.01, 1100, '🤏'); await simHand(h1x, 0.55, 0.2); await wait(1400);
     await reset(); await wait(500);
+  },
+  // Joint version only: talking and emoji.
+  async mic() {
+    await ui.badge(BADGE.mic); await ui.cap('Talk with your partner', 'Your partner is in the window at the top right. Pinch Mic on / Mic off to turn your microphone on or off.', '和同伴說話', '右上角視窗是你的同伴，可以直接對話。捏 Mic on / Mic off 開關麥克風。');
+    const [mx, my] = await norm('[data-mic]');
+    HOFF = [0.05, 0.1];
+    await glide(0.5, 0.75, mx, my, 0.2, 1100, '✋'); await wait(500);
+    for (let k = 0; k < 2; k++) {
+      await ui.hand('a', '🤏', ...page(mx, my).map((v, i) => v + HOFF[i]), true, true);
+      await p.click('[data-mic]'); await wait(1600);
+      await ui.hand('a', '✋', ...page(mx, my).map((v, i) => v + HOFF[i]), true, true); await wait(500);
+    }
+    HOFF = [0.02, 0.06]; await reset(); await wait(500);
+  },
+  async emoji() {
+    await ui.badge(BADGE.emoji); await ui.cap('Send an emoji', 'Pinch an emoji at the bottom right. It pops up for you and your partner.', '傳送表情符號', '捏右下角的表情符號，你和同伴的畫面都會跳出來。');
+    HOFF = [-0.01, -0.09];
+    for (const n of [0, 1, 3]) {
+      const sel = `[data-emoji] >> nth=${n}`;
+      const [ex, ey] = await norm(sel);
+      await glide(0.62, 0.7, ex, ey, 0.2, 800, '✋'); await wait(250);
+      await ui.hand('a', '🤏', ...page(ex, ey).map((v, i) => v + HOFF[i]), true, true);
+      await p.click(sel); await simHand(null); await wait(1300);
+      await ui.hand('a', '✋', 0, 0, false, true);
+    }
+    await wait(300); await q.click('[data-emoji] >> nth=2', { force: true }); await wait(1800);
+    HOFF = [0.02, 0.06]; await reset(); await wait(300);
   },
   async end() {
     await ui.badge(''); await ui.cap('', '');
@@ -195,7 +245,7 @@ const scenes = {
   },
 };
 
-const names = ONLY.length ? ONLY : Object.keys(scenes);
+const names = ONLY.length ? ONLY : Object.keys(scenes).filter((n) => JOINT || !['partner', 'mic', 'emoji'].includes(n));
 const results = {};
 for (const name of Object.keys(scenes)) {
   if (!names.includes(name)) { continue; }
