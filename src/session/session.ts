@@ -1,4 +1,5 @@
 import { ZH, bi, biJoin, biName } from '../i18n';
+import { pickHighlights, type Highlight, type Moment } from '../clips/highlights';
 import { addOne, cartRecord, freshCart, priceOf, stepQty, totals, type CartTotals } from '../cart/cart';
 import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
@@ -154,6 +155,8 @@ export class Session {
   private firstEffectPerf: number | null = null;
   private firstStagePerf: number | null = null;
   private markPerf: number[] = [];
+  private moments: Moment[] = [];
+  private highlights: (Highlight & { saved: boolean })[] = [];
   private capturedToken = 0;
   private endingStore = false;
   private handedOff = false;
@@ -1106,9 +1109,11 @@ export class Session {
       const rect = this.canvas()?.getBoundingClientRect();
       const x = clamp01(meta.x + outcome.jitterX / Math.max(1, rect?.width ?? 640));
       const y = clamp01(meta.y + outcome.jitterY / Math.max(1, rect?.height ?? 360));
-      if (playVisual && actual.action === 'effect' && actual.effect) this.playEffect(actual.effect, x, y, meta.label);
-      else {
+      if (playVisual && actual.action === 'effect' && actual.effect) {
+        this.playEffect(actual.effect, x, y, meta.label);
+      } else {
         applyIntent(this.storeState, actual, this.config.catalog);
+        if (meta.actor === 'participant') this.noteAction(actual);
         if (actual.action === 'tryon' && this.firstTryOnPerf == null) this.firstTryOnPerf = performance.now();
         if (meta.label) this.addLabel(meta.label, x, y);
         if (meta.actor === 'participant' && (actual.action === 'tryon' || actual.action === 'remove' || actual.action === 'color')) this.publishLook();
@@ -1143,6 +1148,7 @@ export class Session {
   private playEffect(name: 'spotlight' | 'window_display' | 'light_show', x: number, y: number, label?: string): void {
     const now = performance.now();
     if (this.firstEffectPerf == null) this.firstEffectPerf = now;
+    this.noteMoment('effect', effectTitle(name), ZH[effectTitle(name)] ?? '');
     const duration = this.config.session.effectDurationMs[name];
     this.storeState.effects.push({ name, x, y, startedAt: now, durationMs: duration });
     if (name === 'window_display') {
@@ -1183,7 +1189,7 @@ export class Session {
     this.log.push(now, { type: 'store_end', actor: 'system', note: kind === 'researcher' ? 'researcher_end' : undefined });
     // The camera keeps tracking on the cart page, so products can be pinched into the cart.
     void this.recorder.stop().finally(() => {
-      if (!this.destroyed) this.renderCart();
+      if (!this.destroyed) this.renderClips();
     });
   }
 
@@ -1197,6 +1203,7 @@ export class Session {
       return;
     }
     this.markPerf.push(performance.now());
+    this.noteMoment('marked', 'A moment you marked', '你標記的時刻');
     const mark = this.book.marks[result.index];
     this.log.push(performance.now(), {
       type: 'clip_mark',
@@ -1444,18 +1451,45 @@ export class Session {
       lines: decision === 'buy' ? cartRecord(this.cart, this.config.catalog) : [], ms,
     });
     this.tracker.stop();
-    this.renderClips();
+    void this.handoff('complete', null);
+  }
+
+  private highlightsSaved(): number {
+    return this.highlights.filter((clip) => clip.saved).length;
+  }
+
+  /** Remembers a store moment that could become a highlight clip. */
+  private noteMoment(kind: Moment['kind'], label: string, zh: string): void {
+    if (this.phase !== 'store') return;
+    const worn = !!(this.storeState.worn.sunglasses || this.storeState.worn.hats);
+    this.moments.push({ perf: performance.now(), kind, label, zh, worn });
+  }
+
+  private noteAction(intent: ActionIntent): void {
+    const item = intent.itemId ? itemById(this.config.catalog, intent.itemId) : undefined;
+    const zhItem = item ? ZH[item.name] ?? item.name : '';
+    if (intent.action === 'tryon' && item) this.noteMoment('tryon', `Trying on ${item.name}`, `試戴${zhItem}`);
+    else if (intent.action === 'color' && item) this.noteMoment('color', `New color: ${item.name}`, `換顏色：${zhItem}`);
+    else if (intent.action === 'lighting' && intent.to) this.noteMoment('lighting', `Light: ${intent.to}`, `燈光：${ZH[intent.to] ?? intent.to}`);
   }
 
   private renderClips(): void {
     this.setPhase('clips');
     this.looping = false;
-    const suggestions = this.book.marks.length ? [] : this.suggestions();
+    const span = this.recorder.span;
+    const picks = this.recorder.available ? pickHighlights(this.moments, span.start, span.end, this.config.session.maxClips, this.config.session.clipDurationMs) : [];
+    this.highlights = picks.map((clip) => ({ ...clip, saved: false }));
+    this.log.push(performance.now(), {
+      type: 'clips_offered', actor: 'system', n: this.highlights.length,
+      clips: this.highlights.map((clip) => ({ kind: clip.kind, label: clip.label, startTMs: Math.round(clip.start - this.storeStartedPerf), durationMs: Math.round(clip.end - clip.start) })),
+    });
+    const body = this.highlights.length
+      ? bi('We picked your best moments from the store: 8-second clips with your try-ons and effects. Save the ones you want to keep. Saving is optional.')
+      : bi('You did not try anything on or start an effect, so there are no highlight clips.');
     this.shell.stage.innerHTML = this.frame(`
       <section class="card wide">
         <h1>${esc(this.config.copy.clipsHeading)}</h1>
-        <p>${esc(this.config.copy.clipsBody)}</p>
-        <p data-clip-copy>${esc(this.book.marks.length ? this.config.copy.clipsMarked : this.config.copy.clipsEmpty)}</p>
+        <p>${esc(body)}</p>
         <div class="clip-grid" data-clip-grid></div>
         <p class="note" data-clip-count></p>
         <div class="row">
@@ -1463,7 +1497,7 @@ export class Session {
           <span data-clip-timeout></span>
         </div>
       </section>`);
-    this.paintClipGrid(suggestions);
+    this.paintClipGrid();
     const limit = this.inbound.clipsMs ?? this.config.session.clipsPhaseMs;
     const end = performance.now() + limit;
     const tick = () => {
@@ -1477,64 +1511,42 @@ export class Session {
     requestAnimationFrame(tick);
   }
 
-  private suggestions(): { id: string; label: string; perf: number }[] {
-    const rows = [
-      { id: 'tryon', label: 'First try-on', perf: this.firstTryOnPerf },
-      { id: 'effect', label: 'First special effect', perf: this.firstEffectPerf },
-      { id: 'stage', label: 'First look on the stage', perf: this.firstStagePerf },
-    ];
-    return rows.filter((row): row is { id: string; label: string; perf: number } => row.perf != null && this.recorder.covers(row.perf));
-  }
-
-  private paintClipGrid(suggestions: { id: string; label: string; perf: number }[]): void {
+  private paintClipGrid(): void {
     const grid = this.q('[data-clip-grid]');
     if (!grid) return;
-    const cards = this.book.marks.map((mark, index) => {
-      const perf = this.markPerf[index];
-      const blob = perf ? this.recorder.build(perf - this.config.session.clipDurationMs, perf) : null;
+    grid.innerHTML = this.highlights.map((clip, index) => {
+      const blob = this.recorder.build(clip.start, clip.end);
       const url = blob ? URL.createObjectURL(blob) : '';
       return `<article class="clip-card">
-        ${url ? `<video src="${url}" controls playsinline></video>` : `<p>${esc(bi('Clip preview is unavailable.'))}</p>`}
-        <div class="row">
-          <button type="button" data-save="${index}" ${mark.saved ? 'disabled' : ''}>${esc(mark.saved ? this.config.copy.savedClip : this.config.copy.saveClip)}</button>
-          ${mark.saved ? '' : `<button type="button" class="ghost" data-discard="${index}">${esc(this.config.copy.deleteClip)}</button>`}
-        </div>
+        <h3>${esc(`${clip.label}\n${clip.zh}`)}</h3>
+        ${url ? `<video src="${url}" controls playsinline muted></video>` : `<p>${esc(bi('Clip preview is unavailable.'))}</p>`}
+        <button type="button" data-save="${index}" ${clip.saved ? 'disabled' : ''}>${esc(clip.saved ? this.config.copy.savedClip : this.config.copy.saveClip)}</button>
       </article>`;
-    });
-    const ideas = suggestions.map((item) => `<article class="clip-card"><h3>${esc(bi(item.label))}</h3><button type="button" data-suggestion="${esc(item.id)}">${esc(this.config.copy.saveClip)}</button></article>`);
-    grid.innerHTML = [...cards, ...ideas].join('') || `<p>${esc(bi('No clips yet.'))}</p>`;
+    }).join('');
     const count = this.q('[data-clip-count]');
-    if (count) setText(count, `Saved ${this.book.savedCount} of ${this.config.session.maxClips}\n已儲存 ${this.book.savedCount} / ${this.config.session.maxClips}`);
+    if (count) setText(count, this.highlights.length ? `Saved ${this.highlightsSaved()} of ${this.highlights.length}\n已儲存 ${this.highlightsSaved()} / ${this.highlights.length}` : '');
   }
 
   private saveClip(index: number): void {
-    const perf = this.markPerf[index];
-    if (perf == null) return;
-    const blob = this.recorder.build(perf - this.config.session.clipDurationMs, perf);
+    const clip = this.highlights[index];
+    if (!clip || clip.saved) return;
+    const blob = this.recorder.build(clip.start, clip.end);
     if (!blob) return;
     downloadBlob(blob, `study4-${this.pid}-clip-${index + 1}.webm`);
-    if (this.book.save(index)) {
-      const mark = this.book.marks[index];
-      this.log.push(performance.now(), { type: 'clip_save', actor: 'participant', index, startTMs: mark.startTMs, durationMs: mark.durationMs });
-    }
-    this.paintClipGrid(this.book.marks.length ? [] : this.suggestions());
+    clip.saved = true;
+    this.log.push(performance.now(), { type: 'clip_save', actor: 'participant', index, kind: clip.kind, label: clip.label, startTMs: Math.round(clip.start - this.storeStartedPerf), durationMs: Math.round(clip.end - clip.start) });
+    this.paintClipGrid();
   }
 
-  private saveSuggestion(id: string): void {
-    const moment = this.suggestions().find((item) => item.id === id);
-    if (!moment || this.book.marks.length >= this.config.session.maxClips) return;
-    const storeT = Math.max(0, moment.perf - this.storeStartedPerf);
-    const marked = this.book.mark(storeT);
-    if (!marked.ok) return;
-    this.markPerf.push(moment.perf);
-    const mark = this.book.marks[marked.index];
-    this.log.push(performance.now(), { type: 'clip_mark', actor: 'participant', index: marked.index, startTMs: mark.startTMs, durationMs: mark.durationMs });
-    this.saveClip(marked.index);
+  private saveSuggestion(_id: string): void {
+    /* Suggestions were replaced by automatic highlight clips. */
   }
 
   private async finishClips(): Promise<void> {
     if (this.phase !== 'clips') return;
-    await this.handoff('complete', null);
+    this.log.push(performance.now(), { type: 'clips_done', actor: 'participant', offered: this.highlights.length, saved: this.highlightsSaved() });
+    this.recorder.clear();
+    this.renderCart();
   }
 
   private async handoff(status: SessionStatus, reason: BlockReason | null): Promise<void> {
@@ -1555,7 +1567,7 @@ export class Session {
       storeEndedAt: this.storeEndedAt,
       trackingLostMs: this.frozenLostMs,
       handLostMs: this.frozenHandMs,
-      clipsSaved: this.book.savedCount,
+      clipsSaved: this.highlightsSaved(),
     });
     summary.trackingLostPct = summary.storeMs > 0 ? Math.round((1000 * summary.trackingLostMs) / summary.storeMs) / 10 : 0;
     this.summary = summary;
@@ -1618,7 +1630,6 @@ export class Session {
       );
     }
     this.renderHandoff(status, reason);
-    if (status === 'complete') this.downloadLog(true);
     this.releaseMedia();
     // A finished session waits for the participant to press Take survey; other endings go back on their own.
     if (this.handoffUrl && status !== 'complete') {
@@ -2393,6 +2404,7 @@ export class Session {
     if (intent.noop) return;
     applyIntent(state, intent, this.config.catalog);
     this.logColor(itemId, intent.from ?? '', intent.to ?? '', 'pinch');
+    this.noteAction(intent);
     this.publishLook();
     if (this.phase === 'store') this.syncStore();
     else this.syncPractice();
@@ -2477,6 +2489,7 @@ export class Session {
   private wearNow(itemId: string): void {
     const state = this.phase === 'store' ? this.storeState : this.practiceState;
     if (!wearSlot(state, this.config.catalog, itemId)) return;
+    this.noteAction({ action: 'tryon', itemId });
     if (this.phase === 'store') this.syncStore();
     else this.syncPractice();
     this.publishLook();

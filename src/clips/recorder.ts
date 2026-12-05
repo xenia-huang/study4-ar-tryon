@@ -20,6 +20,11 @@ export class ClipRecorder {
   private endedAt = 0;
   readonly budgetBytes = 60_000_000;
 
+  /** performance.now() when recording started and stopped (0 if it never ran). */
+  get span(): { start: number; end: number } {
+    return { start: this.chunks.length ? this.startedAt : 0, end: this.endedAt || performance.now() };
+  }
+
   get available(): boolean {
     return this.chunks.length > 0;
   }

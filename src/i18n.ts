@@ -146,6 +146,10 @@ export const ZH: Record<string, string> = {
   'The survey link has not been added yet.': '問卷連結尚未設定。',
   'Thank you! Now please take the survey.': '謝謝！接下來請填寫問卷。',
   'The store part is done. Press the button to answer a short questionnaire.': '商店的部分已經完成，請按下方按鈕填寫簡短問卷。',
+  // highlight clips
+  'We picked your best moments from the store: 8-second clips with your try-ons and effects. Save the ones you want to keep. Saving is optional.':
+    '我們從你在商店裡的過程挑出精彩時刻：每段 8 秒，都有你試戴的商品或特效。想保留的請按儲存，也可以不存。',
+  'You did not try anything on or start an effect, so there are no highlight clips.': '你沒有試戴商品，也沒有啟動特效，所以沒有精彩片段。',
   // cart page
   'Shopping cart': '購物車',
   'Would you like to buy any of these? Pinch a color, then pinch a product and drop it in the cart. Add as many as you like.':

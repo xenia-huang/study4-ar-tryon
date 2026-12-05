@@ -677,3 +677,5 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 /* Joint: the hat rail is two columns wide, so it gets more room and names stay on one line. */
 .is-together .float-side.right { width: 25%; right: 2%; }
 .is-together .float-side.right .item span { white-space: nowrap; font-size: 12px; }
+/* Clip cards: the Chinese on the Save button sits on its own line. */
+.clip-card button .zh { display: block; margin-left: 0; }
