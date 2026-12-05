@@ -2,7 +2,7 @@ import './styles.css';
 import { loadConfig } from './config/load';
 import { Session } from './session/session';
 import type { PscProfileId } from './types';
-import { isValidPid, parseInbound } from './survey/url';
+import { isValidPid, newParticipantCode, parseInbound } from './survey/url';
 import { planCondition } from './conditions';
 import { randomRoom } from './partner/protocol';
 import { sha256Hex } from './util';
@@ -31,6 +31,13 @@ async function boot(): Promise<void> {
       const url = new URL(window.location.href);
       url.searchParams.set('room', inbound.room ?? '');
       url.searchParams.set('partner', 'live');
+      history.replaceState(history.state, '', url.toString());
+    }
+    // Every participant gets a code: from the link, or a new one kept in the address bar so a reload keeps it.
+    if (!inbound.pid) {
+      inbound = { ...inbound, pid: newParticipantCode() };
+      const url = new URL(window.location.href);
+      url.searchParams.set('pid', inbound.pid ?? '');
       history.replaceState(history.state, '', url.toString());
     }
     const pid = isValidPid(inbound.pid) ? inbound.pid : inbound.researcher ? `debug-${Date.now().toString(36)}` : (inbound.pid ?? '');

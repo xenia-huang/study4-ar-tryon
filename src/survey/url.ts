@@ -1,4 +1,3 @@
-import { deflate } from 'pako';
 import { sanitizeRoom } from '../partner/protocol';
 import type { BlockReason, Inbound, SessionStatus } from '../types';
 import { keyMatches } from '../util';
@@ -7,6 +6,14 @@ const PID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function isValidPid(pid: string | null | undefined): pid is string {
   return !!pid && PID_RE.test(pid);
+}
+
+/** A new participant code, e.g. S4K7M2QX9A: 'S4' plus 8 characters without look-alikes (0/O, 1/l/I). */
+export function newParticipantCode(rand: () => number = Math.random): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = 'S4';
+  for (let i = 0; i < 8; i++) code += alphabet[Math.floor(rand() * alphabet.length)];
+  return code;
 }
 
 export function parseInbound(href: string, expectedKeySha256: string, providedKeySha256 = ''): Inbound {
@@ -61,6 +68,10 @@ function clamp(value: number | null, min: number, max: number): number | null {
 
 export interface SummaryParams {
   pid: string;
+  /** 1 = individual, 2 = joint. */
+  mode: 1 | 2;
+  /** 1 = high PSC, 0 = low PSC. */
+  psc: 0 | 1;
   rid?: string;
   cond: string;
   status: SessionStatus;
@@ -69,10 +80,12 @@ export interface SummaryParams {
   tracklost: string;
   storems: number;
   tutok: 0 | 1;
-  events: number;
   gestures: number;
+  /** Different products tried on. */
+  tried: number;
   effects: number;
   jointfx: number;
+  emoji: number;
   /** Joint conditions: room code, this person's seat (host opened the room, guest joined), and the partner's pid. */
   room?: string;
   seat?: 'host' | 'guest';
@@ -81,22 +94,27 @@ export interface SummaryParams {
   buy?: 0 | 1;
   buyqty?: number;
   buyval?: number;
+  /** Bought lines as itemId:colorId:qty, comma separated (empty if nothing bought). */
+  buyitems?: string;
 }
 
-export function summarySearchParams(summary: SummaryParams, log: string): Record<string, string> {
+/** The numbers sent back to the survey: one row per participant. The detailed event log is not sent. */
+export function summarySearchParams(summary: SummaryParams): Record<string, string> {
   const out: Record<string, string> = {
     pid: summary.pid,
+    mode: String(summary.mode),
+    psc: String(summary.psc),
     cond: summary.cond,
     status: summary.status,
-    clips: String(summary.clips),
-    tracklost: summary.tracklost,
-    storems: String(summary.storems),
     tutok: String(summary.tutok),
-    events: String(summary.events),
+    storems: String(summary.storems),
+    tracklost: summary.tracklost,
     gestures: String(summary.gestures),
+    tried: String(summary.tried),
     effects: String(summary.effects),
     jointfx: String(summary.jointfx),
-    log,
+    emoji: String(summary.emoji),
+    clips: String(summary.clips),
   };
   if (summary.room) out.room = summary.room;
   if (summary.seat) out.seat = summary.seat;
@@ -105,6 +123,7 @@ export function summarySearchParams(summary: SummaryParams, log: string): Record
     out.buy = String(summary.buy);
     out.buyqty = String(summary.buyqty ?? 0);
     out.buyval = String(summary.buyval ?? 0);
+    out.buyitems = summary.buyitems ?? '';
   }
   if (summary.rid) out.rid = summary.rid;
   if (summary.reason && summary.status !== 'complete') out.reason = summary.reason;
@@ -117,38 +136,9 @@ export function mergeReturnUrl(returnUrl: string, params: Record<string, string>
   return url.toString();
 }
 
-export function encodeLog(value: unknown): string {
-  const json = JSON.stringify(value);
-  const bytes = deflate(json);
-  return base64Url(bytes);
-}
-
-export function base64Url(bytes: Uint8Array): string {
-  let binary = '';
-  const size = 0x8000;
-  for (let i = 0; i < bytes.length; i += size) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + size));
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-/** Attach the compressed log only while the full URL stays within the cap. */
-export function buildHandoffUrl(
-  returnUrl: string,
-  summary: SummaryParams,
-  slimLog: unknown,
-  urlCap = 1800,
-): { url: string; log: 'omit' | string } {
-  let encoded = 'omit';
-  try {
-    encoded = encodeLog(slimLog);
-  } catch {
-    encoded = 'omit';
-  }
-  const withLog = mergeReturnUrl(returnUrl, summarySearchParams(summary, encoded));
-  if (encoded !== 'omit' && withLog.length <= urlCap) return { url: withLog, log: encoded };
-  const omitted = mergeReturnUrl(returnUrl, summarySearchParams(summary, 'omit'));
-  return { url: omitted, log: 'omit' };
+/** The survey link with the summary numbers added. */
+export function buildHandoffUrl(returnUrl: string, summary: SummaryParams): { url: string } {
+  return { url: mergeReturnUrl(returnUrl, summarySearchParams(summary)) };
 }
 
 export function postMessageTarget(returnUrl: string | null): string {
@@ -162,14 +152,13 @@ export function postMessageTarget(returnUrl: string | null): string {
 
 /**
  * Link the first participant sends to their partner: same condition, room and return URL,
- * a second participant id (pid + "-b"), and no fixed seat.
+ * no participant id (the partner gets a code of their own when the page opens), and no fixed seat.
  */
 export function partnerShareLink(href: string, room: string): string {
   const url = new URL(href);
-  const pid = url.searchParams.get('pid') ?? '';
   url.searchParams.set('room', room);
   url.searchParams.set('partner', 'live');
   url.searchParams.delete('seat');
-  if (pid) url.searchParams.set('pid', /-b$/.test(pid) ? pid : `${pid.slice(0, 62)}-b`);
+  url.searchParams.delete('pid');
   return url.toString();
 }

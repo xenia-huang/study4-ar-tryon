@@ -6,7 +6,7 @@ import { ClipRecorder } from '../clips/recorder';
 import { planCondition } from '../conditions';
 import { evaluateGate, readEnv, type GateResult } from '../gate';
 import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognizer';
-import { buildSummary, Logger, slimLog, type SummaryNumbers } from '../log/logger';
+import { buildSummary, Logger, type SummaryNumbers } from '../log/logger';
 import { createPartner, LivePartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
 import { isSpeaking } from '../partner/audioLevel';
 import { LiveLink, type LiveStatus } from '../partner/liveLink';
@@ -1604,10 +1604,9 @@ export class Session {
         : null,
       events: this.log.events,
     };
-    const slim = slimLog({ ...this.rootLog, events: undefined }, this.log.events);
     const params = this.summaryParams(status, reason);
     const surveyTarget = this.inbound.returnUrl ?? (/^https:\/\//.test(this.config.session.surveyUrl ?? '') ? this.config.session.surveyUrl ?? null : null);
-    const built = surveyTarget ? buildHandoffUrl(surveyTarget, params, slim) : null;
+    const built = surveyTarget ? buildHandoffUrl(surveyTarget, params) : null;
     this.handoffUrl = built?.url ?? '';
     if (status === 'complete') writeDone(this.pid, this.plan.code, params);
     try {
@@ -1644,6 +1643,8 @@ export class Session {
     const summary = this.summary;
     return {
       pid: this.pid,
+      mode: this.plan.participation === 'joint' ? 2 : 1,
+      psc: this.plan.code.endsWith('L') ? 0 : 1,
       rid: this.inbound.rid ?? undefined,
       cond: this.plan.code || this.inbound.condRaw || 'NA',
       status,
@@ -1652,16 +1653,18 @@ export class Session {
       tracklost: (summary?.trackingLostPct ?? 0).toFixed(1),
       storems: summary?.storeMs ?? 0,
       tutok: summary?.tutok ? 1 : 0,
-      events: this.log.events.length,
       gestures: summary?.gesturesN ?? 0,
+      tried: summary?.itemsTriedN ?? 0,
       effects: summary?.effectsN ?? 0,
       jointfx: summary?.jointEffectsN ?? 0,
+      emoji: summary?.emojiSent ?? 0,
       room: this.inbound.room ?? undefined,
       seat: this.liveRole ?? undefined,
       partnerpid: this.partnerPid ?? undefined,
       buy: this.cartResult ? (this.cartResult.decision === 'buy' ? 1 : 0) : undefined,
       buyqty: this.cartResult?.decision === 'buy' ? this.cartResult.totals.units : 0,
       buyval: this.cartResult?.decision === 'buy' ? this.cartResult.totals.value : 0,
+      buyitems: this.cartResult?.decision === 'buy' ? cartRecord(this.cart, this.config.catalog).map((line) => `${line.itemId}:${line.colorId}:${line.qty}`).join(',') : '',
     };
   }
 
@@ -1676,6 +1679,7 @@ export class Session {
           <h1>${esc(bi('Thank you! Now please take the survey.'))}</h1>
           <p>${esc(bi('The store part is done. Press the button to answer a short questionnaire.'))}</p>
           ${button}
+          <p class="note">${esc(`Your participant code: ${this.pid}\n你的受試者代碼：${this.pid}`)}</p>
           ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
         </section>`);
       return;
@@ -1723,7 +1727,7 @@ export class Session {
         <h1>${esc(this.config.copy.resumeHeading)}</h1>
         <p>${esc(this.config.copy.resumeBody)}</p>
         <div class="row">
-          ${saved && this.inbound.returnUrl ? `<a class="primary link" href="${esc(buildHandoffUrl(this.inbound.returnUrl, saved, { note: 'resume' }).url)}">${esc(this.config.copy.returnToSurvey)}</a>` : ''}
+          ${saved && this.inbound.returnUrl ? `<a class="primary link" href="${esc(buildHandoffUrl(this.inbound.returnUrl, saved).url)}">${esc(this.config.copy.returnToSurvey)}</a>` : ''}
           <button type="button" class="primary" id="download-log">${esc(this.config.copy.downloadLog)}</button>
           ${restart}
         </div>
