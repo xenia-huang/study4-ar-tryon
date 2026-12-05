@@ -82,6 +82,8 @@ export class Session {
   private remoteGestureWall = 0;
   private queuedEffects = new Set<string>();
   private micOn = true;
+  private partnerPid: string | null = null;
+  private liveRole: 'host' | 'guest' | null = null;
   private cart = freshCart();
   private cartCarry: { itemId: string; colorIndex: number } | null = null;
   private cartPinch = false;
@@ -193,8 +195,15 @@ export class Session {
         signal: inbound.signal,
         seat: inbound.seat,
         shareLink: this.shareLink,
+        pid: this.pid,
+        onPartnerId: (partnerPid) => {
+          if (this.partnerPid === partnerPid) return;
+          this.partnerPid = partnerPid;
+          this.log.push(performance.now(), { type: 'partner_id', actor: 'system', partnerPid, room: this.inbound.room });
+        },
         onStatus: (status) => {
           this.liveStatus = status;
+          if (status.state === 'connected' && 'role' in status && status.role) this.liveRole = status.role;
           if (status.state === 'connected') this.publishLook();
           this.paintLiveStatus();
           this.paintPartnerFeed();
@@ -1566,6 +1575,8 @@ export class Session {
       partnerType,
       partnerMode: partnerType,
       room: this.inbound.room,
+      seat: this.liveRole,
+      partnerPid: this.partnerPid,
       partnerScriptId: this.link ? null : this.config.script.id,
       reactiveJoin: this.config.psc.reactiveJoin,
       brandId: this.config.brand.id,
@@ -1632,6 +1643,9 @@ export class Session {
       gestures: summary?.gesturesN ?? 0,
       effects: summary?.effectsN ?? 0,
       jointfx: summary?.jointEffectsN ?? 0,
+      room: this.inbound.room ?? undefined,
+      seat: this.liveRole ?? undefined,
+      partnerpid: this.partnerPid ?? undefined,
       buy: this.cartResult ? (this.cartResult.decision === 'buy' ? 1 : 0) : undefined,
       buyqty: this.cartResult?.decision === 'buy' ? this.cartResult.totals.units : 0,
       buyval: this.cartResult?.decision === 'buy' ? this.cartResult.totals.value : 0,
