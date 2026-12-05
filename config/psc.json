@@ -40,11 +40,12 @@
     },
     "E": {
       "responseDelayMs": 5000,
-      "locationJitterPx": 0,
-      "consistency": 1.0,
+      "locationJitterPx": 80,
+      "consistency": 0.6,
       "delayJitterMs": 0,
       "jitterTryOn": false,
       "yokedReplay": false
     }
-  }
+  },
+  "lowProfileJoint": "A"
 }

@@ -1,11 +1,14 @@
-import type { ActionIntent, ConditionPlan, PscConfig, PscParams, PscProfileId } from '../types';
+import type { ActionIntent, Catalog, ConditionPlan, EffectName, PscConfig, PscParams, PscProfileId } from '../types';
 
 export interface PscContext {
   /** Parameters the assigned condition asks for. The hook may ignore them. */
   params: PscParams;
-  /** Deterministic 0–1 value for a future consistency roll. Unused in this build. */
+  /** Deterministic 0–1 random source (seeded by pid and action number). */
   rand: () => number;
   actionIndex: number;
+  /** Needed to pick a different legal outcome on an inconsistent roll. */
+  catalog?: Catalog;
+  lightingLabels?: string[];
 }
 
 export interface PscOutcome {
@@ -24,7 +27,7 @@ export interface ResolvedPsc {
   assignedProfile: PscProfileId;
   /** True when the assigned profile asks for something this build does not do (location jitter, inconsistency, yoked replay). */
   deferred: boolean;
-  implementation: 'high-baseline' | 'delay';
+  implementation: 'high-baseline' | 'low-psc';
 }
 
 /**
@@ -38,13 +41,13 @@ export function resolveSessionPsc(plan: ConditionPlan, psc: PscConfig): Resolved
   if (params.yokedReplay) {
     return { params: { ...psc.profiles.A }, appliedProfile: 'A', assignedProfile: assigned, deferred: true, implementation: 'high-baseline' };
   }
-  const unbuilt = params.locationJitterPx > 0 || params.consistency < 1 || params.delayJitterMs > 0;
+  const unbuilt = params.delayJitterMs > 0 || params.jitterTryOn;
   return {
     params,
     appliedProfile: assigned,
     assignedProfile: assigned,
     deferred: unbuilt,
-    implementation: params.responseDelayMs > 0 ? 'delay' : 'high-baseline',
+    implementation: params.responseDelayMs > 0 || params.locationJitterPx > 0 || params.consistency < 1 ? 'low-psc' : 'high-baseline',
   };
 }
 
@@ -62,18 +65,62 @@ export function resolveSessionPsc(plan: ConditionPlan, psc: PscConfig): Resolved
  * is a separate path and is not implemented.
  */
 export function applyPsc(intended: ActionIntent, ctx: PscContext): PscOutcome {
-  void ctx.rand;
-  void ctx.actionIndex;
-  return {
-    intended,
-    actual: { ...intended },
-    // Low PSC, this build: every store response waits responseDelayMs. Location jitter and inconsistency are not applied yet.
-    delayMs: Math.max(0, ctx.params.responseDelayMs || 0),
-    jitterX: 0,
-    jitterY: 0,
-    consistent: true,
-    configured: ctx.params,
-  };
+  const p = ctx.params;
+  // 1. Late: every response waits responseDelayMs.
+  const delayMs = Math.max(0, p.responseDelayMs || 0);
+  // 2. Less predictable place: labels and effects appear up to locationJitterPx away from the gesture.
+  const jitter = Math.max(0, p.locationJitterPx || 0);
+  const jitterX = jitter ? Math.round((ctx.rand() * 2 - 1) * jitter) : 0;
+  const jitterY = jitter ? Math.round((ctx.rand() * 2 - 1) * jitter) : 0;
+  // 3. Not always the same result: with probability 1 - consistency, a different legal outcome.
+  let actual: ActionIntent = { ...intended };
+  let consistent = true;
+  if (p.consistency < 1 && ctx.rand() > p.consistency) {
+    const other = remap(intended, ctx);
+    if (other) {
+      actual = other;
+      consistent = false;
+    }
+  }
+  return { intended, actual, delayMs, jitterX, jitterY, consistent, configured: p };
+}
+
+const EFFECTS: EffectName[] = ['spotlight', 'window_display', 'light_show'];
+
+function pickOther(count: number, current: number, rand: () => number): number {
+  if (count < 2) return current;
+  const step = 1 + Math.floor(rand() * (count - 1));
+  return (current + step) % count;
+}
+
+/** A different outcome of the same kind of action. Remove is left as it is. */
+function remap(intent: ActionIntent, ctx: PscContext): ActionIntent | null {
+  const catalog = ctx.catalog;
+  if (intent.action === 'effect' && intent.effect) {
+    const effect = EFFECTS[pickOther(EFFECTS.length, EFFECTS.indexOf(intent.effect), ctx.rand)];
+    return { ...intent, effect, to: effect };
+  }
+  if (intent.action === 'lighting' && intent.lightingIndex != null && ctx.lightingLabels?.length) {
+    const index = pickOther(ctx.lightingLabels.length, intent.lightingIndex, ctx.rand);
+    return { ...intent, lightingIndex: index, to: ctx.lightingLabels[index] };
+  }
+  if (!catalog) return null;
+  if (intent.action === 'color' && intent.itemId && intent.colorIndex != null) {
+    const item = [...catalog.sunglasses, ...catalog.hats].find((entry) => entry.id === intent.itemId);
+    if (!item || item.colors.length < 2) return null;
+    const index = pickOther(item.colors.length, intent.colorIndex, ctx.rand);
+    return { ...intent, colorIndex: index, to: item.colors[index].id };
+  }
+  if ((intent.action === 'tryon' || intent.action === 'browse') && (intent.rail || intent.itemId)) {
+    const rail = intent.rail ?? (catalog.sunglasses.some((entry) => entry.id === intent.itemId) ? 'sunglasses' : 'hats');
+    const items = catalog[rail];
+    const wanted = intent.action === 'tryon' ? intent.itemId : intent.to;
+    const index = items.findIndex((entry) => entry.id === wanted);
+    if (index < 0) return null;
+    const other = items[pickOther(items.length, index, ctx.rand)];
+    return intent.action === 'tryon' ? { ...intent, itemId: other.id, to: other.id } : { ...intent, to: other.id };
+  }
+  return null;
 }
 
 /** Schedules the visible result. A delay of 0 runs in the same turn. */

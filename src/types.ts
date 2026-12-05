@@ -83,6 +83,8 @@ export interface PscParams {
 
 export interface PscConfig {
   lowProfile: PscProfileId;
+  /** Low-PSC profile for JL. 'A' until the joint low-PSC version is built. Defaults to lowProfile. */
+  lowProfileJoint?: PscProfileId;
   minFaceConfidence: number;
   trackingLostGraceMs: number;
   reactiveJoin: boolean;
