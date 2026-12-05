@@ -141,6 +141,11 @@ export const ZH: Record<string, string> = {
   Tan: '淺棕色',
   Tortoise: '玳瑁色',
 
+  // end page
+  'Take survey': '填寫問卷',
+  'The survey link has not been added yet.': '問卷連結尚未設定。',
+  'Thank you! Now please take the survey.': '謝謝！接下來請填寫問卷。',
+  'The store part is done. Press the button to answer a short questionnaire.': '商店的部分已經完成，請按下方按鈕填寫簡短問卷。',
   // cart page
   'Shopping cart': '購物車',
   'Would you like to buy any of these? Pinch a color, then pinch a product and drop it in the cart. Add as many as you like.':

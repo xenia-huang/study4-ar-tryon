@@ -132,6 +132,10 @@ export interface SessionConfig {
   webcamFallbackMs: number;
   webcamGapMs: number;
   handoffDelayMs: number;
+  /** Survey to open from the Take survey button when the link has no return URL. Empty: not set yet. */
+  surveyUrl?: string;
+  /** SHA-256 of the study access key (the k= link parameter). Empty: no key needed. */
+  accessKeySha256?: string;
   overlayHideMs: number;
   trackingSampleMs: number;
   viewportMinWidth: number;

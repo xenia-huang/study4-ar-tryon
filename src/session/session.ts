@@ -1581,7 +1581,8 @@ export class Session {
     };
     const slim = slimLog({ ...this.rootLog, events: undefined }, this.log.events);
     const params = this.summaryParams(status, reason);
-    const built = this.inbound.returnUrl ? buildHandoffUrl(this.inbound.returnUrl, params, slim) : null;
+    const surveyTarget = this.inbound.returnUrl ?? (/^https:\/\//.test(this.config.session.surveyUrl ?? '') ? this.config.session.surveyUrl ?? null : null);
+    const built = surveyTarget ? buildHandoffUrl(surveyTarget, params, slim) : null;
     this.handoffUrl = built?.url ?? '';
     if (status === 'complete') writeDone(this.pid, this.plan.code, params);
     try {
@@ -1606,7 +1607,8 @@ export class Session {
     this.renderHandoff(status, reason);
     if (status === 'complete') this.downloadLog(true);
     this.releaseMedia();
-    if (this.handoffUrl) {
+    // A finished session waits for the participant to press Take survey; other endings go back on their own.
+    if (this.handoffUrl && status !== 'complete') {
       const wait = this.inbound.handoffMs ?? this.config.session.handoffDelayMs;
       window.setTimeout(() => {
         if (this.handoffUrl) location.replace(this.handoffUrl);
@@ -1637,6 +1639,20 @@ export class Session {
   }
 
   private renderHandoff(status: SessionStatus, reason: BlockReason | null): void {
+    if (status === 'complete') {
+      const button = this.handoffUrl
+        ? `<a class="primary link take-survey" id="continue-survey" href="${esc(this.handoffUrl)}">${esc(bi('Take survey'))}</a>`
+        : `<button type="button" class="primary take-survey" disabled>${esc(bi('Take survey'))}</button><p class="note">${esc(bi('The survey link has not been added yet.'))}</p>`;
+      this.shell.stage.innerHTML = this.frame(`
+        <section class="card">
+          ${this.brandLockup()}
+          <h1>${esc(bi('Thank you! Now please take the survey.'))}</h1>
+          <p>${esc(bi('The store part is done. Press the button to answer a short questionnaire.'))}</p>
+          ${button}
+          ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
+        </section>`);
+      return;
+    }
     const params = this.summaryParams(status, reason);
     const rows = Object.entries(params)
       .filter((entry) => entry[1] != null && entry[0] !== 'rid')
@@ -1647,7 +1663,7 @@ export class Session {
     this.shell.stage.innerHTML = this.frame(`
       <section class="card wide">
         ${this.brandLockup()}
-        <h1>${esc(status === 'complete' ? (this.handoffUrl ? this.config.copy.returning : this.config.copy.completeHeading) : bi('Session ended'))}</h1>
+        <h1>${esc(bi('Session ended'))}</h1>
         ${returning}
         <div class="summary">${rows}</div>
         <div class="row">
