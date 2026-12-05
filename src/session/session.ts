@@ -10,7 +10,7 @@ import { buildSummary, Logger, type SummaryNumbers } from '../log/logger';
 import { createPartner, LivePartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
 import { isSpeaking } from '../partner/audioLevel';
 import { LiveLink, type LiveStatus } from '../partner/liveLink';
-import { remoteToLocalPerf, sharedPlayDate, type PartnerLook } from '../partner/protocol';
+import { remoteToLocalPerf, sharedPlayDate, type PartnerLook, type SharedEffectPsc } from '../partner/protocol';
 import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
 import { confirmLabel, effectTitle, freshEffectClock, stepEffect, type EffectInput, type EffectClock } from '../effects/activate';
@@ -81,7 +81,10 @@ export class Session {
   private link: LiveLink | null = null;
   private localGestureWall = 0;
   private remoteGestureWall = 0;
-  private queuedEffects = new Set<string>();
+  /** When each shared effect was last scheduled (Date.now()), so the copy from the partner is not played twice. */
+  private sharedEffectAt = new Map<string, number>();
+  /** Guest in a low-PSC room: when the host's decision for a shared effect last arrived. */
+  private hostEffectSeen = 0;
   private micOn = true;
   /** What the participant did in the store (counted when the store shows the result). */
   private counts = { glassTry: 0, hatTry: 0, glassColor: 0, hatColor: 0, light: 0 };
@@ -230,9 +233,10 @@ export class Session {
           if (this.phase === 'store' || this.phase === 'tutorial') this.launchEmoji(code, 'partner');
         },
         onAttempt: (name, sent) => this.onRemoteAttempt(name, sent),
-        onEffect: (name, playAt) => {
+        onEffect: (name, playAt, psc) => {
           const localWall = playAt - (this.link?.clockOffset ?? 0);
-          this.beginSharedEffect(name, localWall, 'joint');
+          if (psc) this.hostEffectSeen = performance.now();
+          this.beginSharedEffect(name, localWall, 'joint', psc);
         },
         onCancel: (name) => this.cancelEffect(name, 'partner'),
         onLog: (event) => this.log.push(performance.now(), event),
@@ -2345,13 +2349,12 @@ export class Session {
     const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
     if (this.phase === 'store') {
       if (this.link && source === 'joint') {
-        const playAt = sharedPlayDate(
-          this.localGestureWall || Date.now(),
-          this.remoteGestureWall || this.localGestureWall || Date.now(),
-          this.link.clockOffset,
-        );
-        this.link.sendEffect(name, playAt);
-        this.beginSharedEffect(name, playAt, source);
+        // Low PSC in a live room: the host decides the outcome and sends it, so both screens match.
+        if (this.pscActive && !this.decidesSharedEffects) {
+          this.awaitHostEffect(name);
+          return;
+        }
+        this.fireSharedEffect(name);
         return;
       }
       this.commit(effectIntent(name), { actor: 'participant', source, x: 0.5, y: 0.42, label });
@@ -2675,16 +2678,99 @@ export class Session {
     this.applyEffectInput({ type: 'gesture', gesture, actor: 'partner' }, now);
   }
 
+  /** True when this session's PSC profile changes anything (low PSC). */
+  private get pscActive(): boolean {
+    const p = this.resolved.params;
+    return (p.responseDelayMs || 0) > 0 || (p.locationJitterPx || 0) > 0 || p.consistency < 1;
+  }
+
+  /** Decide a shared effect (with low PSC if assigned), tell the partner, and schedule it here. */
+  private fireSharedEffect(name: EffectName): void {
+    if (!this.link) return;
+    let playAt = sharedPlayDate(
+      this.localGestureWall || Date.now(),
+      this.remoteGestureWall || this.localGestureWall || Date.now(),
+      this.link.clockOffset,
+    );
+    let actual = name;
+    let psc: SharedEffectPsc | undefined;
+    if (this.pscActive) {
+      const outcome = applyPsc(effectIntent(name), {
+        params: this.resolved.params,
+        rand: mulberry32(hashSeed(`${this.pid}:${this.actionCount}`)),
+        actionIndex: this.actionCount,
+        catalog: this.config.catalog,
+        lightingLabels: this.config.session.lighting.map((light) => light.label),
+      });
+      this.actionCount += 1;
+      actual = outcome.actual.effect ?? name;
+      const rect = this.canvas()?.getBoundingClientRect();
+      psc = {
+        intended: name,
+        delayMs: outcome.delayMs,
+        x: clamp01(0.5 + outcome.jitterX / Math.max(1, rect?.width ?? 640)),
+        y: clamp01(0.42 + outcome.jitterY / Math.max(1, rect?.height ?? 360)),
+        jitterX: outcome.jitterX,
+        jitterY: outcome.jitterY,
+        consistent: outcome.consistent,
+      };
+      playAt += outcome.delayMs;
+    }
+    this.link.sendEffect(actual, playAt, psc);
+    this.beginSharedEffect(actual, playAt, 'joint', psc);
+  }
+
+  /** One side decides shared low-PSC effects: the smaller participant code, or the host if codes are not known yet. */
+  private get decidesSharedEffects(): boolean {
+    if (this.partnerPid && this.partnerPid !== this.pid) return this.pid < this.partnerPid;
+    return this.liveRole !== 'guest';
+  }
+
+  /** Guest in a low-PSC room waits for the host's decision; if none comes, it decides itself. */
+  private awaitHostEffect(name: EffectName): void {
+    // The decision can arrive just before or just after this side sees the match.
+    const asked = performance.now();
+    window.setTimeout(() => {
+      if (this.destroyed || this.phase !== 'store' || this.hostEffectSeen >= asked - 3000) return;
+      this.fireSharedEffect(name);
+    }, 2000);
+  }
+
   /** Start one shared effect at a local Date.now() instant so both browsers show it together. */
-  private beginSharedEffect(name: EffectName, playAt: number, source: 'joint' | 'solo'): void {
-    if (this.queuedEffects.has(name) || this.phase !== 'store') return;
-    this.queuedEffects.add(name);
+  private beginSharedEffect(name: EffectName, playAt: number, source: 'joint' | 'solo', psc?: SharedEffectPsc): void {
+    if (this.phase !== 'store') return;
+    const previous = this.sharedEffectAt.get(name);
+    if (previous != null && Math.abs(previous - playAt) < 1500) return;
+    this.sharedEffectAt.set(name, playAt);
     const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
-    this.commit(effectIntent(name), { actor: 'participant', source, x: 0.5, y: 0.42, label }, false);
+    const x = psc?.x ?? 0.5;
+    const y = psc?.y ?? 0.42;
     const delay = Math.max(0, playAt - Date.now());
     window.setTimeout(() => {
       if (this.destroyed || this.phase !== 'store') return;
-      this.playEffect(name, 0.5, 0.42, label);
+      this.playEffect(name, x, y, label);
+      const p = this.resolved.params;
+      const fields = {
+        actor: 'participant' as const,
+        intended: effectIntent(psc?.intended ?? name),
+        actual: effectIntent(name),
+        itemId: null,
+        itemName: null,
+        from: name,
+        to: name,
+        delayMs: psc?.delayMs ?? 0,
+        jitterX: psc?.jitterX ?? 0,
+        jitterY: psc?.jitterY ?? 0,
+        consistent: psc?.consistent ?? true,
+        source,
+        configuredDelayMs: p.responseDelayMs,
+        configuredJitterPx: p.locationJitterPx,
+        configuredConsistency: p.consistency,
+      };
+      const now = performance.now();
+      this.log.push(now, { type: 'action', action: 'effect', ...fields });
+      this.log.push(now, { type: 'effect', name, action: 'effect', ...fields });
+      this.syncStore();
     }, delay);
   }
 

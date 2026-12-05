@@ -6,6 +6,7 @@ import {
   isLiveWire,
   type LiveWire,
   type PartnerLook,
+  type SharedEffectPsc,
 } from './protocol';
 
 export type LiveStatus =
@@ -30,7 +31,7 @@ export interface LiveLinkOptions {
   onGesture: (gesture: GestureName, sent: number) => void;
   onEmoji: (code: string) => void;
   onAttempt: (name: EffectName, sent: number) => void;
-  onEffect: (name: EffectName, playAt: number) => void;
+  onEffect: (name: EffectName, playAt: number, psc?: SharedEffectPsc) => void;
   onCancel?: (name: EffectName) => void;
   onLog: (event: { type: string; actor?: 'system' | 'partner' } & Record<string, unknown>) => void;
 }
@@ -130,8 +131,8 @@ export class LiveLink {
   }
 
   /** `playAt` is a Date.now() value on this machine's clock. */
-  sendEffect(name: EffectName, playAt: number): void {
-    this.send({ type: 'effect', name, playAt });
+  sendEffect(name: EffectName, playAt: number, psc?: SharedEffectPsc): void {
+    this.send(psc ? { type: 'effect', name, playAt, psc } : { type: 'effect', name, playAt });
   }
 
   private send(body: LiveWire): void {
@@ -471,7 +472,7 @@ export class LiveLink {
       this.opts.onEmoji(body.code);
       return;
     }
-    if (body.type === 'effect') this.opts.onEffect(body.name, body.playAt);
+    if (body.type === 'effect') this.opts.onEffect(body.name, body.playAt, body.psc);
     if (body.type === 'cancel') this.opts.onCancel?.(body.name);
   }
 
