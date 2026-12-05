@@ -468,7 +468,8 @@ export class Session {
         ${this.brandLockup()}
         <h1>${esc(this.config.copy.consentHeading)}</h1>
         <p>${esc(this.consentText())}</p>
-        <p>${esc(this.config.copy.consentNext)}</p>
+        <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
+        <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
         ${this.liveBanner()}
         ${sim}
         <div class="row">${leave}<button type="button" class="primary" id="allow">${esc(this.config.copy.allowCamera)}</button></div>

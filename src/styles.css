@@ -679,3 +679,8 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .is-together .float-side.right .item span { white-space: nowrap; font-size: 12px; }
 /* Clip cards: the Chinese on the Save button sits on its own line. */
 .clip-card button .zh { display: block; margin-left: 0; }
+/* Consent page: the four steps as a numbered list. */
+.consent-next { margin-bottom: 0; }
+.consent-next .zh { display: inline; margin-left: 0.35em; }
+.consent-steps { margin: 0; padding-left: 1.6em; display: grid; gap: 4px; }
+.consent-steps li .zh { display: inline; margin-left: 0.5em; }

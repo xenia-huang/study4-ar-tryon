@@ -169,6 +169,7 @@ export interface CopyConfig {
   /** Live room with the microphone turned off by audio=off. */
   consentLiveQuiet: string;
   consentNext: string;
+  consentSteps: string[];
   lightingHint: string;
   webcamHeading: string;
   modelsFailed: string;

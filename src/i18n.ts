@@ -19,8 +19,11 @@ export const ZH: Record<string, string> = {
     '本頁面會使用你的網路攝影機和麥克風，讓你和另一位夥伴一起試戴商品。你的影像和聲音會直接傳到夥伴的瀏覽器，不會被錄製、上傳或儲存在伺服器。公開的連線服務只用來讓兩個瀏覽器找到彼此。',
   "This page uses your webcam so you can try on items with one other person. Your video goes directly to your partner's browser. It is not uploaded or stored on a server. The microphone stays off. A public signaling service only helps the two browsers find each other.":
     '本頁面會使用你的網路攝影機，讓你和另一位夥伴一起試戴商品。你的影像會直接傳到夥伴的瀏覽器，不會上傳或儲存在伺服器。麥克風保持關閉。公開的連線服務只用來讓兩個瀏覽器找到彼此。',
-  'What will happen: a short practice, about five minutes in a virtual store, then an option to save up to three clips to your own device, then a return to the survey.':
-    '流程：先做簡短練習，接著在虛擬商店約五分鐘，之後可選擇把最多三段影片存到自己的裝置，最後返回問卷。',
+  'What will happen:': '流程：',
+  'Watch a short introduction video.': '觀看介紹影片。',
+  'Shop in the virtual store for five minutes.': '在虛擬商店體驗五分鐘。',
+  'Put the items you want in the shopping cart.': '把想要的商品加入購物車。',
+  'Answer the survey.': '填寫問卷。',
   'Face the camera in a well-lit room. Your hands are not needed to continue.': '請在光線充足的地方面向攝影機。這一步不需要用手。',
   'Check the camera': '檢查攝影機',
   'The try-on models could not be loaded. Reload the page, or return to the survey.': '試戴模型無法載入。請重新整理頁面，或返回問卷。',
