@@ -881,7 +881,7 @@ export class Session {
         ${session.emoji.map((code) => `<button type="button" class="emoji" data-emoji="${esc(code)}">${esc(code)}</button>`).join('')}
       </div>`;
     const effectChip = (name: string, label: string) => `
-      <div class="effect-control" data-effect="${name}"><b>${esc(label)}</b><span data-effect-state>${esc(bi('Pinch'))}</span><i class="step-ring" data-step-ring hidden></i></div>`;
+      <div class="effect-control" data-effect="${name}"><b>${esc(label)}</b><span data-effect-state></span><i class="step-ring" data-step-ring hidden></i></div>`;
     const debugHud = !practice && this.inbound.hud ? `
       <aside class="hud">
         <span>FPS <b data-fps>0</b></span>
@@ -2396,13 +2396,13 @@ export class Session {
       const name = node.dataset.effect as EffectName;
       const playing = this.phase === 'store' && this.storeState.effects.some((effect) => effect.name === name);
       node.classList.toggle('is-playing', playing);
-      const text = playing ? 'Pinch to stop'
+      const text = playing ? ''
         : matched && attempt?.name === name ? 'Matched'
-          : pending ? (attempt?.by === 'partner' ? 'Partner picked · pinch' : 'Waiting for partner')
-            : 'Pinch';
+          : pending ? (attempt?.by === 'partner' ? 'Partner picked' : 'Waiting for partner')
+            : '';
       if ((state as HTMLElement).dataset.text !== text) {
         (state as HTMLElement).dataset.text = text;
-        setText(state, bi(text));
+        setText(state, text ? bi(text) : '');
       }
     });
     if (matched) this.sawArmed = false;

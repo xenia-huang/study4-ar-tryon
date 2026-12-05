@@ -168,7 +168,7 @@ export const ZH: Record<string, string> = {
   Matched: '配對成功',
   'Pinch to stop': '再捏一次停止',
   'Finish shopping': '結束體驗',
-  'Partner picked · pinch': '夥伴已選 · 請捏',
+  'Partner picked': '夥伴已選',
   'Waiting for partner': '等待夥伴',
   'Missed — pinch it together again': '沒對上，請再一起捏一次',
   'Left hand: color': '舉左手換顏色',
