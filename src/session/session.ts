@@ -885,7 +885,6 @@ export class Session {
           ${task}
           <p class="your-look" data-target="look"><span data-look></span></p>
           <p class="lighting" data-lighting></p>
-          <p class="gesture-legend">${esc(bi('Swipe browses · Pinch tries on · Drag a worn item off to remove it · Left hand: glasses color · Right hand: hat color · Both hands light'))}</p>
           ${practice ? '' : `<button type="button" id="clip-btn">${esc(copy.clipButton)} · <span data-clip-left>${session.maxClips}</span></button>`}
           <p data-clip-msg></p>
           <div data-discards></div>
@@ -2071,7 +2070,7 @@ export class Session {
     if (this.phase === 'cart' && !this.inbound.sim) this.applyCartHands(frame.hands);
     if (this.phase === 'tutorial' || this.phase === 'store') {
       if (!this.inbound.sim) this.applyHands(frame.hands, frame.faceLandmarks);
-      const face = frame.faceLandmarks ? { nose: frame.faceLandmarks[1], chin: frame.faceLandmarks[152] } : null;
+      const face = frame.faceLandmarks ? { nose: frame.faceLandmarks[1], chin: frame.faceLandmarks[152], top: frame.faceLandmarks[10] } : null;
       const gestures = this.recognizer.update({ now, hands: frame.hands, face, thresholds: this.config.gestures });
       for (const gesture of gestures) this.routeRecognized(gesture);
       this.suppressPinchFallback = false;
@@ -2758,14 +2757,7 @@ export class Session {
     if (itemId) return { kind: 'item', itemId };
     if (el?.closest('[data-target="stage"]')) return { kind: 'stage' };
     if (el?.closest('[data-target="look"]')) return { kind: 'look' };
-    for (const rail of ['sunglasses', 'hats'] as const) {
-      const box = this.mirror.hitRects[rail];
-      const worn = this.storeState.worn[rail];
-      if (worn && box && gesture.x >= box.x && gesture.x <= box.x + box.w && gesture.y >= box.y && gesture.y <= box.y + box.h) {
-        return { kind: 'worn', itemId: worn };
-      }
-    }
-    if (el?.closest('.mirror')) return { kind: 'highlight', itemId: selectedId(this.storeState, this.config.catalog) };
+    // Only a pinch whose point is on a product picks it. A pinch anywhere else (the face, the mirror) does nothing.
     return null;
   }
 

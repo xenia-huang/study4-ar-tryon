@@ -5,9 +5,12 @@
   "pinchMaxWidthFrac": 0.045,
   "pinchMinHoldMs": 80,
   "pinchReleaseFrac": 0.07,
-  "raiseHoldMs": 0,
+  "raiseHoldMs": 200,
   "raiseMargin": 0.02,
   "refractoryMs": 280,
   "basicCooldownMs": 700,
-  "effectWindowMs": 2000
+  "effectWindowMs": 2000,
+  "raiseCooldownMs": 1200,
+  "swipeEnabled": false,
+  "oneHandHoldMs": 450
 }
