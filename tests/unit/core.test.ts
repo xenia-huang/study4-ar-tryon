@@ -307,7 +307,7 @@ describe('try-on placement', () => {
     expect(large!.glassesWidth).toBeGreaterThan(small!.glassesWidth * 1.4);
     expect(large!.hatWidth).toBeGreaterThan(small!.hatWidth * 1.4);
     const faceW = Math.hypot((0.58 - 0.42) * 640, 0);
-    expect(small!.glassesWidth).toBeCloseTo(faceW, 3);
+    expect(small!.glassesWidth).toBeCloseTo(faceW * 0.95, 3);
   });
 
   it('centers glasses on the eyes at the temple span and ignores yaw', () => {
@@ -320,7 +320,7 @@ describe('try-on placement', () => {
     const placed = tryOnPlacement(marks, 640, 480, matrix);
     expect(placed!.glassesX).toBeCloseTo(0.5 * 640, 3);
     expect(placed!.glassesY).toBeCloseTo(0.42 * 480, 3);
-    expect(placed!.glassesWidth).toBeCloseTo(0.48 * 640, 3);
+    expect(placed!.glassesWidth).toBeCloseTo(0.48 * 640 * 0.95, 3);
     expect(placed!.hatX).not.toBeCloseTo(placed!.glassesX, 1);
   });
 
@@ -665,3 +665,15 @@ function walk(dir: string): string[] {
     return statSync(path).isDirectory() ? walk(path) : [path];
   });
 }
+
+describe('sizes follow the head', () => {
+  it('hat width grows with a wider or longer face and is not shrunk by a turned head', async () => {
+    const { headWidth, glassesWidthFor } = await import('../../src/store/mirror');
+    expect(headWidth(200, 230, 0)).toBe(200);
+    expect(headWidth(240, 230, 0)).toBe(240);
+    expect(headWidth(200, 300, 0)).toBeCloseTo(234, 0);
+    expect(headWidth(170, 230, 0.3)).toBeGreaterThan(180);
+    expect(headWidth(170, 230, 0.3)).toBeGreaterThan(headWidth(170, 230, 0));
+    expect(glassesWidthFor(200)).toBe(190);
+  });
+});

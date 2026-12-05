@@ -165,7 +165,7 @@ export class MirrorView {
     if (hat && frame.lifting !== hat.id) {
       const color = hat.colors[frame.state.colorIndex[hat.id] ?? 0]?.hex ?? '#333';
       const scale = hat.wearScale ?? 1.2;
-      const hatWidth = faceW * scale;
+      const hatWidth = headWidth(faceW, faceH, yaw) * scale;
       const aspect = productAspect(hat);
       const brim = hat.brim ?? 0.86;
       // Glasses top: the eye line minus about a third of the frame height (frames are ~0.4 temple-span tall).
@@ -324,13 +324,27 @@ export function tryOnPlacement(
   return anchors ? placementFromAnchors(anchors) : null;
 }
 
+/**
+ * Width of this person's head for sizing a hat: the measured face width, widened for a long face
+ * (a longer head needs a bigger crown) and corrected for a turned head, which looks narrower on camera.
+ */
+export function headWidth(faceWidth: number, faceHeight: number, yaw: number): number {
+  const frontal = faceWidth / Math.max(0.75, Math.cos(Math.min(0.7, Math.abs(yaw) * 1.5)));
+  return Math.max(frontal, faceHeight * 0.78);
+}
+
+/** Sunglasses width: the temple span of this face, a little inside the temples like real frames. */
+export function glassesWidthFor(templeSpan: number): number {
+  return templeSpan * 0.95;
+}
+
 function placementFromAnchors(anchors: Anchors): TryOnPlacement {
   const faceW = anchors.faceWidth;
-  const hatWidth = faceW * 1.2;
+  const hatWidth = headWidth(faceW, anchors.faceHeight, anchors.yaw) * 1.2;
   return {
     glassesX: anchors.eyeX,
     glassesY: anchors.eyeY,
-    glassesWidth: anchors.templeSpan,
+    glassesWidth: glassesWidthFor(anchors.templeSpan),
     hatX: anchors.eyeX + anchors.yaw * faceW * 0.12,
     hatY: hatOrigin(anchors.foreheadY, anchors.faceHeight, hatWidth, 0.8, 0.86),
     hatWidth,

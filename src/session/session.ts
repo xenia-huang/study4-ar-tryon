@@ -818,7 +818,7 @@ export class Session {
     window.clearTimeout(this.storeTimer);
     this.storeTimer = window.setTimeout(() => this.endStore(), duration);
     // After the minimum time a Finish button lets the participant end the store early.
-    const minimum = Math.min(duration, this.inbound.storeMs != null ? duration / 2 : this.config.session.minStoreMs ?? duration);
+    const minimum = Math.min(duration, this.config.session.minStoreMs ?? 0);
     window.clearTimeout(this.finishTimer);
     this.finishTimer = window.setTimeout(() => {
       const finish = this.q<HTMLButtonElement>('#finish-store');
