@@ -330,6 +330,7 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .effect-control b { font-size: 13px; }
 .effect-control span { color: var(--inkSoft); font-size: 11px; white-space: nowrap; }
+.effect-control [data-effect-state]:empty { display: none; }
 .effect-control.is-active { border-color: var(--accent); background: #fff4e4; }
 .hand-cursor {
   position: absolute;
