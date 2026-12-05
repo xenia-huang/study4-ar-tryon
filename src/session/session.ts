@@ -1575,7 +1575,7 @@ export class Session {
       ua: { browser: browserName(navigator.userAgent), viewport: [window.innerWidth, window.innerHeight] },
       summary,
       cart: this.cartResult
-        ? { decision: this.cartResult.decision, ms: this.cartResult.ms, ...this.cartResult.totals, lines: this.cartResult.decision === 'buy' ? cartRecord(this.cart, this.config.catalog) : [] }
+        ? { decision: this.cartResult.decision, ms: this.cartResult.ms, ...this.cartResult.totals, items: this.cartResult.decision === 'buy' ? cartRecord(this.cart, this.config.catalog) : [] }
         : null,
       events: this.log.events,
     };
