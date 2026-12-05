@@ -1,11 +1,12 @@
 # Encode each captured scene with a caption band under the 1280x720 picture, then build both versions.
 import json, os, subprocess, sys
-FR = '/home/claude/video/frames'
+FR = os.environ.get('FR', '/home/claude/video/frames')
+MODE = os.environ.get('MODE', 'both')
 OUT = '/home/claude/video'
 caps = json.load(open(f'{FR}/captions.json'))
 caps.setdefault('title', {'title': 'Studio Store', 'zhTitle': '手勢教學', 'text': 'How to shop with your hands', 'zhText': '用雙手在鏡頭前購物'})
 caps.setdefault('end', {'title': 'Ready?', 'zhTitle': '準備好了嗎？', 'text': 'Your 5 minutes start in the store.', 'zhText': '進入商店後開始計時 5 分鐘。'})
-scenes = ['title', 'swipe', 'pinch', 'color', 'light', 'partner', 'effects', 'remove', 'end']
+scenes = ['title', 'swipe', 'pinch', 'color', 'light', 'partner', 'effects', 'remove', 'mic', 'emoji', 'end'] if MODE == 'joint' else ['title', 'swipe', 'pinch', 'color', 'light', 'partner', 'effects', 'remove', 'end']
 def esc(path): return path.replace(':', r'\:')
 for s in scenes:
     c = caps[s]
@@ -27,10 +28,10 @@ for s in scenes:
     r = subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', f'{FR}/{s}/list.ffconcat', '-vf', vf, '-t', f'{d:.3f}',
                         '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-r', '30', tmp])
     if r.returncode: sys.exit(f'failed {s}')
-    os.replace(tmp, f'{OUT}/scene_{s}.mp4')
-for name, lst in [('individual', [x for x in scenes if x != 'partner']), ('joint', scenes)]:
+    os.replace(tmp, f'{OUT}/scene_{MODE}_{s}.mp4')
+for name, lst in ([('joint', scenes)] if MODE == 'joint' else [('individual', [x for x in scenes if x != 'partner']), ('joint', scenes)]):
     listfile = f'{OUT}/{name}.txt'
-    open(listfile, 'w').write(''.join(f"file 'scene_{x}.mp4'\n" for x in lst))
+    open(listfile, 'w').write(''.join(f"file 'scene_{MODE}_{x}.mp4'\n" for x in lst))
     tmp = f'{OUT}/tmp_{name}.mp4'
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listfile, '-c', 'copy', '-movflags', '+faststart', tmp], check=True)
     os.replace(tmp, f'{OUT}/gesture_tutorial_{name}.mp4')
