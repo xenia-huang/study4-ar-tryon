@@ -25,13 +25,32 @@ export class Tracker {
     this.hands = await createHands(fileset, handModel);
   }
 
+  private generation = 0;
+
   start(video: HTMLVideoElement, onFrame: (frame: TrackFrame) => void): void {
     this.stop();
     this.running = true;
+    // Run the models once per new camera frame. The screen redraws about 60 times a second but a webcam
+    // gives about 30 frames, so without this every camera frame was analysed twice.
+    type FrameVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+    const frameVideo = video as FrameVideo;
+    const perFrame = typeof frameVideo.requestVideoFrameCallback === 'function';
+    let fresh = !perFrame;
+    const generation = ++this.generation;
+    if (perFrame) {
+      const onVideoFrame = () => {
+        if (!this.running || generation !== this.generation) return;
+        fresh = true;
+        frameVideo.requestVideoFrameCallback?.(onVideoFrame);
+      };
+      frameVideo.requestVideoFrameCallback?.(onVideoFrame);
+    }
     const loop = () => {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
       if (!this.face || !this.hands || video.readyState < 2 || !video.videoWidth) return;
+      if (!fresh) return;
+      if (perFrame) fresh = false;
       let ts = Math.round(performance.now());
       if (ts <= this.lastTs) ts = this.lastTs + 1;
       this.lastTs = ts;
