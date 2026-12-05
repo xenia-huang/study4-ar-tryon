@@ -153,18 +153,21 @@ describe('survey url', () => {
 
   it('sends one row of numbers back to the survey, without the event log', () => {
     const built = buildHandoffUrl('https://survey.example/next?keep=1&pid=old', {
-      pid: 'abc', mode: 2, psc: 1, cond: 'JH', status: 'complete', clips: 2, tracklost: '12.4', storems: 300012, tutok: 1, gestures: 20, tried: 5, effects: 3, jointfx: 2, emoji: 4,
+      pid: 'abc', mode: 2, psc: 1, cond: 'JH', status: 'complete', clips: 2, tracklost: '12.4', storesec: 300, replays: 1, tutok: 1, gestures: 20, tried: 5, effects: 3, jointfx: 2, emoji: 4,
       room: 'k3m9xz', seat: 'host', partnerpid: 'abc-b', buy: 1, buyqty: 3, buyval: 4570, buyitems: 'sunglass-aviator:black:2,hat-cap:khaki:1',
     });
     const url = new URL(built.url);
     expect(url.searchParams.get('pid')).toBe('abc');
     expect(url.searchParams.get('keep')).toBe('1');
     expect(url.searchParams.get('tried')).toBe('5');
+    expect(url.searchParams.get('storesec')).toBe('300');
+    expect(url.searchParams.get('replays')).toBe('1');
+    expect(url.searchParams.has('storems')).toBe(false);
     expect([...url.searchParams.keys()].slice(1, 4)).toEqual(['pid', 'mode', 'psc']);
     expect(url.searchParams.get('buyitems')).toBe('sunglass-aviator:black:2,hat-cap:khaki:1');
     expect(url.searchParams.has('log')).toBe(false);
     expect(url.searchParams.has('events')).toBe(false);
-    expect(summarySearchParams({ pid: 'a', mode: 1, psc: 1, cond: 'IH', status: 'complete', clips: 0, tracklost: '0.0', storems: 1, tutok: 1, gestures: 0, tried: 0, effects: 0, jointfx: 0, emoji: 0 }).room).toBeUndefined();
+    expect(summarySearchParams({ pid: 'a', mode: 1, psc: 1, cond: 'IH', status: 'complete', clips: 0, tracklost: '0.0', storesec: 1, tutok: 1, gestures: 0, tried: 0, effects: 0, jointfx: 0, emoji: 0 }).room).toBeUndefined();
   });
 });
 

@@ -78,7 +78,10 @@ export interface SummaryParams {
   reason?: BlockReason;
   clips: number;
   tracklost: string;
-  storems: number;
+  /** Seconds in the store (whole seconds). */
+  storesec: number;
+  /** Times the tutorial video was replayed. */
+  replays?: number;
   tutok: 0 | 1;
   gestures: number;
   /** Different products tried on. */
@@ -113,7 +116,8 @@ export function summarySearchParams(summary: SummaryParams): Record<string, stri
     cond: summary.cond,
     status: summary.status,
     tutok: String(summary.tutok),
-    storems: String(summary.storems),
+    replays: String(summary.replays ?? 0),
+    storesec: String(summary.storesec),
     tracklost: summary.tracklost,
     gestures: String(summary.gestures),
     tried: String(summary.tried),
