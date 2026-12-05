@@ -606,3 +606,6 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .live-banner.is-connected .live-room { display: none; }
 .is-together .partner-stage { height: 150px; }
 .partner.pip .mic-toggle { padding: 5px 12px; font-size: 13px; }
+/* Joint: the hat rail is two columns wide, so it gets more room and names stay on one line. */
+.is-together .float-side.right { width: 25%; right: 2%; }
+.is-together .float-side.right .item span { white-space: nowrap; font-size: 12px; }
