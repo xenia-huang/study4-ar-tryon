@@ -84,16 +84,3 @@ export function buildSummary(events: StudyEvent[], extra: Partial<SummaryNumbers
   };
 }
 
-export function slimLog(root: Record<string, unknown>, events: StudyEvent[]): Record<string, unknown> {
-  return {
-    ...root,
-    events: events
-      .filter((event) => event.type !== 'tracking_sample')
-      .map((event) => {
-        const copy = { ...event };
-        if (typeof copy.x === 'number') copy.x = Math.round(copy.x * 1000) / 1000;
-        if (typeof copy.y === 'number') copy.y = Math.round(copy.y * 1000) / 1000;
-        return copy;
-      }),
-  };
-}

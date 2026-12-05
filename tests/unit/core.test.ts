@@ -151,33 +151,19 @@ describe('survey url', () => {
     expect(sharedPlayDate(5000, 5200, 0)).toBe(5500);
   });
 
-  it('keeps clips and tracklost when the compressed log would overflow', () => {
-    const summary = summarySearchParams({
-      pid: 'abc',
-      cond: 'JH',
-      status: 'complete',
-      clips: 2,
-      tracklost: '12.4',
-      storems: 300000,
-      tutok: 1,
-      events: 10,
-      gestures: 4,
-      effects: 1,
-      jointfx: 1,
-    }, 'omit');
-    expect(summary.clips).toBe('2');
-    expect(summary.tracklost).toBe('12.4');
-    const huge = { noise: Array.from({ length: 1800 }, () => Math.floor(Math.random() * 36).toString(36)).join('') };
+  it('sends one row of numbers back to the survey, without the event log', () => {
     const built = buildHandoffUrl('https://survey.example/next?keep=1&pid=old', {
-      pid: 'abc', cond: 'JH', status: 'complete', clips: 2, tracklost: '12.4', storems: 300012, tutok: 1, events: 400, gestures: 20, effects: 3, jointfx: 2,
-    }, huge, 400);
-    expect(built.log).toBe('omit');
+      pid: 'abc', cond: 'JH', status: 'complete', clips: 2, tracklost: '12.4', storems: 300012, tutok: 1, gestures: 20, tried: 5, effects: 3, jointfx: 2, emoji: 4,
+      room: 'k3m9xz', seat: 'host', partnerpid: 'abc-b', buy: 1, buyqty: 3, buyval: 4570, buyitems: 'sunglass-aviator:black:2,hat-cap:khaki:1',
+    });
     const url = new URL(built.url);
     expect(url.searchParams.get('pid')).toBe('abc');
     expect(url.searchParams.get('keep')).toBe('1');
-    expect(url.searchParams.get('clips')).toBe('2');
-    expect(url.searchParams.get('tracklost')).toBe('12.4');
-    expect(url.searchParams.get('log')).toBe('omit');
+    expect(url.searchParams.get('tried')).toBe('5');
+    expect(url.searchParams.get('buyitems')).toBe('sunglass-aviator:black:2,hat-cap:khaki:1');
+    expect(url.searchParams.has('log')).toBe(false);
+    expect(url.searchParams.has('events')).toBe(false);
+    expect(summarySearchParams({ pid: 'a', cond: 'IH', status: 'complete', clips: 0, tracklost: '0.0', storems: 1, tutok: 1, gestures: 0, tried: 0, effects: 0, jointfx: 0, emoji: 0 }).room).toBeUndefined();
   });
 });
 
