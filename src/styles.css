@@ -207,7 +207,7 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   left: 24.5%;
   bottom: 4.5%;
   width: 330px;
-  max-height: 250px;
+  max-height: 285px;
   overflow: hidden;
   z-index: 4;
   background: rgba(255, 248, 240, 0.72);
@@ -668,3 +668,8 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .cart-actions button { width: 100%; }
 .cart-actions #cart-skip { background: transparent; border: 1.5px solid #c9b89f; border-radius: 999px; padding: 9px 12px; font-size: 15px; }
 .cart-actions #cart-skip.is-hover, .cart-actions #cart-buy.is-hover { outline: 3px solid var(--select); }
+/* Partner window stays clear of the hat rail: one-line labels, room code only while waiting. */
+.partner-top .zh, .partner.pip [data-live-status] .zh { display: inline; margin-left: 0.35em; }
+.live-banner.is-connected .live-room { display: none; }
+.is-together .partner-stage { height: 150px; }
+.partner.pip .mic-toggle { padding: 5px 12px; font-size: 13px; }
