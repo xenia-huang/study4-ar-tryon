@@ -1737,6 +1737,7 @@ export class Session {
     const built = surveyTarget ? buildHandoffUrl(surveyTarget, params) : null;
     this.handoffUrl = built?.url ?? '';
     if (status === 'complete') writeDone(this.pid, this.plan.code, params);
+    this.sendToSheets(params);
     try {
       sessionStorage.setItem('study4.lastLog', JSON.stringify(this.rootLog));
     } catch {
@@ -1764,6 +1765,27 @@ export class Session {
       window.setTimeout(() => {
         if (this.handoffUrl) location.replace(this.handoffUrl);
       }, wait);
+    }
+  }
+
+  /** Sends the survey row (and cart lines) to the Google Sheet for this condition, if an endpoint is set. */
+  private sendToSheets(params: SummaryParams): void {
+    const endpoint = this.config.session.sheetsEndpoint?.trim();
+    if (!endpoint || this.inbound.sim) return;
+    const lines = this.cartResult?.decision === 'buy'
+      ? cartRecord(this.cart, this.config.catalog).map((line) => ({
+        itemId: line.itemId, color: line.color, qty: line.qty, unitPriceNTD: line.unitPrice,
+        lineValueNTD: Number(line.qty) * Number(line.unitPrice),
+      }))
+      : [];
+    const body = JSON.stringify({ cond: this.plan.code, row: params, lines });
+    try {
+      // text/plain keeps this a simple request, which Apps Script accepts from another site.
+      void fetch(endpoint, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body })
+        .then(() => this.log.push(performance.now(), { type: 'sheets_sent', actor: 'system' }))
+        .catch(() => this.log.push(performance.now(), { type: 'sheets_failed', actor: 'system' }));
+    } catch {
+      /* The survey link still carries the same data. */
     }
   }
 
