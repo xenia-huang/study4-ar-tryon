@@ -1644,14 +1644,11 @@ export class Session {
         <button type="button" data-save="${index}" ${clip.saved ? 'disabled' : ''}>${esc(clip.saved ? this.config.copy.savedClip : this.config.copy.saveClip)}</button>
       </article>`;
     }).join('');
-    // MediaRecorder files carry no duration: seek to the end once so the player learns it, then show a frame.
+    // The clip files carry their duration, so the player can show a frame from inside the clip.
     grid.querySelectorAll<HTMLVideoElement>('video').forEach((video) => {
       video.preload = 'auto';
       video.addEventListener('loadedmetadata', () => {
-        if (video.duration === Infinity) {
-          video.currentTime = 1e6;
-          video.addEventListener('timeupdate', () => { video.currentTime = 0.5; }, { once: true });
-        } else video.currentTime = 0.5;
+        if (Number.isFinite(video.duration) && video.duration > 2) video.currentTime = Math.min(2, video.duration / 2);
       }, { once: true });
     });
     const count = this.q('[data-clip-count]');
