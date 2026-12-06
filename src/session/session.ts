@@ -1242,10 +1242,10 @@ export class Session {
     this.frozenHandMs = Math.round(this.handClock.total(now));
     this.storeEndedAt = isoWithOffset();
     this.log.push(now, { type: 'store_end', actor: 'system', note: kind === 'researcher' ? 'researcher_end' : undefined });
+    // The cart comes next while the highlight clips finish in the background; the clips page follows the cart.
     // The camera keeps tracking on the cart page, so products can be pinched into the cart.
-    void this.recorder.stop().finally(() => {
-      if (!this.destroyed) this.renderClips();
-    });
+    this.recorderDone = this.recorder.stop().catch(() => undefined);
+    this.renderCart();
   }
 
   private markClip(): void {
@@ -1280,6 +1280,9 @@ export class Session {
   }
 
   // ---------- Cart page (after the store, before the clips) ----------
+
+  /** Resolves when the highlight recorder has finished its last segment. */
+  private recorderDone: Promise<unknown> = Promise.resolve();
 
   private renderCart(): void {
     this.setPhase('cart');
@@ -1549,7 +1552,10 @@ export class Session {
       lines: decision === 'buy' ? cartRecord(this.cart, this.config.catalog) : [], ms,
     });
     this.tracker.stop();
-    void this.handoff('complete', null);
+    this.setPhase('clips');
+    void this.recorderDone.finally(() => {
+      if (!this.destroyed && !this.handedOff) this.renderClips();
+    });
   }
 
   private countAction(intent: ActionIntent): void {
@@ -1671,7 +1677,7 @@ export class Session {
     if (this.phase !== 'clips') return;
     this.log.push(performance.now(), { type: 'clips_done', actor: 'participant', offered: this.highlights.length, saved: this.highlightsSaved() });
     this.recorder.clear();
-    this.renderCart();
+    void this.handoff('complete', null);
   }
 
   private async handoff(status: SessionStatus, reason: BlockReason | null): Promise<void> {
