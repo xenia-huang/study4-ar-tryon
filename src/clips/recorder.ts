@@ -1,3 +1,5 @@
+import fixWebmDuration from 'fix-webm-duration';
+
 function pickMime(): string {
   if (typeof MediaRecorder === 'undefined') return '';
   const types = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
@@ -19,6 +21,8 @@ export class ClipRecorder {
   private stream: MediaStream | null = null;
   private segments: Segment[] = [];
   private live = new Set<MediaRecorder>();
+  /** Segments still having their duration written in. */
+  private pending = new Set<Promise<void>>();
   private timers: number[] = [];
   private mime = 'video/webm';
   private running = false;
@@ -73,8 +77,17 @@ export class ClipRecorder {
       this.live.delete(recorder);
       const end = performance.now();
       if (parts.length && end - start > 1500 && this.wanted(start, end)) {
-        this.segments.push({ start, end, blob: new Blob(parts, { type: this.mime }) });
-        if (this.segments.length > this.maxSegments) this.segments.shift();
+        const raw = new Blob(parts, { type: this.mime });
+        // MediaRecorder leaves the duration out of the file, so players cannot show or seek it. Write it in.
+        const job = fixWebmDuration(raw, end - start, { logger: false })
+          .catch(() => raw)
+          .then((blob) => {
+            this.segments.push({ start, end, blob });
+            this.segments.sort((a, b) => a.start - b.start);
+            if (this.segments.length > this.maxSegments) this.segments.shift();
+          })
+          .finally(() => this.pending.delete(job));
+        this.pending.add(job);
       }
     };
     this.live.add(recorder);
@@ -97,6 +110,7 @@ export class ClipRecorder {
     })));
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
+    await Promise.all([...this.pending]);
   }
 
   covers(t: number): boolean {
