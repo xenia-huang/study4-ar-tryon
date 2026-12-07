@@ -266,13 +266,17 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   top: 8px;
   z-index: 20;
   max-width: 420px;
+  max-height: 70vh;
+  overflow: auto;
   background: rgba(20, 16, 12, 0.82);
   color: white;
   border-radius: 12px;
   padding: 8px 10px;
   font-size: 12px;
   line-height: 1.4;
+  pointer-events: none;
 }
+.debug-live :is(button, select, a, input) { pointer-events: auto; }
 .speaking { color: #1f7a45; font-weight: 800; font-size: 13px; }
 .speaking[hidden] { display: none !important; }
 .partner-controls {
@@ -314,9 +318,26 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .level-row { display: flex; gap: 10px; }
 .level-col { flex: 1; display: grid; gap: 4px; font-size: 12px; font-weight: 750; }
 .level-track { height: 16px; border-radius: 999px; background: #efe6da; overflow: hidden; }
-.room-code { font-size: 28px; font-weight: 800; letter-spacing: 0.04em; }
-.room-code .zh { display: block; font-size: 0.55em; letter-spacing: 0; font-weight: 700; }
-.partner-line { font-size: 16px; font-weight: 750; }
+.room-code { font-size: 14px; font-weight: 650; color: var(--inkSoft); letter-spacing: 0.06em; }
+.room-code .zh { display: inline; margin-left: 0.4em; font-size: 1em; letter-spacing: 0; }
+.wait-partner { font-size: 16px; }
+.mic-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 12%;
+  transform: translateX(-50%);
+  z-index: 40;
+  margin: 0;
+  background: rgba(43, 38, 34, 0.82);
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 6px 12px;
+  pointer-events: none;
+}
+.debug-voice { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.2); }
+.debug-voice button { justify-self: start; }
 .level-track i { display: block; height: 100%; width: 0%; background: #1f7a45; border-radius: inherit; }
 audio.partner-audio {
   position: fixed;
