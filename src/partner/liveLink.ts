@@ -169,22 +169,16 @@ export class LiveLink {
     this.diagnostics.last = body.type;
     const tagged = { ...body, mid: `${this.opts.pid}:${++this.sendSeq}` } as unknown as LiveWire;
     let sent = false;
-    if (this.rawChannel?.readyState === 'open') {
-      try {
-        this.rawChannel.send(JSON.stringify(tagged));
-        sent = true;
-        this.diagnostics.path = 'datachannel';
-      } catch {
-        /* Try the other path. */
-      }
-    }
+    // PeerJS reads every data channel with its own decoder. A JSON string on that channel throws
+    // "TextDecoder: parameter 1 is not of type ArrayBuffer" and the emoji or effect never arrives.
+    // partnerConnection.send uses PeerJS's format, which both sides already accept.
     if (this.partnerConnection?.open) {
       try {
         this.partnerConnection.send(tagged);
-        this.diagnostics.path = sent ? 'datachannel+peerjs' : 'peerjs';
+        this.diagnostics.path = 'peerjs';
         sent = true;
       } catch {
-        /* Nothing else to try here. */
+        /* Fall through to the local test bus. */
       }
     }
     if (!sent && this.connected && this.bus) {
@@ -410,9 +404,11 @@ export class LiveLink {
   }
 
   private watchRaw(channel: RTCDataChannel, primary: boolean): void {
-    // Listen on EVERY channel: each side may open its own, and the partner sends on the one it opened.
-    // Only the choice of channel to SEND on is exclusive.
-    const useForSending = !(this.rawChannel && this.rawChannel.readyState === 'open' && !primary);
+    // Listen on every channel. Send raw JSON only on our own "study4" channel.
+    // PeerJS's channel (labels like "dc_") must stay in PeerJS's binary format; writing a JSON
+    // string there throws in TextDecoder and the emoji or effect message is dropped.
+    const ours = channel.label === 'study4';
+    const useForSending = ours && !(this.rawChannel && this.rawChannel.readyState === 'open' && !primary);
     if (useForSending) this.rawChannel = channel;
     const opened = () => {
       if (!this.rawChannel || this.rawChannel.readyState !== 'open') this.rawChannel = channel;

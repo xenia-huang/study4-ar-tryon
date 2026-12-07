@@ -718,6 +718,50 @@ test('two live pages match an effect and both play it', async ({ browser }) => {
   await context.close();
 });
 
+async function reachStore(page: Page): Promise<void> {
+  await page.locator('#allow').click();
+  await expect(page.locator('#webcam-next')).toBeEnabled();
+  await page.locator('#webcam-next').click();
+  await page.locator('[data-tutorial-video]').evaluate((node) => {
+    if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+  });
+  await page.locator('#tutorial-video-next').click();
+  await expect(page.locator('#enter-store')).toBeEnabled();
+  await page.locator('#enter-store').click();
+  await expect(page.locator('[data-phase="store"]')).toBeVisible();
+}
+
+test('two live pages sync emoji and a shared effect both ways', async ({ browser }) => {
+  test.setTimeout(120000);
+  const room = 'syncroom1';
+  const context = await browser.newContext();
+  const left = await context.newPage();
+  const right = await context.newPage();
+  await left.setViewportSize({ width: 1366, height: 640 });
+  await right.setViewportSize({ width: 1366, height: 640 });
+  const shared = { cond: 'JH', partner: 'live', room, signal: 'local', debug: '1', storeMs: '300000' };
+  await left.goto(url({ ...shared, pid: 'sync-a', seat: 'host' }));
+  await right.goto(url({ ...shared, pid: 'sync-b', seat: 'guest' }));
+  await expect(left.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await expect(right.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await Promise.all([reachStore(left), reachStore(right)]);
+  await left.locator('[data-emoji]').first().click();
+  await expect(right.locator('.emoji-rise.from-partner')).toBeVisible();
+  await right.locator('[data-emoji]').nth(1).click();
+  await expect(left.locator('.emoji-rise.from-partner')).toBeVisible();
+  await left.locator('[data-effect="spotlight"]').click();
+  await expect(right.locator('[data-arm]')).toContainText('Partner picked Spotlight');
+  await right.locator('[data-effect="spotlight"]').click();
+  await expect(left.locator('.store')).toHaveClass(/is-spotlight/);
+  await expect(right.locator('.store')).toHaveClass(/is-spotlight/);
+  const leftAudio = await left.evaluate(() => {
+    const el = document.querySelector('[data-partner-audio]');
+    return el instanceof HTMLAudioElement ? { muted: el.muted, tracks: el.srcObject instanceof MediaStream ? el.srcObject.getAudioTracks().length : 0 } : null;
+  });
+  expect(leftAudio === null || leftAudio.muted === false).toBe(true);
+  await context.close();
+});
+
 test('fake cameras connect over PeerJS and leave Connecting', async () => {
   test.setTimeout(70000);
   const browser = await chromium.launch({
@@ -732,10 +776,27 @@ test('fake cameras connect over PeerJS and leave Connecting', async () => {
   await right.goto(`http://127.0.0.1:4173${url({ ...query, pid: 'peer-b' })}`);
   await left.locator('#allow').click();
   await right.locator('#allow').click();
-  await expect(left.locator('[data-live-status]').first()).toHaveText('Connected', { timeout: 25000 });
-  await expect(right.locator('[data-live-status]').first()).toHaveText('Connected', { timeout: 25000 });
+  await expect(left.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
+  await expect(right.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
   await expect(left.locator('[data-debug-status]')).toContainText('data up');
   await expect(left.locator('[data-debug-status]')).toContainText('media up');
+  const audio = await left.evaluate(() => {
+    const el = document.querySelector('[data-partner-audio]');
+    if (!(el instanceof HTMLAudioElement) || !(el.srcObject instanceof MediaStream)) return null;
+    const tracks = el.srcObject.getAudioTracks();
+    return { muted: el.muted, count: tracks.length, enabled: tracks.every((track) => track.enabled) };
+  });
+  expect(audio).not.toBeNull();
+  expect(audio?.muted).toBe(false);
+  expect(audio?.count).toBeGreaterThan(0);
+  expect(audio?.enabled).toBe(true);
+  const sent = await right.evaluate(() => {
+    const tracks = document.querySelector('video.camera') instanceof HTMLVideoElement
+      ? (document.querySelector('video.camera') as HTMLVideoElement).srcObject
+      : null;
+    return tracks instanceof MediaStream ? tracks.getAudioTracks().length : 0;
+  });
+  expect(sent).toBeGreaterThan(0);
   await context.close();
   await browser.close();
 });

@@ -185,6 +185,8 @@ export const ZH: Record<string, string> = {
   Copied: '已複製',
   'Select the link and copy it': '請選取連結後複製',
   'Waiting for your partner. Send them this link:': '等待夥伴加入，請把這個連結傳給對方：',
+  'Not connected yet. Your partner must open this same link (it contains the room). Opening the survey link again starts a different room, so microphones, emoji, and effects will not cross.':
+    '還沒連上。夥伴必須打開這個同一個連結（裡面有房間代碼）。再打開一次問卷連結會進到另一個房間，麥克風、表情符號和特效都傳不過去。',
   'Connecting…': '連線中…',
   Connected: '已連線',
   'Partner disconnected. Reconnecting…': '夥伴已斷線，重新連線中…',

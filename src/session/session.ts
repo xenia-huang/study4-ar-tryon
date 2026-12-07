@@ -224,6 +224,7 @@ export class Session {
         onRemoteStream: (stream) => {
           if (this.partner instanceof LivePartner) this.partner.attachStream(stream);
           this.watchPartnerAudio(stream);
+          if (stream) this.ensurePartnerAudio(stream);
           this.paintPartnerFeed();
         },
         onLook: (look) => {
@@ -448,6 +449,9 @@ export class Session {
     else if (id === 'end-store') this.endStore('researcher');
     else if (button?.dataset.copyLink) void this.copyShareLink(button);
     else if (button?.dataset.emoji) this.sendEmoji(button.dataset.emoji);
+    else if (target.closest<HTMLElement>('[data-effect]')?.dataset.effect && (this.phase === 'store' || this.phase === 'tutorial') && !(this.phase === 'store' && this.viewportBlocked)) {
+      this.selectEffect(target.closest<HTMLElement>('[data-effect]')!.dataset.effect as EffectName);
+    }
     else if (button?.dataset.remove === 'sunglasses' || button?.dataset.remove === 'hats') this.removeWorn(button.dataset.remove, 'chip');
     else if (button?.dataset.mic != null) this.toggleMic();
     else if (id === 'finish-store') this.finishStoreEarly();
@@ -2248,7 +2252,11 @@ export class Session {
       // Some browsers pause remote audio after a tab switch or device change: check every 2 s.
       this.audioWatch = window.setInterval(kick, 2000);
     }
-    if (this.partnerAudio.srcObject !== stream) this.partnerAudio.srcObject = stream;
+    const tracks = stream.getAudioTracks();
+    if (tracks.length === 0) return;
+    const current = this.partnerAudio.srcObject instanceof MediaStream ? this.partnerAudio.srcObject : null;
+    const same = !!current && current.getAudioTracks().length === tracks.length && current.getAudioTracks().every((track, index) => track === tracks[index]);
+    if (!same) this.partnerAudio.srcObject = new MediaStream(tracks);
     this.kickPartnerAudio();
   }
 
@@ -2280,13 +2288,19 @@ export class Session {
     const live = this.partner instanceof LivePartner ? this.partner.stream : null;
     video.hidden = !live;
     canvas.hidden = false;
-    // The picture plays muted; the partner's voice goes through its own <audio> element that is never re-rendered.
+    // The picture stays muted. Voice uses a separate element and only the audio tracks, so muting the
+    // video cannot silence the microphone (one MediaStream attached to a muted video drops the audio).
     video.muted = true;
-    if (live && video.srcObject !== live) {
-      video.srcObject = live;
-      void video.play().catch(() => undefined);
+    if (live) {
+      const tracks = live.getVideoTracks();
+      const current = video.srcObject instanceof MediaStream ? video.srcObject : null;
+      const same = !!current && current.getVideoTracks().length === tracks.length && current.getVideoTracks().every((track, index) => track === tracks[index]) && current.getAudioTracks().length === 0;
+      if (!same) {
+        video.srcObject = new MediaStream(tracks);
+        void video.play().catch(() => undefined);
+      }
+      this.ensurePartnerAudio(live);
     }
-    if (live) this.ensurePartnerAudio(live);
     if (!live) this.watchPartnerAudio(null);
     const local = this.phase === 'store' ? this.storeState : this.practiceState;
     const state = this.link
@@ -3063,7 +3077,7 @@ export class Session {
 
   private liveStatusText(): string {
     if (!this.liveCopy) return '';
-    if (this.liveStatus.state === 'waiting') return bi('Waiting for your partner. Send them this link:');
+    if (this.liveStatus.state === 'waiting') return bi('Not connected yet. Your partner must open this same link (it contains the room). Opening the survey link again starts a different room, so microphones, emoji, and effects will not cross.');
     if (this.liveStatus.state === 'connecting') return bi('Connecting…');
     if (this.liveStatus.state === 'connected') return bi('Connected');
     if (this.liveStatus.state === 'reconnecting') return bi('Partner disconnected. Reconnecting…');
