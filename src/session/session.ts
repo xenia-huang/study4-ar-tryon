@@ -114,6 +114,8 @@ export class Session {
   private requestedAudio: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean } | null = null;
   private appliedAudio: { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean } = {};
   private voiceAnswered = false;
+  /** When the local meter first sat under 0.01 on the mic-check screen. 0 means it has moved. */
+  private silentSince = 0;
   private onVoiceGesture = (): void => {
     this.localMeter.resume();
     this.remoteMeter.resume();
@@ -231,7 +233,9 @@ export class Session {
           this.log.push(performance.now(), { type: 'partner_id', actor: 'system', partnerPid, room: this.inbound.room });
         },
         onStatus: (status) => {
+          const previous = this.liveStatus.state;
           this.liveStatus = status;
+          if (previous === 'connected' && status.state !== 'connected' && this.phase === 'interstitial') this.voiceAnswered = false;
           if (status.state === 'connected' && 'role' in status && status.role) this.liveRole = status.role;
           if (status.state === 'connected') {
             this.publishLook();
@@ -896,13 +900,16 @@ export class Session {
         <p data-meter-state></p>
         ${this.micPickerHtml()}
         <p class="note" data-mic-hint hidden></p>
-        <p>${esc(bi('Hear partner?'))}</p>
-        <div class="row">
-          <button type="button" class="primary" data-hear-partner="yes">${esc(bi('Yes, I hear them'))}</button>
-          <button type="button" class="ghost" data-hear-partner="no">${esc(bi('No, I hear nothing'))}</button>
+        <p class="note mic-silent" data-mic-silent hidden></p>
+        <div data-hear-block ${waiting ? 'hidden' : ''}>
+          <p>${esc(bi('Hear partner?'))}</p>
+          <div class="row">
+            <button type="button" class="primary" data-hear-partner="yes">${esc(bi('Yes, I hear them'))}</button>
+            <button type="button" class="ghost" data-hear-partner="no">${esc(bi('No, I hear nothing'))}</button>
+          </div>
+          <button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button>
+          <p class="note" data-voice-note></p>
         </div>
-        <button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button>
-        <p class="note" data-voice-note></p>
         <p class="note">${esc(bi('If you are in the same room, echo cancellation can quiet the voice. It stays on. Speak close to your own phone.'))}</p>
       </div>` : '';
     this.shell.stage.innerHTML = this.frame(`
@@ -910,6 +917,7 @@ export class Session {
         ${this.brandLockup()}
         <h1>${esc(this.config.copy.interstitial)}</h1>
         ${partner}
+        ${this.liveBanner()}
         <p class="wait-partner" data-wait-partner ${waiting ? '' : 'hidden'}>${esc(bi('Waiting for your partner to join. The store opens when you are both here.'))}</p>
         ${voice}
         <button type="button" class="primary" id="enter-store" ${locked ? 'disabled' : ''}>${esc(this.config.copy.enterStore)}</button>
@@ -917,6 +925,7 @@ export class Session {
     if (waiting) this.log.push(performance.now(), { type: 'wait_partner_start', actor: 'system' });
     else if (!locked) this.armInterstitialTimer();
     this.primeMeter();
+    this.paintLiveStatus();
     this.paintMicPicker();
     this.paintMeterState();
     void this.noteInputDevice('check');
@@ -946,8 +955,10 @@ export class Session {
     if (this.phase !== 'interstitial') return;
     const waiting = this.mustWaitForPartner();
     const note = this.q('[data-wait-partner]');
+    const hear = this.q<HTMLElement>('[data-hear-block]');
     const button = this.q<HTMLButtonElement>('#enter-store');
     if (note) note.hidden = !waiting;
+    if (hear) hear.hidden = waiting;
     if (button) button.disabled = this.storeDoorLocked();
     if (!this.storeDoorLocked()) {
       this.log.push(performance.now(), { type: 'wait_partner_end', actor: 'system' });
@@ -3214,6 +3225,7 @@ export class Session {
     const fill = this.q<HTMLElement>('[data-local-meter-fill]');
     if (fill) fill.style.width = `${Math.min(100, Math.round((local / 0.2) * 100))}%`;
     this.paintMeterState();
+    this.paintSilentMic(local);
     const badge = this.q('[data-speaking]');
     if (badge) {
       const on = remote >= 0.06;
@@ -3349,9 +3361,26 @@ export class Session {
     });
     if (!this.stream.getAudioTracks().includes(track)) this.stream.addTrack(track);
     if (this.shareTrack) this.noteOutgoing(new MediaStream([this.shareTrack, track]));
+    this.silentSince = 0;
     this.bindLocalMeter();
     await this.noteInputDevice('switch');
     this.paintMicPicker();
+  }
+
+  /** On the mic check, a flat bar for 5 seconds means this input is not a real microphone. */
+  private paintSilentMic(level: number): void {
+    const warn = this.q('[data-mic-silent]');
+    if (!warn) return;
+    const watching = this.phase === 'interstitial' && this.liveAudio && this.micOn && this.localMeter.state === 'running';
+    if (!watching) {
+      warn.hidden = true;
+      return;
+    }
+    if (level >= 0.01) this.silentSince = 0;
+    else if (this.silentSince === 0) this.silentSince = performance.now();
+    const silent = this.silentSince !== 0 && performance.now() - this.silentSince >= 5000;
+    warn.hidden = !silent;
+    if (silent) setText(warn, bi('Your microphone is silent. Choose another microphone.'));
   }
 
   private async noteInputDevice(reason: string): Promise<void> {

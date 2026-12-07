@@ -201,6 +201,7 @@ export const ZH: Record<string, string> = {
   'Meter: not started': '音量表：尚未開始',
   Microphone: '麥克風',
   'This input often stays silent. Choose your headset or built-in microphone.': '這個輸入常常沒有聲音。請改選耳機或內建麥克風。',
+  'Your microphone is silent. Choose another microphone.': '你的麥克風沒有聲音。請改選另一個麥克風。',
   'Hear partner?': '聽得到同伴嗎？',
   'Yes, I hear them': '聽得到',
   'No, I hear nothing': '聽不到',
