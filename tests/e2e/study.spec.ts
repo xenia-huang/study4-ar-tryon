@@ -1277,7 +1277,43 @@ test('the partner card has one mic and one voice button in a single row', async 
   });
   expect(layout).toEqual({ voices: 1, mics: 1, sameRow: true, micHitsHats: false, voiceHitsHats: false });
   await page.locator('.partner.pip').screenshot({ path: `${shots}/partner-card-voice.png` });
+  await expect(page.locator('.partner.pip [data-mic-device]')).toHaveCount(1);
   await guest.close();
+});
+
+test('the mic-check meter runs on the allow click and lists microphones', async () => {
+  test.setTimeout(60000);
+  const tone = '/tmp/study4-tone.wav';
+  writeToneWav(tone);
+  const browser = await chromium.launch({
+    args: [
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      `--use-file-for-fake-audio-capture=${tone}`,
+    ],
+  });
+  const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1366, height: 720 });
+  await page.goto(url({ pid: 'meter1', cond: 'JH', partner: 'live', room: 'meterroom', sim: '0', audio: 'on', debug: '1', storeMs: '300000' }));
+  await page.locator('#allow').click();
+  await expect(page.locator('#webcam-next')).toBeEnabled({ timeout: 20000 });
+  await page.locator('#webcam-next').click();
+  await page.locator('[data-tutorial-video]').evaluate((node) => {
+    if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+  });
+  await page.locator('#tutorial-video-next').click();
+  await expect(page.locator('[data-meter-state]')).toContainText('running');
+  await expect(page.locator('[data-mic-device] option')).not.toHaveCount(0);
+  await expect(page.locator('.voice-check [data-partner-voice]')).toHaveCount(1);
+  await expect.poll(async () => page.locator('[data-local-meter-fill]').evaluate((node) => Number.parseFloat((node as HTMLElement).style.width || '0'))).toBeGreaterThan(5);
+  const logged = await page.evaluate(() => {
+    const hook = (window as unknown as { __live?: { events: () => Array<Record<string, unknown>> } }).__live;
+    return hook?.events().filter((event) => event.type === 'mic_device') ?? [];
+  });
+  expect(logged.some((event) => event.audioContext === 'running' && event.autoGainControl === true && event.readyState === 'live' && event.enabled === true && typeof event.label === 'string')).toBe(true);
+  await context.close();
+  await browser.close();
 });
 
 async function rtcStat(page: Page): Promise<{ bytes: number; level: number; line: string }> {
