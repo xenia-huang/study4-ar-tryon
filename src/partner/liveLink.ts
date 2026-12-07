@@ -30,6 +30,7 @@ export interface LiveLinkOptions {
   onLook: (look: PartnerLook) => void;
   onGesture: (gesture: GestureName, sent: number) => void;
   onEmoji: (code: string) => void;
+  onMic?: (on: boolean) => void;
   onAttempt: (name: EffectName, sent: number) => void;
   onEffect: (name: EffectName, playAt: number, psc?: SharedEffectPsc) => void;
   onCancel?: (name: EffectName) => void;
@@ -126,6 +127,10 @@ export class LiveLink {
 
   sendEmoji(code: string): void {
     this.send({ type: 'emoji', code, sent: Date.now() });
+  }
+
+  sendMic(on: boolean): void {
+    this.send({ type: 'mic', on });
   }
 
   sendAttempt(name: EffectName): void {
@@ -499,6 +504,10 @@ export class LiveLink {
     }
     if (body.type === 'attempt') {
       this.opts.onAttempt(body.name, body.sent);
+      return;
+    }
+    if (body.type === 'mic') {
+      this.opts.onMic?.(!!body.on);
       return;
     }
     if (body.type === 'emoji') {
