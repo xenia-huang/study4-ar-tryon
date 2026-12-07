@@ -1083,13 +1083,36 @@ test('the host can end a live session and the joiner is told', async ({ browser 
   await guest.goto(url({ ...shared, pid: 'end-guest', seat: 'guest' }));
   await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
   await Promise.all([reachStore(host), reachStore(guest)]);
+  // The host is in the store with the partner channel already open, not still waiting on the handshake.
+  await expect(host.locator('[data-debug-status]')).toContainText('data up');
+  await expect(host.locator('[data-debug-status]')).toContainText('host');
   const button = host.locator('#finish-store');
   await expect(button).toBeVisible();
   await expect(button).toBeEnabled();
-  await button.click();
+  const hit = await host.evaluate(() => {
+    const node = document.querySelector('#finish-store');
+    if (!(node instanceof HTMLButtonElement)) return { ok: false, reason: 'missing' };
+    const rect = node.getBoundingClientRect();
+    const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const covered = top !== node && !node.contains(top);
+    return {
+      ok: !node.disabled && !node.hidden && rect.width > 0 && !covered,
+      disabled: node.disabled,
+      hidden: node.hidden,
+      coveredBy: covered ? `${top?.id || ''} ${top?.className || top?.tagName || ''}`.trim() : '',
+    };
+  });
+  expect(hit).toEqual({ ok: true, disabled: false, hidden: false, coveredBy: '' });
+  const box = await button.boundingBox();
+  if (!box) throw new Error('End experience has no box on the host');
+  await host.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(host.locator('h1')).toContainText('Thank you');
+  const hostTypes = await host.evaluate(() => window.__study4.events().map((event) => event.type));
+  expect(hostTypes).toContain('store_end');
+  expect(hostTypes).toContain('session_end');
   await expect(guest.locator('[data-partner-finished]')).toContainText('Your partner has finished');
   await expect(guest.locator('#finish-store')).toBeVisible();
+  await expect(guest.locator('#finish-store')).toBeEnabled();
   await guest.locator('#finish-store').click();
   await expect(guest.locator('h1')).toContainText('Thank you');
   await context.close();

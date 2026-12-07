@@ -226,6 +226,15 @@ export class Session {
           this.paintPartnerFeed();
         },
         onRemoteStream: (stream) => {
+          // A second call can bring a stream without sound; never let it replace the one carrying the partner's voice.
+          if (stream && stream.getAudioTracks().length === 0 && this.partnerAudio?.srcObject) {
+            const current = this.partnerAudio.srcObject as MediaStream;
+            if (current.getAudioTracks().some((track) => track.readyState === 'live')) {
+              if (this.partner instanceof LivePartner) this.partner.attachStream(stream);
+              this.paintPartnerFeed();
+              return;
+            }
+          }
           if (this.partner instanceof LivePartner) this.partner.attachStream(stream);
           this.watchPartnerAudio(stream);
           if (stream) this.ensurePartnerAudio(stream);

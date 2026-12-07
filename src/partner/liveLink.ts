@@ -309,15 +309,15 @@ export class LiveLink {
     peer.on('connection', (conn) => this.takeConnection(conn));
     peer.on('call', (call) => {
       this.notePartner(call.peer);
-      // The host often calls the moment the joiner's peer appears, which is before the joiner
-      // has allowed the microphone. Answering that call with no stream completes it without
-      // the host's audio ever reaching a playable element on the joiner.
+      // One call carries both microphones. A later call replaces it, and the joiner then loses the host's voice.
       if (this.activeCall && this.activeCall !== call) {
-        try { call.close(); } catch { /* A second call would replace the one that already has both mics. */ }
+        try { call.close(); } catch { /* The open call already has both microphones. */ }
         return;
       }
-      this.hookMedia(call, false);
       this.activeCall = call;
+      // PeerJS creates the connection inside answer(), so the channels are hooked only after answering.
+      // The host calls as soon as the joiner's browser appears, which is before Allow. Answering that
+      // call with no stream finishes it without the host's microphone ever reaching a playable element.
       if (this.localStream && this.localStream.getTracks().length > 0) this.answerIncoming(call);
       else this.pendingIncoming = call;
       if (!this.dataReady) this.ensureData();
@@ -384,6 +384,7 @@ export class LiveLink {
 
   private answerIncoming(call: import('peerjs').MediaConnection): void {
     if (!this.localStream || this.localStream.getTracks().length === 0) return;
+    const firstAnswer = !this.sentLocal || this.pendingIncoming === call;
     try {
       call.answer(this.localStream);
     } catch {
@@ -392,6 +393,8 @@ export class LiveLink {
     this.sentLocal = true;
     this.pendingIncoming = null;
     this.activeCall = call;
+    // Hook after answer so the peer connection exists and the partner's channel is listened to.
+    if (firstAnswer) this.hookMedia(call, false);
   }
 
   private placeCall(peer: import('peerjs').Peer, target: string): void {
@@ -438,6 +441,7 @@ export class LiveLink {
       this.mediaReady = false;
       this.diagnostics.media = false;
       this.activeCall = null;
+      if (this.pendingIncoming === call) this.pendingIncoming = null;
       this.remoteStream = null;
       this.opts.onRemoteStream(null);
       this.refresh();
