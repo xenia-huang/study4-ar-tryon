@@ -77,6 +77,7 @@ export interface SummaryParams {
   status: SessionStatus;
   reason?: BlockReason;
   clips: number;
+  /** Seconds the face was not tracked while in the store. */
   tracklost: string;
   /** Seconds in the store (whole seconds). */
   storesec: number;

@@ -78,6 +78,11 @@ export class LiveLink {
 
   constructor(private readonly opts: LiveLinkOptions) {}
 
+  /** Host or guest as soon as it is known, even before the partner connects. */
+  get currentRole(): 'host' | 'guest' | null {
+    return this.role;
+  }
+
   get clockOffset(): number {
     return this.offset;
   }

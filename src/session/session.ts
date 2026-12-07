@@ -214,6 +214,7 @@ export class Session {
           this.liveStatus = status;
           if (status.state === 'connected' && 'role' in status && status.role) this.liveRole = status.role;
           if (status.state === 'connected') this.publishLook();
+          this.updatePartnerWait();
           this.paintLiveStatus();
           this.paintPartnerFeed();
         },
@@ -421,7 +422,7 @@ export class Session {
     else if (id === 'tutorial-video-next' && button != null && !button.disabled) this.finishVideoTutorial();
     else if (id === 'tutorial-next') this.finishTutorial();
     else if (id === 'tutorial-skip') this.finishTutorial();
-    else if (id === 'enter-store') this.startStore();
+    else if (id === 'enter-store' && !this.mustWaitForPartner()) this.startStore();
     else if (id === 'clip-btn') this.markClip();
     else if (id === 'confirm-clips') void this.finishClips();
     else if (id === 'download-log') this.downloadLog(false);
@@ -804,16 +805,46 @@ export class Session {
   private renderInterstitial(): void {
     this.setPhase('interstitial');
     const partner = this.plan.participation === 'individual' ? '' : `<p>${esc(this.config.copy.interstitialPartner)}</p>`;
+    // A joint store opens only when the partner is connected, so both people shop at the same time.
+    const waiting = this.mustWaitForPartner();
     this.shell.stage.innerHTML = this.frame(`
       <section class="card">
         ${this.brandLockup()}
         <h1>${esc(this.config.copy.interstitial)}</h1>
         ${partner}
-        <button type="button" class="primary" id="enter-store">${esc(this.config.copy.enterStore)}</button>
+        <p class="wait-partner" data-wait-partner ${waiting ? '' : 'hidden'}>${esc(bi('Waiting for your partner to join. The store opens when you are both here.'))}</p>
+        <button type="button" class="primary" id="enter-store" ${waiting ? 'disabled' : ''}>${esc(this.config.copy.enterStore)}</button>
       </section>`);
+    if (waiting) this.log.push(performance.now(), { type: 'wait_partner_start', actor: 'system' });
+    else this.armInterstitialTimer();
+  }
+
+  private interstitialTimerArmed = false;
+
+  private armInterstitialTimer(): void {
+    if (this.interstitialTimerArmed) return;
+    this.interstitialTimerArmed = true;
     window.setTimeout(() => {
       if (this.phase === 'interstitial') this.startStore();
     }, this.config.session.interstitialMs);
+  }
+
+  private mustWaitForPartner(): boolean {
+    return !!this.link && this.plan.participation === 'joint' && this.liveStatus.state !== 'connected';
+  }
+
+  /** Called on every live status change: opens the store door once the partner is connected. */
+  private updatePartnerWait(): void {
+    if (this.phase !== 'interstitial') return;
+    const waiting = this.mustWaitForPartner();
+    const note = this.q('[data-wait-partner]');
+    const button = this.q<HTMLButtonElement>('#enter-store');
+    if (note) note.hidden = !waiting;
+    if (button) button.disabled = waiting;
+    if (!waiting) {
+      this.log.push(performance.now(), { type: 'wait_partner_end', actor: 'system' });
+      this.armInterstitialTimer();
+    }
   }
 
   private startStore(): void {
@@ -1725,7 +1756,7 @@ export class Session {
       partnerType,
       partnerMode: partnerType,
       room: this.inbound.room,
-      seat: this.liveRole,
+      seat: this.liveRole ?? this.link?.currentRole ?? null,
       partnerPid: this.partnerPid,
       partnerScriptId: this.link ? null : this.config.script.id,
       reactiveJoin: this.config.psc.reactiveJoin,
@@ -1813,7 +1844,7 @@ export class Session {
       status,
       reason: reason ?? undefined,
       clips: summary?.clipsSaved ?? 0,
-      tracklost: (summary?.trackingLostPct ?? 0).toFixed(1),
+      tracklost: String(Math.round((summary?.trackingLostMs ?? 0) / 1000)),
       storesec: Math.round((summary?.storeMs ?? 0) / 1000),
       replays: this.log.events.filter((event) => event.type === 'tutorial_video_replay').length,
       tutok: summary?.tutok ? 1 : 0,
@@ -1828,7 +1859,7 @@ export class Session {
       jointfx: summary?.jointEffectsN ?? 0,
       emoji: summary?.emojiSent ?? 0,
       room: this.inbound.room ?? undefined,
-      seat: this.liveRole ?? undefined,
+      seat: this.liveRole ?? this.link?.currentRole ?? undefined,
       partnerpid: this.partnerPid ?? undefined,
       buy: this.cartResult ? (this.cartResult.decision === 'buy' ? 1 : 0) : undefined,
       buyqty: this.cartResult?.decision === 'buy' ? this.cartResult.totals.units : 0,
@@ -3220,7 +3251,7 @@ function readLastLog(): Record<string, unknown> | null {
 function publicSummary(summary: SummaryNumbers, events: number): Record<string, number | boolean> {
   return {
     clips: summary.clipsSaved,
-    tracklost: summary.trackingLostPct,
+    tracklost: Math.round(summary.trackingLostMs / 1000),
     storems: summary.storeMs,
     tutok: summary.tutok ? 1 : 0,
     events,

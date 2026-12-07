@@ -178,6 +178,7 @@ export const ZH: Record<string, string> = {
   'Join room': '加入房間',
   'That code does not look right. Room codes are 4 to 12 letters or numbers.': '代碼格式不對。房間代碼是 4 到 12 個英文字母或數字。',
   'That is already your room. Send the link above to your partner.': '這就是你目前的房間，請把上方連結傳給同伴。',
+  'Waiting for your partner to join. The store opens when you are both here.': '正在等同伴加入，兩個人都到了，商店才會開始。',
   'Copy link': '複製連結',
   Copied: '已複製',
   'Select the link and copy it': '請選取連結後複製',
