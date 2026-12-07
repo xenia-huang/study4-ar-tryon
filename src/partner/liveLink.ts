@@ -1,5 +1,6 @@
 import type { GestureName } from '../types';
 import type { EffectName } from '../types';
+import { formatAudioStats, readAudioStats, type AudioStatFields } from './mediaStats';
 import {
   clockSample,
   hostPeerId,
@@ -35,6 +36,8 @@ export interface LiveLinkOptions {
   onEffect: (name: EffectName, playAt: number, psc?: SharedEffectPsc) => void;
   onCancel?: (name: EffectName) => void;
   onFinished?: () => void;
+  /** Do not offer or answer until the microphone track is on the stream. */
+  requireAudio?: boolean;
   onLog: (event: { type: string; actor?: 'system' | 'partner' } & Record<string, unknown>) => void;
 }
 
@@ -431,10 +434,11 @@ export class LiveLink {
   }
 
   private answerIncoming(call: import('peerjs').MediaConnection): void {
-    if (!this.localStream || this.localStream.getTracks().length === 0) return;
+    const stream = this.localStream;
+    if (!this.streamReady(stream)) return;
     const firstAnswer = !this.sentLocal || this.pendingIncoming === call;
     try {
-      call.answer(this.localStream);
+      call.answer(stream);
     } catch {
       /* Already answered. The tracks were included the first time. */
     }
@@ -445,21 +449,27 @@ export class LiveLink {
     if (firstAnswer) this.hookMedia(call, false);
   }
 
-  /** Put the current microphone on the open call. replaceTrack keeps the partner's playback path. */
+  private liveAudioTracks(stream: MediaStream | null): MediaStreamTrack[] {
+    return stream?.getAudioTracks().filter((track) => track.readyState === 'live') ?? [];
+  }
+
+  /** The offer and the answer both wait until the microphone is actually in the stream. */
+  private streamReady(stream: MediaStream | null): stream is MediaStream {
+    if (!stream || stream.getTracks().length === 0) return false;
+    if (this.opts.requireAudio && this.liveAudioTracks(stream).length === 0) return false;
+    return true;
+  }
+
+  /**
+   * Swap the microphone on an open sender. Adding a track after the offer does not renegotiate,
+   * so a missing audio sender is left alone and reported in the stats instead.
+   */
   private replaceOutgoingAudio(stream: MediaStream): void {
-    const audio = stream.getAudioTracks().find((track) => track.readyState === 'live') ?? null;
+    const audio = this.liveAudioTracks(stream)[0] ?? null;
     const pc = this.activeCall?.peerConnection;
     if (!pc || pc.connectionState === 'closed' || !audio) return;
     const sender = pc.getSenders().find((item) => item.track?.kind === 'audio');
-    if (sender) {
-      if (sender.track !== audio) void sender.replaceTrack(audio).catch(() => undefined);
-      return;
-    }
-    try {
-      pc.addTrack(audio, stream);
-    } catch {
-      /* The offer was already sealed without an audio slot. */
-    }
+    if (sender && sender.track !== audio) void sender.replaceTrack(audio).catch(() => undefined);
   }
 
   private placeCall(peer: import('peerjs').Peer, target: string): void {
@@ -468,13 +478,21 @@ export class LiveLink {
       this.answerIncoming(this.pendingIncoming);
       return;
     }
-    if (!this.localStream || this.localStream.getTracks().length === 0 || this.sentLocal || this.placing) return;
+    if (!this.streamReady(this.localStream) || this.sentLocal || this.placing) return;
     if (this.activeCall) return;
     this.placing = true;
     this.sentLocal = true;
-    const call = peer.call(target, this.localStream);
+    const call = peer.call(target, this.localStream!);
     this.activeCall = call;
     this.hookMedia(call, true);
+  }
+
+  /** Latest audio stats for the debug panel. Null until the media connection exists. */
+  async mediaReport(): Promise<{ fields: AudioStatFields; line: string } | null> {
+    const pc = this.activeCall?.peerConnection;
+    if (!pc) return null;
+    const fields = await readAudioStats(pc, this.liveAudioTracks(this.localStream).length);
+    return { fields, line: formatAudioStats(fields) };
   }
 
   private hookMedia(call: import('peerjs').MediaConnection, initiator: boolean): void {
