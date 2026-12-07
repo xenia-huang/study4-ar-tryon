@@ -275,6 +275,27 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .speaking { color: #1f7a45; font-weight: 800; font-size: 13px; }
 .speaking[hidden] { display: none !important; }
+.partner-voice {
+  border: 0;
+  border-radius: 999px;
+  background: #1f6b4a;
+  color: white;
+  font-weight: 750;
+  min-height: 36px;
+  padding: 6px 12px;
+  margin: 4px 0;
+}
+.voice-check { display: grid; gap: 8px; text-align: left; background: white; border-radius: 14px; padding: 12px; }
+.level-track { height: 16px; border-radius: 999px; background: #efe6da; overflow: hidden; }
+.level-track i { display: block; height: 100%; width: 0%; background: #1f7a45; border-radius: inherit; }
+audio.partner-audio {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  width: 220px;
+  height: 36px;
+  z-index: 30;
+}
 .live-status { font-size: 13px; font-weight: 750; }
 .live-link { font-size: 12px; word-break: break-all; user-select: all; }
 .live-room { font-size: 13px; }

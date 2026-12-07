@@ -316,7 +316,10 @@ export class LiveLink {
           this.answerIncoming(this.pendingIncoming);
           return;
         }
-        if (stream && this.partnerId) this.placeCall(peer, this.partnerId);
+        // The call may already be up with a canvas picture and no microphone. Swap the mic in
+        // rather than opening a second call, which drops the direction that was already working.
+        if (this.activeCall && stream) this.replaceOutgoingAudio(stream);
+        if (stream && this.partnerId && !this.activeCall) this.placeCall(peer, this.partnerId);
       },
       close: () => undefined,
     };
@@ -440,6 +443,23 @@ export class LiveLink {
     this.activeCall = call;
     // Hook after answer so the peer connection exists and the partner's channel is listened to.
     if (firstAnswer) this.hookMedia(call, false);
+  }
+
+  /** Put the current microphone on the open call. replaceTrack keeps the partner's playback path. */
+  private replaceOutgoingAudio(stream: MediaStream): void {
+    const audio = stream.getAudioTracks().find((track) => track.readyState === 'live') ?? null;
+    const pc = this.activeCall?.peerConnection;
+    if (!pc || pc.connectionState === 'closed' || !audio) return;
+    const sender = pc.getSenders().find((item) => item.track?.kind === 'audio');
+    if (sender) {
+      if (sender.track !== audio) void sender.replaceTrack(audio).catch(() => undefined);
+      return;
+    }
+    try {
+      pc.addTrack(audio, stream);
+    } catch {
+      /* The offer was already sealed without an audio slot. */
+    }
   }
 
   private placeCall(peer: import('peerjs').Peer, target: string): void {

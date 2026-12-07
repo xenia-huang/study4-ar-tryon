@@ -195,6 +195,15 @@ export const ZH: Record<string, string> = {
   'Mic on': '麥克風開',
   'Mic off': '麥克風關',
   Speaking: '說話中',
+  'Say something — the bar should move': '說一句話，這條應該會跳動',
+  'Hear partner?': '聽得到同伴嗎？',
+  'Yes, I hear them': '聽得到',
+  'No, I hear nothing': '聽不到',
+  'Partner voice 🔊': '同伴聲音 🔊',
+  'Recorded: you can hear your partner.': '已記下：你聽得到同伴。',
+  'Recorded: you cannot hear your partner.': '已記下：你聽不到同伴。',
+  'If you are in the same room, echo cancellation can quiet the voice. It stays on. Speak close to your own phone.':
+    '如果兩支手機在同一個房間，回音消除可能把聲音消掉。這項功能會保持開啟。請靠近自己的手機說話。',
   'Swipe browses · Pinch tries on · Drag a worn item off to remove it · Left hand: glasses color · Right hand: hat color · Both hands light':
     '揮手瀏覽 · 捏起試戴 · 把戴著的商品拖走即可移除 · 左手：墨鏡顏色 · 右手：帽子顏色 · 雙手：燈光',
   'Try on': '試戴',
