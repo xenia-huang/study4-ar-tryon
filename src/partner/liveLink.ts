@@ -93,6 +93,15 @@ export class LiveLink {
     return this.role;
   }
 
+  /**
+   * True once the partner's media is up. Local test rooms have no media connection;
+   * there, being connected is enough for the mic-check "Hear partner?" step.
+   */
+  get mediaUp(): boolean {
+    if (!this.connected) return false;
+    return this.opts.signal === 'local' || this.mediaReady;
+  }
+
   get clockOffset(): number {
     return this.offset;
   }
@@ -100,14 +109,23 @@ export class LiveLink {
   start(): void {
     if (this.stopped || this.bus) return;
     this.opts.onStatus({ state: 'connecting' });
+    window.addEventListener('pagehide', this.onPageHide);
     if (this.opts.signal === 'local') this.startLocal();
     else void this.startPeer();
   }
 
+  private onPageHide = (): void => {
+    // A reload must tell the partner immediately, and free the host id so the new page can take the room.
+    try { this.bus?.send({ type: 'bye' }, this.partnerId || null); } catch { /* Already closed. */ }
+    try { this.peerRef?.destroy(); } catch { /* Already destroyed. */ }
+  };
+
   stop(): void {
     this.stopped = true;
+    window.removeEventListener('pagehide', this.onPageHide);
     window.clearInterval(this.pingTimer);
     window.clearTimeout(this.retryTimer);
+    if (this.probe) window.clearTimeout(this.probe.timer);
     try {
       this.bus?.send({ type: 'bye' }, this.partnerId || null);
     } catch {
@@ -270,6 +288,8 @@ export class LiveLink {
         sdpSemantics: 'unified-plan',
       },
     };
+    // The room id is the host's peer id. A guest gets a random id from PeerJS.
+    // The participant code (pid) is never a peer id: two laptops often share one pid.
     let peer = new Peer(hostId, options);
     const first = await peerResult(peer);
     if (this.stopped) {
@@ -329,7 +349,12 @@ export class LiveLink {
     peer.on('connection', (conn) => this.takeConnection(conn));
     peer.on('call', (call) => {
       this.notePartner(call.peer);
-      // One call carries both microphones. A later call replaces it, and the joiner then loses the host's voice.
+      // A reload opens a new call. Drop the old one once its connection is dead, then answer the new one.
+      if (this.activeCall && this.activeCall !== call && this.callIsDead(this.activeCall)) {
+        try { this.activeCall.close(); } catch { /* Already closed. */ }
+        this.activeCall = null;
+        this.sentLocal = false;
+      }
       if (this.activeCall && this.activeCall !== call) {
         try { call.close(); } catch { /* The open call already has both microphones. */ }
         return;
@@ -357,43 +382,122 @@ export class LiveLink {
 
   /** When we last heard anything from the partner (Date.now()). Pings arrive every 2 s once connected. */
   private lastHeard = 0;
+  /** A second peer is waiting while we check that the current one is still there (they may have reloaded). */
+  private probe: { id: number; timer: number; reject: () => void } | null = null;
 
   /** The current partner has gone quiet (closed the tab, reloaded): a newcomer may take the seat. */
   private partnerQuiet(): boolean {
-    return Date.now() - this.lastHeard > 6000;
+    return Date.now() - this.lastHeard > 4500;
   }
 
-  /** Forget a partner that left without saying goodbye, so the person who reloads can rejoin the room. */
-  private releaseGhost(nextPeer: string): void {
-    this.opts.onLog({ type: 'peer_replaced', actor: 'system', partner_mode: 'live', room: this.opts.room, from: this.partnerId, to: nextPeer });
-    try {
-      this.partnerConnection?.close();
-    } catch {
-      /* Already gone. */
-    }
-    this.partnerConnection = null;
-    this.rawChannel = null;
-    this.dataReady = false;
-    this.mediaReady = false;
-    this.connected = false;
+  private partnerSeemsHere(): boolean {
+    const conn = this.partnerConnection;
+    if (this.opts.signal !== 'local' && conn && !conn.open) return false;
+    const ice = this.activeCall?.peerConnection?.iceConnectionState;
+    if (ice === 'disconnected' || ice === 'failed' || ice === 'closed') return false;
+    if (this.partnerQuiet()) return false;
+    return this.connected || this.dataReady;
+  }
+
+  /** The person we were talking to left. Free the seat and be ready for them to rejoin the same room. */
+  private partnerLeft(): void {
+    if (this.stopped) return;
+    const was = this.connected || this.sawPartner;
+    try { this.activeCall?.close(); } catch { /* Already closed. */ }
+    this.activeCall = null;
+    this.pendingIncoming = null;
     this.sentLocal = false;
     this.placing = false;
+    this.mediaReady = false;
+    this.dataReady = false;
+    this.connected = false;
+    this.diagnostics.data = false;
+    this.diagnostics.media = false;
     this.gotPartnerId = false;
+    const previous = this.partnerConnection;
+    this.partnerConnection = null;
+    this.rawChannel = null;
+    try { previous?.close(); } catch { /* Already closed. */ }
     this.remoteStream = null;
-    this.partnerId = nextPeer;
     this.opts.onRemoteStream(null);
+    this.lastHeard = 0;
+    if (was) this.opts.onLog({ type: 'peer_disconnect', actor: 'system', partner_mode: 'live', room: this.opts.room });
+    if (this.role === 'guest') {
+      this.partnerId = hostPeerId(this.opts.room);
+      this.opts.onStatus({ state: 'reconnecting' });
+      this.scheduleRetry();
+    } else {
+      this.partnerId = '';
+      this.sawPartner = false;
+      this.opts.onStatus(this.opts.signal === 'local'
+        ? { state: 'waiting', link: this.opts.shareLink }
+        : { state: 'reconnecting' });
+    }
+  }
+
+  /**
+   * A different peer wants in. Ping the current one. If they do not answer, they reloaded,
+   * so take the new connection and call again. If they answer, the room is still full.
+   */
+  private challengePartner(accept: () => void, reject: () => void): void {
+    if (this.probe) {
+      reject();
+      return;
+    }
+    const id = ++this.pingId;
+    const heard = this.lastHeard;
+    this.send({ type: 'ping', id, t0: Date.now() });
+    this.probe = {
+      id,
+      reject,
+      timer: window.setTimeout(() => {
+        this.probe = null;
+        if (this.lastHeard !== heard) {
+          reject();
+          return;
+        }
+        this.partnerLeft();
+        accept();
+      }, 1500),
+    };
+  }
+
+  private notePong(id: number): void {
+    if (!this.probe || this.probe.id !== id) return;
+    window.clearTimeout(this.probe.timer);
+    const reject = this.probe.reject;
+    this.probe = null;
+    reject();
+  }
+
+  private callIsDead(call: import('peerjs').MediaConnection): boolean {
+    const ice = call.peerConnection?.iceConnectionState;
+    return !call.peerConnection || ice === 'closed' || ice === 'failed' || ice === 'disconnected';
   }
 
   private takeConnection(conn: import('peerjs').DataConnection): void {
-    if (this.dataReady && this.partnerConnection && conn.peer !== this.partnerId && this.partnerQuiet()) this.releaseGhost(conn.peer);
-    if (this.dataReady && this.partnerConnection && conn.peer !== this.partnerId) {
-      conn.on('open', () => {
-        conn.send({ type: 'full' } satisfies LiveWire);
-        conn.close();
-      });
-      this.opts.onLog({ type: 'peer_full', actor: 'system', partner_mode: 'live', room: this.opts.room });
+    if (this.partnerConnection && this.dataReady && conn.peer !== this.partnerId && this.partnerSeemsHere()) {
+      this.challengePartner(
+        () => this.acceptConnection(conn),
+        () => {
+          const refuse = () => {
+            try {
+              conn.send({ type: 'full' } satisfies LiveWire);
+              conn.close();
+            } catch { /* Already gone. */ }
+          };
+          if (conn.open) refuse();
+          else conn.on('open', refuse);
+          this.opts.onLog({ type: 'peer_full', actor: 'system', partner_mode: 'live', room: this.opts.room });
+        },
+      );
       return;
     }
+    if (this.partnerConnection && conn.peer !== this.partnerId) this.partnerLeft();
+    this.acceptConnection(conn);
+  }
+
+  private acceptConnection(conn: import('peerjs').DataConnection): void {
     this.notePartner(conn.peer);
     this.partnerConnection = conn;
     const open = () => {
@@ -411,13 +515,7 @@ export class LiveLink {
     });
     conn.on('close', () => {
       if (this.partnerConnection !== conn) return;
-      this.partnerConnection = null;
-      if (this.rawChannel?.readyState !== 'open') {
-        this.dataReady = false;
-        this.diagnostics.data = false;
-        this.refresh();
-        this.scheduleRetry();
-      }
+      this.partnerLeft();
     });
   }
 
@@ -613,15 +711,18 @@ export class LiveLink {
     this.counts.lastReceived = body.type;
     if (body.type === 'hello') {
       if (this.role !== 'host') return;
-      if (this.connected && this.partnerId && this.partnerId !== from) {
-        this.bus?.send({ type: 'full' }, from);
-        this.opts.onLog({ type: 'peer_full', actor: 'system', partner_mode: 'live', room: this.opts.room });
+      if (this.connected && this.partnerId && this.partnerId !== from && this.partnerSeemsHere()) {
+        this.challengePartner(
+          () => this.welcomePeer(from),
+          () => {
+            this.bus?.send({ type: 'full' }, from);
+            this.opts.onLog({ type: 'peer_full', actor: 'system', partner_mode: 'live', room: this.opts.room });
+          },
+        );
         return;
       }
-      this.partnerId = from;
-      this.bus?.send({ type: 'welcome' }, from);
-      this.dataReady = true;
-      this.markConnected();
+      if (this.partnerId && this.partnerId !== from) this.partnerLeft();
+      this.welcomePeer(from);
       return;
     }
     if (body.type === 'id') {
@@ -647,14 +748,15 @@ export class LiveLink {
       window.setTimeout(() => {
         if (this.stopped || this.connected) return;
         this.dataReady = false;
+        this.sentLocal = false;
         this.partnerConnection = null;
         this.ensureData();
-      }, 4000);
+      }, 1200);
       this.opts.onLog({ type: 'peer_full', actor: 'system', partner_mode: 'live', room: this.opts.room });
       return;
     }
     if (body.type === 'bye') {
-      this.onDrop();
+      this.partnerLeft();
       return;
     }
     if (body.type === 'ping') {
@@ -662,6 +764,7 @@ export class LiveLink {
       return;
     }
     if (body.type === 'pong') {
+      this.notePong(body.id);
       const sample = clockSample(body.t0, body.t1, body.t2, Date.now());
       this.offset = sample.offset;
       this.diagnostics.offset = this.offset;
@@ -709,6 +812,14 @@ export class LiveLink {
     if (body.type === 'finished') this.opts.onFinished?.();
   }
 
+  private welcomePeer(from: string): void {
+    this.partnerId = from;
+    this.sawPartner = true;
+    this.bus?.send({ type: 'welcome' }, from);
+    this.dataReady = true;
+    this.markConnected();
+  }
+
   private markConnected(): void {
     if (!this.role) return;
     const both = this.opts.signal === 'local' || (this.dataReady && this.mediaReady);
@@ -736,30 +847,6 @@ export class LiveLink {
       if (this.connected && !this.gotPartnerId) this.sendAny({ type: 'id', pid: this.opts.pid, reply: false }, this.partnerId);
     }, 2000);
     this.send({ type: 'ping', id: ++this.pingId, t0: Date.now() });
-  }
-
-  private onDrop(): void {
-    if (this.stopped) return;
-    const was = this.connected || this.sawPartner;
-    this.connected = false;
-    this.dataReady = false;
-    this.mediaReady = false;
-    this.sentLocal = false;
-    this.placing = false;
-    this.diagnostics.data = false;
-    this.diagnostics.media = false;
-    this.partnerId = '';
-    this.sawPartner = false;
-    window.clearInterval(this.pingTimer);
-    this.remoteStream = null;
-    this.opts.onRemoteStream(null);
-    if (was) {
-      this.opts.onLog({ type: 'peer_disconnect', actor: 'system', partner_mode: 'live', room: this.opts.room });
-      this.opts.onStatus({ state: 'reconnecting' });
-    }
-    if (this.role === 'host' && this.opts.signal === 'local') {
-      this.opts.onStatus({ state: 'waiting', link: this.opts.shareLink });
-    } else this.scheduleRetry();
   }
 
   private fail(message: string): void {

@@ -308,7 +308,15 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 .mic-pick select { flex: 1; min-width: 0; font: inherit; font-weight: 600; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.2); padding: 4px 8px; background: white; }
 .partner.pip .mic-pick { margin-top: 4px; font-size: 11px; }
 [data-meter-state].is-suspended { color: #a85b24; font-weight: 750; }
+.mic-silent { color: #8a3b32; font-weight: 800; background: #fff1ee; border-radius: 12px; padding: 8px 10px; }
+[data-hear-block] { display: grid; gap: 8px; }
+[data-hear-block][hidden] { display: none !important; }
+.level-row { display: flex; gap: 10px; }
+.level-col { flex: 1; display: grid; gap: 4px; font-size: 12px; font-weight: 750; }
 .level-track { height: 16px; border-radius: 999px; background: #efe6da; overflow: hidden; }
+.room-code { font-size: 28px; font-weight: 800; letter-spacing: 0.04em; }
+.room-code .zh { display: block; font-size: 0.55em; letter-spacing: 0; font-weight: 700; }
+.partner-line { font-size: 16px; font-weight: 750; }
 .level-track i { display: block; height: 100%; width: 0%; background: #1f7a45; border-radius: inherit; }
 audio.partner-audio {
   position: fixed;

@@ -1312,8 +1312,119 @@ test('the mic-check meter runs on the allow click and lists microphones', async 
     return hook?.events().filter((event) => event.type === 'mic_device') ?? [];
   });
   expect(logged.some((event) => event.audioContext === 'running' && event.autoGainControl === true && event.readyState === 'live' && event.enabled === true && typeof event.label === 'string')).toBe(true);
+  await expect(page.locator('[data-mic-silent]')).toBeHidden();
   await context.close();
   await browser.close();
+});
+
+function writeSilentWav(path: string): void {
+  const sampleRate = 48000;
+  const count = sampleRate;
+  const data = Buffer.alloc(44 + count * 2);
+  data.write('RIFF', 0);
+  data.writeUInt32LE(36 + count * 2, 4);
+  data.write('WAVE', 8);
+  data.write('fmt ', 12);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(sampleRate, 24);
+  data.writeUInt32LE(sampleRate * 2, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write('data', 36);
+  data.writeUInt32LE(count * 2, 40);
+  writeFileSync(path, data);
+}
+
+async function reachMicCheck(page: Page): Promise<void> {
+  await page.locator('#allow').click();
+  await expect(page.locator('#webcam-next')).toBeEnabled();
+  await page.locator('#webcam-next').click();
+  await page.locator('[data-tutorial-video]').evaluate((node) => {
+    if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+  });
+  await page.locator('#tutorial-video-next').click();
+}
+
+test('the mic check names the room and waits 20s before the same-code hint', async ({ page }) => {
+  test.setTimeout(40000);
+  await page.clock.install();
+  await page.setViewportSize({ width: 1366, height: 720 });
+  await page.goto(url({ pid: 'hint-host', cond: 'JH', partner: 'live', room: '5f6z6k', signal: 'local', seat: 'host', audio: 'on', storeMs: '300000' }));
+  await reachMicCheck(page);
+  await expect(page.locator('[data-partner-line]')).toContainText('Partner: not connected');
+  await expect(page.locator('[data-room-code]')).toContainText('Room 5f6z6k');
+  await expect(page.locator('[data-hear-block]')).toBeHidden();
+  await expect(page.locator('[data-room-hint]')).toBeHidden();
+  await page.clock.fastForward(20000);
+  await expect(page.locator('[data-room-hint]')).toContainText('same room code');
+});
+
+test('a silent microphone asks you to choose another one', async () => {
+  test.setTimeout(60000);
+  const tone = '/tmp/study4-silence.wav';
+  writeSilentWav(tone);
+  const browser = await chromium.launch({
+    args: [
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      `--use-file-for-fake-audio-capture=${tone}`,
+    ],
+  });
+  const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1366, height: 720 });
+  await page.goto(url({ pid: 'silent-mic', cond: 'JH', partner: 'live', room: 'silroom1', sim: '0', audio: 'on', debug: '1', storeMs: '300000' }));
+  await page.locator('#allow').click();
+  await expect(page.locator('#webcam-next')).toBeEnabled({ timeout: 20000 });
+  await page.locator('#webcam-next').click();
+  await page.locator('[data-tutorial-video]').evaluate((node) => {
+    if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+  });
+  await page.locator('#tutorial-video-next').click();
+  await expect(page.locator('[data-meter-state]')).toContainText('running');
+  await expect(page.locator('[data-mic-silent]')).toBeHidden();
+  await expect(page.locator('[data-mic-silent]')).toContainText('Your microphone is silent', { timeout: 8000 });
+  await expect(page.locator('[data-hear-block]')).toBeHidden();
+  await context.close();
+  await browser.close();
+});
+
+test('a reloaded partner is accepted again and Hear partner waits until connected', async ({ browser }) => {
+  const context = await browser.newContext();
+  const host = await context.newPage();
+  const guest = await context.newPage();
+  await host.setViewportSize({ width: 1366, height: 720 });
+  await guest.setViewportSize({ width: 1366, height: 720 });
+  const shared = { cond: 'JH', partner: 'live', room: 'rejoin1', signal: 'local', audio: 'on', storeMs: '300000' };
+  await host.goto(url({ ...shared, pid: 're-host', seat: 'host' }));
+  await reachMicCheck(host);
+  await expect(host.locator('[data-partner-line]')).toContainText('Partner: not connected');
+  await expect(host.locator('[data-room-code]')).toContainText('Room rejoin1');
+  await expect(host.locator('[data-hear-block]')).toBeHidden();
+  await expect(host.locator('[data-remote-meter]')).toBeHidden();
+  await guest.goto(url({ ...shared, pid: 're-host', seat: 'guest' }));
+  await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await expect(guest.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await expect(host.locator('[data-partner-line]')).toContainText('Partner: connected');
+  await expect(host.locator('[data-hear-block]')).toBeVisible();
+  await expect(host.locator('[data-remote-meter]')).toBeVisible();
+  await guest.reload();
+  await guest.locator('#allow').click();
+  await expect(guest.locator('#webcam-next')).toBeEnabled();
+  await guest.locator('#webcam-next').click();
+  await guest.locator('[data-tutorial-video]').evaluate((node) => {
+    if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+  });
+  await guest.locator('#tutorial-video-next').click();
+  await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await expect(guest.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await expect(guest.locator('[data-partner-line]')).toContainText('Partner: connected');
+  await expect(guest.locator('[data-hear-block]')).toBeVisible();
+  await expect(guest.locator('[data-room-code]')).toContainText('Room rejoin1');
+  await expect(host.locator('[data-hear-block]')).toBeVisible();
+  await context.close();
 });
 
 async function rtcStat(page: Page): Promise<{ bytes: number; level: number; line: string }> {
