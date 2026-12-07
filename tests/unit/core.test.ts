@@ -128,6 +128,17 @@ describe('survey url', () => {
     expect(newParticipantCode()).toMatch(/^S4[A-HJ-NP-Z2-9]{8}$/);
   });
 
+  it('treats k= as the study key, not a shared room', () => {
+    const href = 'https://xenia-huang.github.io/study4-ar-tryon/?k=58xq5vbeut&cond=JH';
+    const first = parseInbound(href, 'hash');
+    const second = parseInbound(href, 'hash');
+    expect(first.partnerMode).toBe('live');
+    expect(first.room).toBeNull();
+    expect(second.room).toBeNull();
+    expect(first.audio).toBeNull();
+    expect(parseInbound('https://xenia-huang.github.io/study4-ar-tryon/?k=58xq5vbeut&cond=IH', 'hash').partnerMode).toBe('live');
+  });
+
   it('reads a live room from the URL', () => {
     const live = parseInbound('https://study.example/?pid=abc&cond=JH&partner=live&room=ab12cd&audio=off', 'hash');
     expect(live.partnerMode).toBe('live');
