@@ -295,8 +295,10 @@ export class LiveLink {
     peer.on('connection', (conn) => this.takeConnection(conn));
     peer.on('call', (call) => {
       this.notePartner(call.peer);
-      this.hookMedia(call, false);
+      // Answer first: PeerJS creates the RTCPeerConnection inside answer(). Hooking before that left the host with
+      // no listener for the guest's message channel, so nothing the guest sent ever arrived.
       call.answer(this.localStream ?? undefined);
+      this.hookMedia(call, false);
       if (this.localStream) this.sentLocal = true;
       if (!this.dataReady) this.ensureData();
     });
