@@ -34,6 +34,7 @@ export interface LiveLinkOptions {
   onAttempt: (name: EffectName, sent: number) => void;
   onEffect: (name: EffectName, playAt: number, psc?: SharedEffectPsc) => void;
   onCancel?: (name: EffectName) => void;
+  onFinished?: () => void;
   onLog: (event: { type: string; actor?: 'system' | 'partner' } & Record<string, unknown>) => void;
 }
 
@@ -71,6 +72,10 @@ export class LiveLink {
   private peerRef: import('peerjs').Peer | null = null;
   private partnerConnection: import('peerjs').DataConnection | null = null;
   private rawChannel: RTCDataChannel | null = null;
+  /** The one media call that carries both microphones. A second call drops the first direction. */
+  private activeCall: import('peerjs').MediaConnection | null = null;
+  /** Host called before this browser had a microphone. Answer only after the mic stream exists. */
+  private pendingIncoming: import('peerjs').MediaConnection | null = null;
   private dataReady = false;
   private mediaReady = false;
   private sawPartner = false;
@@ -144,6 +149,11 @@ export class LiveLink {
   /** `playAt` is a Date.now() value on this machine's clock. */
   sendEffect(name: EffectName, playAt: number, psc?: SharedEffectPsc): void {
     this.send(psc ? { type: 'effect', name, playAt, psc } : { type: 'effect', name, playAt });
+  }
+
+  /** Tell the partner this person pressed End, while the data channel is still open. */
+  sendFinished(): void {
+    this.send({ type: 'finished' });
   }
 
   /** Sends on whichever path is open; the BroadcastChannel bus (tests) needs the address. */
@@ -288,6 +298,10 @@ export class LiveLink {
     this.media = {
       setStream: (stream) => {
         this.localStream = stream;
+        if (this.pendingIncoming) {
+          this.answerIncoming(this.pendingIncoming);
+          return;
+        }
         if (stream && this.partnerId) this.placeCall(peer, this.partnerId);
       },
       close: () => undefined,
@@ -295,11 +309,17 @@ export class LiveLink {
     peer.on('connection', (conn) => this.takeConnection(conn));
     peer.on('call', (call) => {
       this.notePartner(call.peer);
-      // Answer first: PeerJS creates the RTCPeerConnection inside answer(). Hooking before that left the host with
-      // no listener for the guest's message channel, so nothing the guest sent ever arrived.
-      call.answer(this.localStream ?? undefined);
-      this.hookMedia(call, false);
-      if (this.localStream) this.sentLocal = true;
+      // One call carries both microphones. A later call replaces it, and the joiner then loses the host's voice.
+      if (this.activeCall && this.activeCall !== call) {
+        try { call.close(); } catch { /* The open call already has both microphones. */ }
+        return;
+      }
+      this.activeCall = call;
+      // PeerJS creates the connection inside answer(), so the channels are hooked only after answering.
+      // The host calls as soon as the joiner's browser appears, which is before Allow. Answering that
+      // call with no stream finishes it without the host's microphone ever reaching a playable element.
+      if (this.localStream && this.localStream.getTracks().length > 0) this.answerIncoming(call);
+      else this.pendingIncoming = call;
       if (!this.dataReady) this.ensureData();
     });
     peer.on('disconnected', () => {
@@ -362,12 +382,33 @@ export class LiveLink {
     this.retryTimer = window.setTimeout(() => this.ensureData(), 1200);
   }
 
+  private answerIncoming(call: import('peerjs').MediaConnection): void {
+    if (!this.localStream || this.localStream.getTracks().length === 0) return;
+    const firstAnswer = !this.sentLocal || this.pendingIncoming === call;
+    try {
+      call.answer(this.localStream);
+    } catch {
+      /* Already answered. The tracks were included the first time. */
+    }
+    this.sentLocal = true;
+    this.pendingIncoming = null;
+    this.activeCall = call;
+    // Hook after answer so the peer connection exists and the partner's channel is listened to.
+    if (firstAnswer) this.hookMedia(call, false);
+  }
+
   private placeCall(peer: import('peerjs').Peer, target: string): void {
-    // Receiving the partner's video is not enough: if our camera came on after we answered without it, call again.
-    if (!this.localStream || this.sentLocal || this.placing) return;
+    // One call in the room. If the other side already called us, answer that instead of opening another.
+    if (this.pendingIncoming) {
+      this.answerIncoming(this.pendingIncoming);
+      return;
+    }
+    if (!this.localStream || this.localStream.getTracks().length === 0 || this.sentLocal || this.placing) return;
+    if (this.activeCall) return;
     this.placing = true;
     this.sentLocal = true;
     const call = peer.call(target, this.localStream);
+    this.activeCall = call;
     this.hookMedia(call, true);
   }
 
@@ -394,14 +435,17 @@ export class LiveLink {
       this.refresh();
     });
     call.on('close', () => {
+      if (this.activeCall && this.activeCall !== call) return;
       this.placing = false;
       this.sentLocal = false;
       this.mediaReady = false;
       this.diagnostics.media = false;
+      this.activeCall = null;
+      if (this.pendingIncoming === call) this.pendingIncoming = null;
       this.remoteStream = null;
       this.opts.onRemoteStream(null);
       this.refresh();
-      if (this.partnerId && this.peerRef && this.localStream) this.placeCall(this.peerRef, this.partnerId);
+      if (!this.stopped && this.partnerId && this.peerRef && this.localStream) this.placeCall(this.peerRef, this.partnerId);
     });
   }
 
@@ -552,6 +596,7 @@ export class LiveLink {
     }
     if (body.type === 'effect') this.opts.onEffect(body.name, body.playAt, body.psc);
     if (body.type === 'cancel') this.opts.onCancel?.(body.name);
+    if (body.type === 'finished') this.opts.onFinished?.();
   }
 
   private markConnected(): void {

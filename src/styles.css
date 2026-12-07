@@ -724,7 +724,12 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .cart-cam video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
 .cart-cam video.camera { position: static; width: 100%; height: 100%; opacity: 1; }
 /* Finish button: appears after the minimum store time, bottom left, pinch or click. */
-.finish-store { position: absolute; left: 3%; bottom: 3%; z-index: 6; padding: 10px 18px; font-size: 15px; }
+.finish-store { position: absolute; left: 3%; bottom: 3%; z-index: 40; pointer-events: auto; padding: 10px 18px; font-size: 15px; }
+.partner-finished {
+  position: absolute; left: 50%; top: 18%; transform: translateX(-50%); z-index: 40;
+  background: #2b2622; color: white; font-weight: 800; border-radius: 999px; padding: 10px 16px;
+  pointer-events: none;
+}
 .finish-store .zh { display: inline; margin-left: 0.35em; }
 .finish-store.is-hover { outline: 3px solid var(--select); }
 
