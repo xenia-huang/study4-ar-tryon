@@ -1215,8 +1215,8 @@ test('a tone file is audible energy both ways, including a code-entry guest', as
   await joiner.locator('#allow').click();
   await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
   await expect(joiner.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
-  await host.locator('[data-partner-voice]').first().click();
-  await joiner.locator('[data-partner-voice]').first().click();
+  await host.locator('body').click({ position: { x: 8, y: 8 } });
+  await joiner.locator('body').click({ position: { x: 8, y: 8 } });
   const energy = { local: 0.02, remote: 0.02 };
   await expect.poll(async () => {
     const levels = await voiceLevels(joiner);
@@ -1247,4 +1247,114 @@ test('a tone file is audible energy both ways, including a code-entry guest', as
   if (videoMuted.video !== null) expect(videoMuted.video).toBe(true);
   await context.close();
   await browser.close();
+});
+
+test('the partner card has one mic and one voice button in a single row', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 720 });
+  await page.goto(url({ pid: 'card-ui', cond: 'JH', partner: 'live', room: 'cardroom1', signal: 'local', seat: 'host', audio: 'on', storeMs: '300000' }));
+  const guest = await page.context().newPage();
+  await guest.setViewportSize({ width: 1366, height: 720 });
+  await guest.goto(url({ pid: 'card-guest', cond: 'JH', partner: 'live', room: 'cardroom1', signal: 'local', seat: 'guest', audio: 'on', storeMs: '300000' }));
+  await expect(page.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await reachStore(page);
+  const layout = await page.evaluate(() => {
+    const card = document.querySelector('.partner.pip');
+    const mic = card?.querySelector('[data-mic]');
+    const voice = card?.querySelector('[data-partner-voice]');
+    const hats = document.querySelector('.float-side.right');
+    if (!(mic instanceof HTMLElement) || !(voice instanceof HTMLElement) || !(hats instanceof HTMLElement)) return null;
+    const micBox = mic.getBoundingClientRect();
+    const voiceBox = voice.getBoundingClientRect();
+    const hatBox = hats.getBoundingClientRect();
+    const hits = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    return {
+      voices: card?.querySelectorAll('[data-partner-voice]').length ?? 0,
+      mics: card?.querySelectorAll('[data-mic]').length ?? 0,
+      sameRow: Math.abs(micBox.top - voiceBox.top) < 6 && Math.abs(micBox.height - voiceBox.height) < 8,
+      micHitsHats: hits(micBox, hatBox),
+      voiceHitsHats: hits(voiceBox, hatBox),
+    };
+  });
+  expect(layout).toEqual({ voices: 1, mics: 1, sameRow: true, micHitsHats: false, voiceHitsHats: false });
+  await page.locator('.partner.pip').screenshot({ path: `${shots}/partner-card-voice.png` });
+  await guest.close();
+});
+
+async function rtcStat(page: Page): Promise<{ bytes: number; level: number; line: string }> {
+  return page.locator('[data-debug-rtc]').evaluate((node) => ({
+    bytes: Number((node as HTMLElement).dataset.bytesReceived || '0'),
+    level: Number((node as HTMLElement).dataset.audioLevel || '0'),
+    line: node.textContent || '',
+  }));
+}
+
+async function expectInboundAudio(page: Page): Promise<void> {
+  await expect.poll(async () => {
+    const stat = await rtcStat(page);
+    return stat.bytes > 0 && stat.level > 0 && /m=audio 1/.test(stat.line) && /sendrecv/.test(stat.line);
+  }, { timeout: 20000 }).toBe(true);
+}
+
+test('inbound audio stats are live for URL join and code join, JH and JL', async () => {
+  test.setTimeout(240000);
+  const tone = '/tmp/study4-tone.wav';
+  writeToneWav(tone);
+  const cases = [
+    { cond: 'JH', join: 'url' },
+    { cond: 'JH', join: 'code' },
+    { cond: 'JL', join: 'url' },
+    { cond: 'JL', join: 'code' },
+  ] as const;
+  for (const [index, item] of cases.entries()) {
+    const browser = await chromium.launch({
+      args: [
+        '--use-fake-device-for-media-stream',
+        '--use-fake-ui-for-media-stream',
+        `--use-file-for-fake-audio-capture=${tone}`,
+      ],
+    });
+    const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
+    const host = await context.newPage();
+    const guest = await context.newPage();
+    const room = `st${index}${item.cond.toLowerCase()}`;
+    const shared = { cond: item.cond, partner: 'live', sim: '0', audio: 'on', debug: '1', storeMs: '180000' };
+    await host.goto(url({ ...shared, pid: `stat-host-${item.cond}-${item.join}`, room }));
+    await host.locator('#allow').click();
+    if (item.join === 'url') {
+      await guest.goto(url({ ...shared, pid: `stat-guest-${item.cond}-${item.join}`, room }));
+    } else {
+      await guest.goto(url({ ...shared, pid: `stat-guest-${item.cond}-${item.join}` }));
+      await guest.locator('#room-input').fill(room);
+      await Promise.all([guest.waitForURL(new RegExp(`room=${room}`)), guest.locator('#join-room').click()]);
+    }
+    await guest.locator('#allow').click();
+    await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
+    await expect(guest.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
+    const preview = await host.evaluate(() => {
+      const el = document.querySelector('video.camera');
+      return el instanceof HTMLVideoElement && el.srcObject instanceof MediaStream ? el.srcObject.getAudioTracks().length : -1;
+    });
+    expect(preview).toBe(0);
+    await expectInboundAudio(host);
+    await expectInboundAudio(guest);
+    if (item.cond === 'JH' && item.join === 'code') {
+      await expect(host.locator('#webcam-next')).toBeEnabled({ timeout: 20000 });
+      await host.locator('#webcam-next').click();
+      await host.locator('[data-tutorial-video]').evaluate((node) => {
+        if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+      });
+      await host.locator('#tutorial-video-next').click();
+      await host.locator('[data-hear-partner="yes"]').click();
+      await host.locator('#enter-store').click();
+      await expect(host.locator('.partner.pip [data-partner-voice]')).toHaveCount(1);
+      await expect(host.locator('.partner.pip [data-mic]')).toHaveCount(1);
+      await host.locator('[data-mic]').click();
+      await expect.poll(async () => /sender \S+ \S+ disabled/.test((await rtcStat(host)).line), { timeout: 8000 }).toBe(true);
+      await host.locator('[data-mic]').click();
+      await expect.poll(async () => /sender \S+ \S+ enabled/.test((await rtcStat(host)).line), { timeout: 8000 }).toBe(true);
+      await expectInboundAudio(guest);
+    }
+    await context.close();
+    await browser.close();
+  }
 });

@@ -102,6 +102,11 @@ export class Session {
   private localMeter = new LevelMeter();
   private remoteMeter = new LevelMeter();
   private voiceTimer = 0;
+  private rtcTimer = 0;
+  private rtcLine = '';
+  private rtcBytesReceived = 0;
+  private rtcBytesSent = 0;
+  private rtcAudioLevel = 0;
   private inputLabel = 'none';
   private requestedAudio: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean } | null = null;
   private appliedAudio: { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean } = {};
@@ -216,6 +221,7 @@ export class Session {
         seat: inbound.seat,
         shareLink: this.shareLink,
         pid: this.pid,
+        requireAudio: this.liveAudio,
         onPartnerId: (partnerPid) => {
           if (this.partnerPid === partnerPid) return;
           this.partnerPid = partnerPid;
@@ -227,6 +233,7 @@ export class Session {
           if (status.state === 'connected') {
             this.publishLook();
             this.link?.sendMic(this.micOn);
+            this.startRtcWatch();
           }
           this.updatePartnerWait();
           this.paintLiveStatus();
@@ -292,7 +299,8 @@ export class Session {
       const panel = document.createElement('aside');
       panel.className = 'debug-live';
       panel.dataset.debugLive = '1';
-      panel.innerHTML = '<p data-debug-status></p><p data-debug-offset></p><p data-debug-last></p><p data-debug-audio></p><p data-debug-levels></p><p data-debug-aec></p><p data-debug-attempt></p>';
+      panel.innerHTML = '<p data-debug-status></p><p data-debug-offset></p><p data-debug-last></p><p data-debug-audio></p><p data-debug-levels></p><p data-debug-rtc></p><p data-debug-aec></p><p data-debug-attempt></p>';
+      document.body.classList.add('debug-audio');
       viewport.appendChild(panel);
     }
     if (this.inbound.researcher) {
@@ -373,6 +381,7 @@ export class Session {
     this.tracker.close();
     this.stopCamera();
     window.clearInterval(this.voiceTimer);
+    window.clearInterval(this.rtcTimer);
     this.localMeter.close();
     this.remoteMeter.close();
     window.clearInterval(this.audioWatch);
@@ -465,7 +474,10 @@ export class Session {
     else if (id === 'tutorial-video-next' && button != null && !button.disabled) this.finishVideoTutorial();
     else if (id === 'tutorial-next') this.finishTutorial();
     else if (id === 'tutorial-skip') this.finishTutorial();
-    else if (id === 'enter-store' && !this.storeDoorLocked()) this.startStore();
+    else if (id === 'enter-store' && !this.storeDoorLocked()) {
+      this.playPartnerVoice();
+      this.startStore();
+    }
     else if (button?.dataset.hearPartner === 'yes' || button?.dataset.hearPartner === 'no') this.confirmPartnerVoice(button.dataset.hearPartner === 'yes');
     else if (button?.dataset.partnerVoice != null) this.playPartnerVoice();
     else if (id === 'clip-btn') this.markClip();
@@ -614,7 +626,7 @@ export class Session {
     this.paintLiveStatus();
     this.attachPreview();
     if (!this.inbound.sim && this.video && this.stream) {
-      this.video.srcObject = this.stream;
+      this.attachCameraPreview();
       void this.video.play();
       void this.ensureTracker()
         .then(() => {
@@ -3109,7 +3121,7 @@ export class Session {
   private paintMicState(): void {
     const button = this.q('[data-mic]');
     if (button) {
-      setText(button, bi(this.micOn ? 'Mic on' : 'Mic off: pinch to turn on'));
+      setText(button, bi(this.micOn ? 'Mic on' : 'Mic off'));
       button.classList.toggle('is-off', !this.micOn);
     }
     const partner = this.q('[data-partner-mic]');
@@ -3118,13 +3130,15 @@ export class Session {
 
   private micControl(): string {
     if (!this.liveAudio) return '';
-    return `<button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(bi(this.micOn ? 'Mic on' : 'Mic off: pinch to turn on'))}</button><button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
+    return `<div class="partner-controls"><button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(bi(this.micOn ? 'Mic on' : 'Mic off'))}</button><button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button></div><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
   }
 
   private toggleMic(): void {
     if (!this.liveAudio) return;
     this.micOn = !this.micOn;
-    this.stream?.getAudioTracks().forEach((track) => {
+    // Keep the same track on the call. enabled=false mutes it; removing it would drop m=audio.
+    const tracks = [...(this.stream?.getAudioTracks() ?? []), ...(this.outgoing?.getAudioTracks() ?? [])];
+    tracks.forEach((track) => {
       track.enabled = this.micOn;
     });
     this.link?.sendMic(this.micOn);
@@ -3153,6 +3167,24 @@ export class Session {
   private startVoiceWatch(): void {
     if (this.voiceTimer || !this.liveAudio) return;
     this.voiceTimer = window.setInterval(() => this.sampleVoice(), 100);
+  }
+
+  private startRtcWatch(): void {
+    if (this.rtcTimer || !this.link) return;
+    void this.logMediaStats();
+    this.rtcTimer = window.setInterval(() => void this.logMediaStats(), 2000);
+  }
+
+  private async logMediaStats(): Promise<void> {
+    const report = await this.link?.mediaReport();
+    if (!report || this.destroyed) return;
+    const fields = report.fields;
+    this.rtcLine = report.line;
+    this.rtcBytesReceived = fields.bytesReceived;
+    this.rtcBytesSent = fields.bytesSent;
+    this.rtcAudioLevel = fields.audioLevel;
+    this.log.push(performance.now(), { type: 'audio_stats', actor: 'system', ...fields });
+    this.paintDebug();
   }
 
   private sampleVoice(): void {
@@ -3263,8 +3295,7 @@ export class Session {
   private liveBanner(): string {
     if (!this.liveCopy) return '';
     const room = this.inbound.room ? `<p class="live-room">Room 房間 <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max 最多兩人</p>` : '';
-    const voice = this.liveAudio ? `<button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button>` : '';
-    return `<div class="live-banner"><p data-live-status></p>${room}${voice}<div class="live-share" data-live-share hidden><p class="live-link" data-live-link></p><button type="button" class="live-copy" data-copy-link="1">${esc(bi('Copy link'))}</button></div></div>`;
+    return `<div class="live-banner"><p data-live-status></p>${room}<div class="live-share" data-live-share hidden><p class="live-link" data-live-link></p><button type="button" class="live-copy" data-copy-link="1">${esc(bi('Copy link'))}</button></div></div>`;
   }
 
   private liveStatusText(): string {
@@ -3367,6 +3398,13 @@ export class Session {
       levels.dataset.remoteLevel = this.remoteMeter.level.toFixed(3);
       levels.textContent = this.levelDebugLine();
     }
+    const rtc = pick('[data-debug-rtc]');
+    if (rtc) {
+      rtc.textContent = this.rtcLine || 'RTC waiting';
+      rtc.dataset.bytesReceived = String(this.rtcBytesReceived);
+      rtc.dataset.bytesSent = String(this.rtcBytesSent);
+      rtc.dataset.audioLevel = String(this.rtcAudioLevel);
+    }
     const aec = pick('[data-debug-aec]');
     if (aec) aec.textContent = 'Same room: echo cancellation can erase a voice when both phones are together, even if the track says live and playing. Local mic level moves when this phone hears you. Remote level moves when the other phone\'s voice arrives. Echo cancellation stays on.';
     const armed = this.effectClock.attempt;
@@ -3463,14 +3501,24 @@ export class Session {
     await this.tracker.init(base, assetUrl('models/face_landmarker.task'), assetUrl('models/hand_landmarker.task'), this.config.psc.minFaceConfidence);
   }
 
+  private previewOnly: MediaStream | null = null;
+
+  /** Picture only. The microphone must not be attached to this muted video, or the call sends silence. */
+  private attachCameraPreview(): void {
+    if (!this.video || !this.stream) return;
+    const tracks = this.stream.getVideoTracks();
+    if (!this.previewOnly || this.previewOnly.getVideoTracks()[0] !== tracks[0]) this.previewOnly = new MediaStream(tracks);
+    this.video.muted = true;
+    this.video.playsInline = true;
+    if (this.video.srcObject !== this.previewOnly) this.video.srcObject = this.previewOnly;
+  }
+
   private attachPreview(): void {
     const canvas = this.canvas();
     if (canvas) this.mirror.attach(canvas);
     this.video = this.q<HTMLVideoElement>('video.camera');
     if (this.video && this.stream) {
-      this.video.muted = true;
-      this.video.playsInline = true;
-      if (this.video.srcObject !== this.stream) this.video.srcObject = this.stream;
+      this.attachCameraPreview();
       void this.video.play().catch(() => undefined);
     }
   }

@@ -275,26 +275,55 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
 }
 .speaking { color: #1f7a45; font-weight: 800; font-size: 13px; }
 .speaking[hidden] { display: none !important; }
+.partner-controls {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  align-items: stretch;
+}
+.partner-controls .mic-toggle,
+.partner-controls .partner-voice {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 40px;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.15;
+  overflow: hidden;
+}
 .partner-voice {
   border: 0;
   border-radius: 999px;
   background: #1f6b4a;
   color: white;
   font-weight: 750;
-  min-height: 36px;
-  padding: 6px 12px;
-  margin: 4px 0;
+  min-height: 34px;
+  padding: 4px 10px;
 }
 .voice-check { display: grid; gap: 8px; text-align: left; background: white; border-radius: 14px; padding: 12px; }
 .level-track { height: 16px; border-radius: 999px; background: #efe6da; overflow: hidden; }
 .level-track i { display: block; height: 100%; width: 0%; background: #1f7a45; border-radius: inherit; }
 audio.partner-audio {
   position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0.02;
+  overflow: hidden;
+  pointer-events: none;
+}
+body.debug-audio audio.partner-audio {
+  left: auto;
   right: 8px;
+  top: auto;
   bottom: 8px;
   width: 220px;
   height: 36px;
-  z-index: 30;
+  opacity: 1;
+  pointer-events: auto;
 }
 .live-status { font-size: 13px; font-weight: 750; }
 .live-link { font-size: 12px; word-break: break-all; user-select: all; }
@@ -700,7 +729,9 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .partner-top .zh, .partner.pip [data-live-status] .zh { display: inline; margin-left: 0.35em; }
 .live-banner.is-connected .live-room { display: none; }
 .is-together .partner-stage { height: 150px; }
-.partner.pip .mic-toggle { padding: 5px 12px; font-size: 13px; }
+.partner.pip .partner-controls { margin-top: 4px; }
+.partner.pip .mic-toggle,
+.partner.pip .partner-voice { padding: 4px 6px; font-size: 11px; }
 .take-survey { align-self: flex-start; padding: 12px 28px; font-size: 18px; }
 /* Joint: the hat rail is two columns wide, so it gets more room and names stay on one line. */
 .is-together .float-side.right { width: 25%; right: 2%; }
