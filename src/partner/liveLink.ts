@@ -487,6 +487,19 @@ export class LiveLink {
     this.hookMedia(call, true);
   }
 
+  /**
+   * Put a newly chosen microphone on the open call.
+   * replaceTrack keeps the existing audio section; the old track is stopped by the caller after this resolves.
+   */
+  async replaceMic(track: MediaStreamTrack): Promise<void> {
+    const video = this.localStream?.getVideoTracks() ?? [];
+    this.localStream = new MediaStream([...video, track]);
+    const sender = this.activeCall?.peerConnection?.getSenders().find((item) => item.track?.kind === 'audio');
+    if (this.pendingIncoming) this.answerIncoming(this.pendingIncoming);
+    else if (sender) await sender.replaceTrack(track);
+    else if (this.partnerId && this.peerRef && !this.activeCall) this.placeCall(this.peerRef, this.partnerId);
+  }
+
   /** Latest audio stats for the debug panel. Null until the media connection exists. */
   async mediaReport(): Promise<{ fields: AudioStatFields; line: string } | null> {
     const pc = this.activeCall?.peerConnection;

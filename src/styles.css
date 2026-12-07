@@ -303,6 +303,11 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   padding: 4px 10px;
 }
 .voice-check { display: grid; gap: 8px; text-align: left; background: white; border-radius: 14px; padding: 12px; }
+.voice-check .partner-voice { width: 100%; }
+.mic-pick { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; font-size: 12px; font-weight: 700; }
+.mic-pick select { flex: 1; min-width: 0; font: inherit; font-weight: 600; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.2); padding: 4px 8px; background: white; }
+.partner.pip .mic-pick { margin-top: 4px; font-size: 11px; }
+[data-meter-state].is-suspended { color: #a85b24; font-weight: 750; }
 .level-track { height: 16px; border-radius: 999px; background: #efe6da; overflow: hidden; }
 .level-track i { display: block; height: 100%; width: 0%; background: #1f7a45; border-radius: inherit; }
 audio.partner-audio {
@@ -728,7 +733,7 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 /* Partner window stays clear of the hat rail: one-line labels, room code only while waiting. */
 .partner-top .zh, .partner.pip [data-live-status] .zh { display: inline; margin-left: 0.35em; }
 .live-banner.is-connected .live-room { display: none; }
-.is-together .partner-stage { height: 150px; }
+.is-together .partner-stage { height: 128px; }
 .partner.pip .partner-controls { margin-top: 4px; }
 .partner.pip .mic-toggle,
 .partner.pip .partner-voice { padding: 4px 6px; font-size: 11px; }

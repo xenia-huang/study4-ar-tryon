@@ -101,6 +101,9 @@ export class Session {
   private lastTriggered: { name: EffectName; source: 'joint' | 'solo' } | null = null;
   private localMeter = new LevelMeter();
   private remoteMeter = new LevelMeter();
+  /** Created inside the Allow click and reused. A context opened after await starts suspended. */
+  private meterCtx: AudioContext | null = null;
+  private mics: MediaDeviceInfo[] = [];
   private voiceTimer = 0;
   private rtcTimer = 0;
   private rtcLine = '';
@@ -325,6 +328,7 @@ export class Session {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKey);
     stage.addEventListener('click', this.onClick);
+    stage.addEventListener('change', this.onChange);
     window.addEventListener('popstate', this.onPop);
     history.pushState({ study4: 1 }, '');
     document.title = this.config.brand.name;
@@ -384,6 +388,7 @@ export class Session {
     window.clearInterval(this.rtcTimer);
     this.localMeter.close();
     this.remoteMeter.close();
+    if (this.meterCtx && this.meterCtx.state !== 'closed') void this.meterCtx.close().catch(() => undefined);
     window.clearInterval(this.audioWatch);
     window.removeEventListener('pointerdown', this.onVoiceGesture, true);
     this.partnerAudio?.remove();
@@ -458,7 +463,14 @@ export class Session {
     run();
   };
 
+  private onChange = (event: Event): void => {
+    const select = event.target instanceof HTMLSelectElement ? event.target : null;
+    if (select?.dataset.micDevice != null) void this.switchMic(select.value);
+  };
+
   private onClick = (event: MouseEvent): void => {
+    // Resume in this click. A context created after await getUserMedia stays suspended and the bar reads zero.
+    if (this.liveAudio) this.primeMeter();
     const target = event.target as HTMLElement | null;
     if (!target) return;
     const button = target.closest('button');
@@ -565,6 +577,7 @@ export class Session {
 
   private async allowCamera(): Promise<void> {
     this.log.push(performance.now(), { type: 'consent_accept', actor: 'participant' });
+    this.primeMeter();
     this.onVoiceGesture();
     this.paintLiveStatus();
     if (this.inbound.sim) {
@@ -594,9 +607,9 @@ export class Session {
         this.log.push(performance.now(), { type: 'mic_on', actor: 'participant' });
       }
       if (this.link) this.link.setStream(this.noteOutgoing(this.outgoingStream(this.stream)));
-      this.localMeter.attach(new MediaStream(this.stream.getAudioTracks()));
-      this.localMeter.resume();
-      void this.noteInputDevice();
+      this.bindLocalMeter();
+      void this.noteInputDevice('grant');
+      void this.refreshMicList();
       this.startVoiceWatch();
       this.renderWebcam();
     } catch (error) {
@@ -880,6 +893,9 @@ export class Session {
       <div class="voice-check" data-voice-check>
         <p>${esc(bi('Say something — the bar should move'))}</p>
         <div class="level-track" data-local-meter aria-hidden="true"><i data-local-meter-fill></i></div>
+        <p data-meter-state></p>
+        ${this.micPickerHtml()}
+        <p class="note" data-mic-hint hidden></p>
         <p>${esc(bi('Hear partner?'))}</p>
         <div class="row">
           <button type="button" class="primary" data-hear-partner="yes">${esc(bi('Yes, I hear them'))}</button>
@@ -900,6 +916,10 @@ export class Session {
       </section>`);
     if (waiting) this.log.push(performance.now(), { type: 'wait_partner_start', actor: 'system' });
     else if (!locked) this.armInterstitialTimer();
+    this.primeMeter();
+    this.paintMicPicker();
+    this.paintMeterState();
+    void this.noteInputDevice('check');
   }
 
   private interstitialTimerArmed = false;
@@ -1121,6 +1141,7 @@ export class Session {
     this.attachPreview();
     this.paintIcons();
     this.paintLiveStatus();
+    this.paintMicPicker();
     window.addEventListener('study4-product-load', () => {
       if (this.phase === 'store' || this.phase === 'tutorial') this.paintIcons();
     });
@@ -3130,7 +3151,7 @@ export class Session {
 
   private micControl(): string {
     if (!this.liveAudio) return '';
-    return `<div class="partner-controls"><button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(bi(this.micOn ? 'Mic on' : 'Mic off'))}</button><button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button></div><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
+    return `<div class="partner-controls"><button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(bi(this.micOn ? 'Mic on' : 'Mic off'))}</button><button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button></div>${this.micPickerHtml()}<p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
   }
 
   private toggleMic(): void {
@@ -3159,7 +3180,7 @@ export class Session {
       return;
     }
     const onlyAudio = new MediaStream(stream.getAudioTracks());
-    this.remoteMeter.attach(onlyAudio);
+    this.remoteMeter.attach(onlyAudio, this.primeMeter(), true);
     this.remoteMeter.resume();
     this.startVoiceWatch();
   }
@@ -3192,6 +3213,7 @@ export class Session {
     const remote = this.remoteMeter.read();
     const fill = this.q<HTMLElement>('[data-local-meter-fill]');
     if (fill) fill.style.width = `${Math.min(100, Math.round((local / 0.2) * 100))}%`;
+    this.paintMeterState();
     const badge = this.q('[data-speaking]');
     if (badge) {
       const on = remote >= 0.06;
@@ -3232,7 +3254,107 @@ export class Session {
     this.updatePartnerWait();
   }
 
-  private async noteInputDevice(): Promise<void> {
+  /** Open or resume the meter context. Must run inside the click, before await. */
+  private primeMeter(): AudioContext | null {
+    if (typeof AudioContext === 'undefined') return null;
+    if (!this.meterCtx || this.meterCtx.state === 'closed') this.meterCtx = new AudioContext();
+    if (this.meterCtx.state === 'suspended') void this.meterCtx.resume().catch(() => undefined);
+    this.localMeter.prime(this.meterCtx);
+    this.remoteMeter.prime(this.meterCtx);
+    return this.meterCtx;
+  }
+
+  /** Local meter uses the original mic track. A clone of that track stays silent on Windows. */
+  private bindLocalMeter(): void {
+    const tracks = this.stream?.getAudioTracks().filter((track) => track.readyState === 'live') ?? [];
+    this.localMeter.attach(tracks.length ? new MediaStream(tracks) : null, this.primeMeter(), false);
+    this.startVoiceWatch();
+  }
+
+  private micPickerHtml(): string {
+    if (!this.liveAudio) return '';
+    return `<label class="mic-pick">${esc(bi('Microphone'))}<select data-mic-device></select></label>`;
+  }
+
+  private async refreshMicList(): Promise<void> {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      this.mics = devices.filter((device) => device.kind === 'audioinput');
+    } catch {
+      this.mics = [];
+    }
+    this.paintMicPicker();
+  }
+
+  private paintMicPicker(): void {
+    const current = this.stream?.getAudioTracks()[0]?.getSettings().deviceId ?? '';
+    const options = this.mics.length
+      ? this.mics.map((device) => `<option value="${esc(device.deviceId)}">${esc(device.label || 'Microphone')}</option>`).join('')
+      : `<option value="${esc(current)}">${esc(this.inputLabel && this.inputLabel !== 'none' ? this.inputLabel : 'Microphone')}</option>`;
+    this.shell.stage.querySelectorAll<HTMLSelectElement>('[data-mic-device]').forEach((select) => {
+      const sig = this.mics.map((device) => device.deviceId).join('|') || current;
+      if (select.dataset.sig !== sig) {
+        select.innerHTML = options;
+        select.dataset.sig = sig;
+      }
+      if (current && [...select.options].some((option) => option.value === current)) select.value = current;
+    });
+    const hint = this.q('[data-mic-hint]');
+    const silent = this.micLooksSilent(this.inputLabel);
+    if (hint) {
+      hint.hidden = !silent;
+      if (silent) setText(hint, bi('This input often stays silent. Choose your headset or built-in microphone.'));
+    }
+  }
+
+  private micLooksSilent(label: string): boolean {
+    return /stereo mix|nvidia broadcast|virtual|cable output|what u hear|loopback|vb-audio/i.test(label);
+  }
+
+  private paintMeterState(): void {
+    const node = this.q('[data-meter-state]');
+    if (!node) return;
+    const state = this.localMeter.state;
+    const text = state === 'running'
+      ? 'Meter: running'
+      : state === 'suspended'
+        ? 'Meter: suspended — tap the page'
+        : 'Meter: not started';
+    setText(node, bi(text));
+    node.classList.toggle('is-suspended', state !== 'running');
+  }
+
+  private async switchMic(deviceId: string): Promise<void> {
+    const current = this.stream?.getAudioTracks()[0];
+    if (!this.stream || !deviceId || current?.getSettings().deviceId === deviceId) return;
+    this.primeMeter();
+    let fresh: MediaStream;
+    try {
+      fresh = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+    } catch {
+      this.log.push(performance.now(), { type: 'mic_device', actor: 'participant', reason: 'switch_failed', deviceId });
+      return;
+    }
+    const track = fresh.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = this.micOn;
+    const previous = this.stream.getAudioTracks().filter((item) => item !== track);
+    await this.link?.replaceMic(track);
+    previous.forEach((item) => {
+      this.stream?.removeTrack(item);
+      item.stop();
+    });
+    if (!this.stream.getAudioTracks().includes(track)) this.stream.addTrack(track);
+    if (this.shareTrack) this.noteOutgoing(new MediaStream([this.shareTrack, track]));
+    this.bindLocalMeter();
+    await this.noteInputDevice('switch');
+    this.paintMicPicker();
+  }
+
+  private async noteInputDevice(reason: string): Promise<void> {
     const track = this.stream?.getAudioTracks()[0];
     if (!track) {
       this.inputLabel = 'none';
@@ -3256,7 +3378,24 @@ export class Session {
       }
     }
     this.inputLabel = label || 'microphone';
+    this.log.push(performance.now(), {
+      type: 'mic_device',
+      actor: 'participant',
+      reason,
+      label: this.inputLabel,
+      deviceId: settings.deviceId ?? '',
+      sampleRate: settings.sampleRate ?? null,
+      channelCount: settings.channelCount ?? null,
+      echoCancellation: flag(settings.echoCancellation) ?? null,
+      autoGainControl: flag(settings.autoGainControl) ?? null,
+      noiseSuppression: flag(settings.noiseSuppression) ?? null,
+      muted: track.muted,
+      enabled: track.enabled,
+      readyState: track.readyState,
+      audioContext: this.localMeter.state,
+    });
     this.paintDebug();
+    this.paintMicPicker();
   }
 
   /** Joint rooms: a box to type the room code a partner sent, instead of opening a new room. */
