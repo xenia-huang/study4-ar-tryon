@@ -321,7 +321,6 @@ export class LiveLink {
     this.attachPeer(peer);
     if (this.role === 'guest') {
       this.ensureData();
-      if (this.localStream) this.placeCall(peer, hostId);
     }
   }
 
@@ -363,8 +362,8 @@ export class LiveLink {
       // PeerJS creates the connection inside answer(), so the channels are hooked only after answering.
       // The host calls as soon as the joiner's browser appears, which is before Allow. Answering that
       // call with no stream finishes it without the host's microphone ever reaching a playable element.
-      if (this.localStream && this.localStream.getTracks().length > 0) this.answerIncoming(call);
-      else this.pendingIncoming = call;
+      this.pendingIncoming = call;
+      this.answerIncoming(call);
       if (!this.dataReady) this.ensureData();
     });
     peer.on('disconnected', () => {
@@ -403,9 +402,10 @@ export class LiveLink {
   private partnerLeft(): void {
     if (this.stopped) return;
     const was = this.connected || this.sawPartner;
-    try { this.activeCall?.close(); } catch { /* Already closed. */ }
+    const call = this.activeCall;
     this.activeCall = null;
     this.pendingIncoming = null;
+    try { call?.close(); } catch { /* Already closed. */ }
     this.sentLocal = false;
     this.placing = false;
     this.mediaReady = false;
@@ -501,6 +501,7 @@ export class LiveLink {
     this.notePartner(conn.peer);
     this.partnerConnection = conn;
     const open = () => {
+      if (this.partnerConnection !== conn) return;
       this.dataReady = true;
       this.diagnostics.data = true;
       this.diagnostics.path = this.diagnostics.path || 'peerjs';
@@ -571,11 +572,9 @@ export class LiveLink {
   }
 
   private placeCall(peer: import('peerjs').Peer, target: string): void {
-    // One call in the room. If the other side already called us, answer that instead of opening another.
-    if (this.pendingIncoming) {
-      this.answerIncoming(this.pendingIncoming);
-      return;
-    }
+    // Only the host offers, after accepting the guest's data connection.
+    // Simultaneous offers would leave both browsers rejecting each other's call.
+    if (this.stopped || this.role !== 'host' || !this.dataReady || target !== this.partnerId) return;
     if (!this.streamReady(this.localStream) || this.sentLocal || this.placing) return;
     if (this.activeCall) return;
     this.placing = true;
@@ -621,6 +620,7 @@ export class LiveLink {
       }
     }
     call.on('stream', (remote) => {
+      if (this.stopped || this.activeCall !== call) return;
       this.placing = false;
       this.mediaReady = true;
       this.diagnostics.media = true;
@@ -629,7 +629,7 @@ export class LiveLink {
       this.refresh();
     });
     call.on('close', () => {
-      if (this.activeCall && this.activeCall !== call) return;
+      if (this.activeCall !== call) return;
       this.placing = false;
       this.sentLocal = false;
       this.mediaReady = false;

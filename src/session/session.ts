@@ -256,6 +256,11 @@ export class Session {
           if (this.partner instanceof LivePartner) this.partner.attachStream(stream);
           this.watchPartnerAudio(stream);
           if (stream) this.ensurePartnerAudio(stream);
+          else if (this.partnerAudio) {
+            this.partnerAudio.srcObject = null;
+            this.audioState.playing = false;
+            this.audioState.blocked = false;
+          }
           this.paintPartnerFeed();
         },
         onLook: (look) => {
@@ -572,6 +577,7 @@ export class Session {
         ${this.liveBanner()}
         ${this.joinRoomBox()}
         ${sim}
+        <p data-mic-permission role="alert" hidden></p>
         <div class="row">${leave}<button type="button" class="primary" id="allow">${esc(this.config.copy.allowCamera)}</button></div>
       </section>`);
     this.paintLiveStatus();
@@ -588,6 +594,9 @@ export class Session {
       this.renderWebcam();
       return;
     }
+    const allow = this.q<HTMLButtonElement>('#allow');
+    if (allow?.disabled) return;
+    if (allow) allow.disabled = true;
     try {
       const video = { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } };
       // Echo cancellation stays on. Two phones in one room can make it erase the other person's voice.
@@ -599,10 +608,17 @@ export class Session {
         this.stream = await navigator.mediaDevices.getUserMedia({ audio, video });
       } catch (error) {
         if (!audio) throw error;
-        this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
-        this.requestedAudio = null;
-        this.micOn = false;
+        // A camera-only stream cannot start a voice call. Check the camera to
+        // distinguish a microphone problem and leave the permission button available.
+        const camera = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+        camera.getTracks().forEach((track) => track.stop());
         this.log.push(performance.now(), { type: 'mic_off', actor: 'participant', reason: 'denied' });
+        const message = this.q('[data-mic-permission]');
+        if (message) {
+          setText(message, bi('Microphone unavailable. Connect a microphone or allow microphone access in your browser, then try again.'));
+          message.hidden = false;
+        }
+        return;
       }
       this.log.push(performance.now(), { type: 'camera_granted', actor: 'system' });
       if (this.liveAudio && this.stream.getAudioTracks().length > 0 && this.micOn) {
@@ -618,6 +634,8 @@ export class Session {
       this.log.push(performance.now(), { type: 'camera_denied', actor: 'system' });
       const missing = error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'NotReadableError');
       this.renderBlocked('camera', missing ? this.config.copy.cameraMissing : this.config.copy.cameraDenied);
+    } finally {
+      if (allow) allow.disabled = false;
     }
   }
 
@@ -899,6 +917,7 @@ export class Session {
         ${partner}
         <p class="wait-partner" data-wait-partner ${waiting ? '' : 'hidden'}>${esc(bi('Waiting for your partner…'))}</p>
         ${room}
+        ${this.liveBanner(false)}
         <button type="button" class="primary" id="enter-store" ${locked ? 'disabled' : ''}>${esc(this.config.copy.enterStore)}</button>
       </section>`);
     if (waiting) this.log.push(performance.now(), { type: 'wait_partner_start', actor: 'system' });
@@ -3468,10 +3487,10 @@ export class Session {
     if (code) setText(room, `Room ${code}\n房間 ${code}`);
   }
 
-  private liveBanner(): string {
+  private liveBanner(showRoom = true): string {
     if (!this.liveCopy) return '';
-    const room = this.inbound.room ? `<p class="live-room">Room 房間 <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max 最多兩人</p>` : '';
-    return `<div class="live-banner"><p data-live-status></p>${room}<div class="live-share" data-live-share hidden><p class="live-link" data-live-link></p><button type="button" class="live-copy" data-copy-link="1">${esc(bi('Copy link'))}</button></div></div>`;
+    const room = showRoom && this.inbound.room ? `<p class="live-room">Room 房間 <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max 最多兩人</p>` : '';
+    return `<div class="live-banner"><p data-live-status></p>${room}<div class="live-share" data-live-share hidden><p>${esc(bi('Send this room link to your partner.'))}</p><p class="live-link" data-live-link></p><button type="button" class="live-copy" data-copy-link="1">${esc(bi('Copy room link'))}</button></div></div>`;
   }
 
   private liveStatusText(): string {
@@ -3492,7 +3511,7 @@ export class Session {
     } catch {
       setText(button, bi('Select the link and copy it'));
     }
-    window.setTimeout(() => { setText(button, bi('Copy link')); }, 2000);
+    window.setTimeout(() => { setText(button, bi('Copy room link')); }, 2000);
   }
 
   private paintLiveStatus(): void {
