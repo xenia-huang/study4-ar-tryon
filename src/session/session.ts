@@ -1774,7 +1774,7 @@ export class Session {
     if (!endpoint || this.inbound.sim) return;
     const lines = this.cartResult?.decision === 'buy'
       ? cartRecord(this.cart, this.config.catalog).map((line) => ({
-        itemId: line.itemId, color: line.color, qty: line.qty, unitPriceNTD: line.unitPrice,
+        itemId: line.itemId, color: line.colorId, qty: line.qty, unitPriceNTD: line.unitPrice,
         lineValueNTD: Number(line.qty) * Number(line.unitPrice),
       }))
       : [];
