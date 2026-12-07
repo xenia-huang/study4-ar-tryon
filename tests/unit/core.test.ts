@@ -418,9 +418,9 @@ describe('effect activation', () => {
     let step = stepEffect(freshEffectClock(), { participation: 'joint', now: 0, windowMs, input: { type: 'select', name: 'spotlight' } });
     step = stepEffect(step.clock, { participation: 'joint', now: 500, windowMs, input: { type: 'select', name: 'window_display', actor: 'partner' } });
     expect(step.trigger).toBeNull();
-    step = stepEffect(step.clock, { participation: 'joint', now: 2600, windowMs, input: { type: 'select', name: 'spotlight', actor: 'partner' } });
+    step = stepEffect(step.clock, { participation: 'joint', now: windowMs + 600, windowMs, input: { type: 'select', name: 'spotlight', actor: 'partner' } });
     expect(step.trigger).toBeNull();
-    expect(gestures.effectWindowMs).toBe(2000);
+    expect(gestures.effectWindowMs).toBe(4000);
   });
 });
 

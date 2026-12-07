@@ -9,7 +9,7 @@
   "raiseMargin": 0.02,
   "refractoryMs": 280,
   "basicCooldownMs": 700,
-  "effectWindowMs": 2000,
+  "effectWindowMs": 4000,
   "raiseCooldownMs": 1200,
   "swipeEnabled": false,
   "oneHandHoldMs": 450
