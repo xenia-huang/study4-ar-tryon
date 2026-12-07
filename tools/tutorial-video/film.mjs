@@ -190,10 +190,10 @@ const scenes = {
   // Joint version only: placed before the effects demo.
   async partner() {
     await ui.badge(BADGE.partner);
-    await ui.cap('Shopping with a partner?', 'You both pinch the same effect within 2 seconds to start it.', '和同伴一起逛？', '兩個人要在 2 秒內捏同一個特效，才會一起啟動。'); await wait(4500);
+    await ui.cap('Shopping with a partner?', 'You both pinch the same effect within 4 seconds to start it.', '和同伴一起逛？', '兩個人要在 4 秒內捏同一個特效，才會一起啟動。'); await wait(4500);
   },  async effects() {
     await ui.badge(BADGE.effects);
-    if (JOINT) await ui.cap('Pinch an effect together', 'You pinch an effect, your partner pinches the same one within 2 seconds.', '一起捏特效', '你捏一個特效，同伴在 2 秒內也捏同一個，特效就啟動。');
+    if (JOINT) await ui.cap('Pinch an effect together', 'You pinch an effect, your partner pinches the same one within 4 seconds.', '一起捏特效', '你捏一個特效，同伴在 4 秒內也捏同一個，特效就啟動。');
     else await ui.cap('Pinch an effect to start it', 'Pinch Spotlight, Window display or Light show at the top.', '捏特效就啟動', '在畫面上方捏一下 Spotlight、Window display 或 Light show。');
     // The hand starts at the middle of the screen and moves straight up to the effects.
     let from = [0.5, 0.45];

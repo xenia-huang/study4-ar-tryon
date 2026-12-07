@@ -721,3 +721,19 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .finish-store { position: absolute; left: 3%; bottom: 3%; z-index: 6; padding: 10px 18px; font-size: 15px; }
 .finish-store .zh { display: inline; margin-left: 0.35em; }
 .finish-store.is-hover { outline: 3px solid var(--select); }
+
+.join-room { display: grid; gap: 4px; margin: 2px 0 6px; padding: 8px 12px; border: 1px dashed rgba(0,0,0,0.25); border-radius: 12px; text-align: left; font-size: 14px; }
+.join-row { display: flex; gap: 10px; align-items: center; }
+.join-row label { flex: 1; line-height: 1.3; }
+.join-row input { flex: 0 0 200px !important; }
+.card.consent { gap: 10px; padding-top: 28px; padding-bottom: 28px; }
+.join-row input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid rgba(0,0,0,0.3); border-radius: 8px; font: inherit; text-transform: uppercase; letter-spacing: 0.08em; }
+.join-hint { font-size: 12px; opacity: 0.8; margin: 0; }
+.card.consent.wide .live-share { display: flex !important; align-items: center; gap: 12px; }
+.card.consent.wide .live-share[hidden] { display: none !important; }
+.card.consent.wide .live-link { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.consent.wide .live-copy { flex: none; }
+.card.consent.wide { gap: 8px; padding-top: 20px; padding-bottom: 20px; }
+
+.arm-banner.is-partner { font-size: 24px; padding: 12px 26px; top: 18%; box-shadow: 0 0 0 8px rgba(168, 91, 36, 0.35); animation: arm-pulse 0.9s ease-in-out infinite alternate; text-align: center; }
+@keyframes arm-pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.06); } }

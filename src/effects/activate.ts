@@ -3,7 +3,7 @@ import type { EffectName, GestureName, Participation } from '../types';
 /**
  * Effects start with a pinch on the effect option.
  * Individual: one pinch starts it.
- * Joint: both people pinch the same effect within the window (effectWindowMs, 2 s).
+ * Joint: both people pinch the same effect within the window (effectWindowMs, 4 s).
  * Raising hands never starts or confirms an effect.
  */
 export function confirmLabel(participation: Participation): string {

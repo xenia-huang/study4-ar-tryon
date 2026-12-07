@@ -10,7 +10,7 @@ import { buildSummary, Logger, type SummaryNumbers } from '../log/logger';
 import { createPartner, LivePartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
 import { isSpeaking } from '../partner/audioLevel';
 import { LiveLink, type LiveStatus } from '../partner/liveLink';
-import { remoteToLocalPerf, sharedPlayDate, type PartnerLook, type SharedEffectPsc } from '../partner/protocol';
+import { remoteToLocalPerf, sanitizeRoom, sharedPlayDate, type PartnerLook, type SharedEffectPsc } from '../partner/protocol';
 import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
 import { confirmLabel, effectTitle, freshEffectClock, stepEffect, type EffectInput, type EffectClock } from '../effects/activate';
@@ -368,6 +368,11 @@ export class Session {
   };
 
   private onKey = (event: KeyboardEvent): void => {
+    if (event.key === 'Enter' && (event.target as HTMLElement | null)?.id === 'room-input') {
+      event.preventDefault();
+      this.joinRoomFromInput();
+      return;
+    }
     // Ctrl+S (Cmd+S on a Mac) skips the tutorial video, for testing. Logged, and tutok stays 0.
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && this.phase === 'tutorial_video') {
       event.preventDefault();
@@ -405,6 +410,7 @@ export class Session {
     if (!target) return;
     const button = target.closest('button');
     const id = button?.id;
+    if (id === 'join-room') { this.joinRoomFromInput(); return; }
     if (id === 'allow') void this.allowCamera();
     else if (id === 'leave') void this.handoff('incomplete', 'abandoned');
     else if (id === 'return-blocked') void this.handoff('blocked', this.blockReason ?? 'other');
@@ -480,14 +486,16 @@ export class Session {
     this.setPhase('consent');
     const leave = this.inbound.returnUrl ? `<button type="button" class="ghost" id="leave">${esc(this.config.copy.leave)}</button>` : '';
     const sim = this.inbound.sim ? `<p class="note">${esc(bi('Simulation mode: the camera stays off.'))}</p>` : '';
+    const wide = this.plan.participation === 'joint' && this.liveCopy ? ' wide' : '';
     this.shell.stage.innerHTML = this.frame(`
-      <section class="card">
+      <section class="card consent${wide}">
         ${this.brandLockup()}
         <h1>${esc(this.config.copy.consentHeading)}</h1>
         <p>${esc(this.consentText())}</p>
         <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
         <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
         ${this.liveBanner()}
+        ${this.joinRoomBox()}
         ${sim}
         <div class="row">${leave}<button type="button" class="primary" id="allow">${esc(this.config.copy.allowCamera)}</button></div>
       </section>`);
@@ -715,7 +723,7 @@ export class Session {
       if (!done && step.gesture === 'effect') {
         text = this.plan.participation === 'individual'
           ? bi('Pinch Spotlight to start it.')
-          : bi('Pinch Spotlight. Your partner pinches it too, within two seconds.');
+          : bi('Pinch Spotlight. Your partner pinches it too, within four seconds.');
       }
       setText(body, text);
     }
@@ -2138,6 +2146,19 @@ export class Session {
     });
   }
 
+  private unmuteOnInput(video: HTMLVideoElement): void {
+    const unmute = () => {
+      window.removeEventListener('pointerdown', unmute, true);
+      window.removeEventListener('keydown', unmute, true);
+      if (!this.liveAudio) return;
+      video.muted = false;
+      void video.play().catch(() => undefined);
+      this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: true, unmutedByInput: true });
+    };
+    window.addEventListener('pointerdown', unmute, true);
+    window.addEventListener('keydown', unmute, true);
+  }
+
   private paintPartnerFeed(): void {
     const canvas = this.q<HTMLCanvasElement>('[data-partner-canvas]');
     const video = this.q<HTMLVideoElement>('[data-partner-video]');
@@ -2148,7 +2169,15 @@ export class Session {
     video.muted = !this.liveAudio;
     if (live && video.srcObject !== live) {
       video.srcObject = live;
-      void video.play().catch(() => undefined);
+      void video.play().then(() => {
+        this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: true, muted: video.muted, tracks: live.getAudioTracks().length });
+      }).catch(() => {
+        // The browser refused to start sound without a click: play muted now and turn sound on at the next click or key.
+        this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: false, blocked: true });
+        video.muted = true;
+        void video.play().catch(() => undefined);
+        this.unmuteOnInput(video);
+      });
     }
     if (!live) this.watchPartnerAudio(null);
     const local = this.phase === 'store' ? this.storeState : this.practiceState;
@@ -2446,6 +2475,7 @@ export class Session {
       const missed = !solo && !fresh && this.missedUntil > now;
       const show = (!solo && fresh && !!attempt) || missed;
       banner.hidden = !show;
+      banner.classList.toggle('is-partner', !missed && !!attempt && attempt.by === 'partner');
       const seconds = Math.round(this.config.gestures.effectWindowMs / 1000);
       if (missed) setText(banner, bi('Missed — pinch it together again'));
       else if (show && attempt) {
@@ -2874,6 +2904,36 @@ export class Session {
     }, 120);
   }
 
+  /** Joint rooms: a box to type the room code a partner sent, instead of opening a new room. */
+  private joinRoomBox(): string {
+    if (!this.liveCopy || this.plan.participation !== 'joint') return '';
+    return `<div class="join-room">
+      <div class="join-row"><label for="room-input">${esc(bi('Have a room code from your partner? Join their room:'))}</label><input id="room-input" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="Room code 房間代碼"><button type="button" class="ghost" id="join-room">${esc(bi('Join room'))}</button></div>
+      <p class="join-hint" data-join-hint hidden></p>
+    </div>`;
+  }
+
+  private joinRoomFromInput(): void {
+    const input = this.q<HTMLInputElement>('#room-input');
+    const hint = this.q('[data-join-hint]');
+    const room = sanitizeRoom(input?.value ?? '');
+    if (!room) {
+      if (hint) { hint.hidden = false; setText(hint, bi('That code does not look right. Room codes are 4 to 12 letters or numbers.')); }
+      input?.focus();
+      return;
+    }
+    if (room === this.inbound.room) {
+      if (hint) { hint.hidden = false; setText(hint, bi('That is already your room. Send the link above to your partner.')); }
+      return;
+    }
+    this.log.push(performance.now(), { type: 'room_join_typed', actor: 'participant', room });
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', room);
+    url.searchParams.set('partner', 'live');
+    url.searchParams.delete('seat');
+    window.location.replace(url.toString());
+  }
+
   private liveBanner(): string {
     if (!this.liveCopy) return '';
     const room = this.inbound.room ? `<p class="live-room">Room 房間 <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max 最多兩人</p>` : '';
@@ -2926,8 +2986,8 @@ export class Session {
   private onRemoteAttempt(name: EffectName, sent: number): void {
     if (!this.link || this.phase !== 'store') return;
     this.remoteGestureWall = sent;
-    const now = remoteToLocalPerf(sent, this.link.clockOffset);
-    this.applyEffectInput({ type: 'select', name, actor: 'partner' }, now);
+    // Match on arrival time: two computers' clocks can differ by seconds, which made a partner's pick look stale.
+    this.applyEffectInput({ type: 'select', name, actor: 'partner' }, performance.now());
   }
 
   private paintDebug(): void {
