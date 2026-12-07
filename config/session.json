@@ -21,7 +21,7 @@
   "webcamGapMs": 400,
   "handoffDelayMs": 1500,
   "surveyUrl": "",
-  "sheetsEndpoint": "",
+  "sheetsEndpoint": "https://script.google.com/macros/s/AKfycbxtz3e-HPow2m0_cL_dJceqEP9sZM7dDaS4Byp-VZP95VXuvaAiKNlRVMdLipKNnDEx3g/exec",
   "minStoreMs": 0,
   "accessKeySha256": "598e7a54d365a0e5d74e92bebb37e4abadf1b52f24534148f3a26a391be3cfdf",
   "overlayHideMs": 200,
