@@ -1040,3 +1040,91 @@ test('popular sunglasses are on the shelf and can be worn', async ({ page }) => 
   await expect(page.locator('[data-item-id="sunglass-wayfarer"]')).toContainText('Wayfarer');
   await expect(page.locator('[data-item-id="sunglass-square"]')).toContainText('Square');
 });
+
+async function remoteAudio(page: Page): Promise<{ count: number; live: boolean; enabled: boolean; trackMuted: boolean; elementMuted: boolean; paused: boolean; volume: number } | null> {
+  return page.evaluate(() => {
+    const el = document.querySelector('[data-partner-audio]');
+    if (!(el instanceof HTMLAudioElement) || !(el.srcObject instanceof MediaStream)) return null;
+    const track = el.srcObject.getAudioTracks()[0];
+    return {
+      count: el.srcObject.getAudioTracks().length,
+      live: track?.readyState === 'live',
+      enabled: !!track?.enabled,
+      trackMuted: !!track?.muted,
+      elementMuted: el.muted,
+      paused: el.paused,
+      volume: el.volume,
+    };
+  });
+}
+
+test('end experience leaves an individual session', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'end-ih', cond: 'IH', storeMs: '300000' }));
+  await reachStore(page);
+  await expect(page.locator('#finish-store')).toBeVisible();
+  await expect(page.locator('#finish-store')).toBeEnabled();
+  await page.locator('#finish-store').click();
+  await expect(page.locator('h1')).toContainText('Thank you');
+  const types = await page.evaluate(() => window.__study4.events().map((event) => event.type));
+  expect(types).toContain('store_end');
+  expect(types).toContain('session_end');
+});
+
+test('the host can end a live session and the joiner is told', async ({ browser }) => {
+  test.setTimeout(120000);
+  const context = await browser.newContext();
+  const host = await context.newPage();
+  const guest = await context.newPage();
+  await host.setViewportSize({ width: 1366, height: 640 });
+  await guest.setViewportSize({ width: 1366, height: 640 });
+  const shared = { cond: 'JH', partner: 'live', room: 'endroom1', signal: 'local', debug: '1', storeMs: '300000' };
+  await host.goto(url({ ...shared, pid: 'end-host', seat: 'host' }));
+  await guest.goto(url({ ...shared, pid: 'end-guest', seat: 'guest' }));
+  await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await Promise.all([reachStore(host), reachStore(guest)]);
+  const button = host.locator('#finish-store');
+  await expect(button).toBeVisible();
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(host.locator('h1')).toContainText('Thank you');
+  await expect(guest.locator('[data-partner-finished]')).toContainText('Your partner has finished');
+  await expect(guest.locator('#finish-store')).toBeVisible();
+  await guest.locator('#finish-store').click();
+  await expect(guest.locator('h1')).toContainText('Thank you');
+  await context.close();
+});
+
+test('a joiner who types the room code hears the host, and the host hears the joiner', async () => {
+  test.setTimeout(90000);
+  const browser = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  });
+  const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const host = await context.newPage();
+  const joiner = await context.newPage();
+  const room = 'codejoin1';
+  await host.goto(url({ pid: 'audio-host', cond: 'JH', partner: 'live', room, sim: '0', audio: 'on', debug: '1', storeMs: '120000' }));
+  await host.locator('#allow').click();
+  await joiner.goto(url({ pid: 'audio-guest', cond: 'JH', sim: '0', audio: 'on', debug: '1', storeMs: '120000' }));
+  await joiner.locator('#room-input').fill('CODEJOIN1');
+  await Promise.all([
+    joiner.waitForURL(/room=codejoin1/),
+    joiner.locator('#join-room').click(),
+  ]);
+  await expect(joiner).toHaveURL(/audio=on/);
+  await joiner.locator('#allow').click();
+  await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
+  await expect(joiner.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
+  await host.locator('#allow').click({ timeout: 1000 }).catch(() => undefined);
+  await joiner.locator('body').click({ position: { x: 8, y: 8 } });
+  const heard = { count: 1, live: true, enabled: true, trackMuted: false, elementMuted: false, paused: false, volume: 1 };
+  await expect.poll(() => remoteAudio(joiner), { timeout: 15000 }).toEqual(heard);
+  await expect.poll(() => remoteAudio(host), { timeout: 15000 }).toEqual(heard);
+  await expect(joiner.locator('[data-debug-audio]')).toContainText('Remote audio: playing');
+  await expect(joiner.locator('[data-debug-audio]')).toContainText('Local mic: live enabled unmuted');
+  await expect(host.locator('[data-debug-audio]')).toContainText('Remote audio: playing');
+  await expect(host.locator('[data-debug-audio]')).toContainText('Local mic: live enabled unmuted');
+  await context.close();
+  await browser.close();
+});

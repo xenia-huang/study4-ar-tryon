@@ -31,7 +31,8 @@ export type LiveWire =
   | { type: 'mic'; on: boolean }
   | { type: 'attempt'; name: EffectName; sent: number }
   | { type: 'effect'; name: EffectName; playAt: number; psc?: SharedEffectPsc }
-  | { type: 'cancel'; name: EffectName };
+  | { type: 'cancel'; name: EffectName }
+  | { type: 'finished' };
 
 /** Room codes are short and safe to put in a PeerJS id. */
 export function sanitizeRoom(raw: string | null | undefined): string | null {
@@ -81,5 +82,5 @@ export function isLiveWire(value: unknown): value is LiveWire {
   const type = (value as { type?: unknown }).type;
   return type === 'hello' || type === 'welcome' || type === 'full' || type === 'bye'
     || type === 'ping' || type === 'pong' || type === 'look' || type === 'gesture' || type === 'emoji' || type === 'mic'
-    || type === 'attempt' || type === 'effect' || type === 'id' || type === 'cancel';
+    || type === 'attempt' || type === 'effect' || type === 'id' || type === 'cancel' || type === 'finished';
 }
