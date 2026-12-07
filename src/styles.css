@@ -193,14 +193,17 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   animation: emoji-rise 2s ease-out forwards;
   filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.25));
 }
-.emoji-rise.from-partner { bottom: auto; top: 18%; right: 12%; left: auto; animation-name: emoji-rise-partner; }
+.emoji-rise.from-partner { bottom: auto; top: 46%; left: 58%; right: auto; font-size: 84px; animation-name: emoji-rise-partner; animation-duration: 2.6s; }
+.emoji-rise.from-partner::after { content: 'Partner 夥伴'; display: block; margin-top: 4px; font-size: 14px; font-weight: 800; text-align: center; color: white; background: rgba(43, 36, 32, 0.75); border-radius: 999px; padding: 2px 8px; }
 @keyframes emoji-rise {
   0% { transform: translate(0, 0) scale(0.85); opacity: 1; }
   100% { transform: translate(var(--drift), -68vh) scale(1.25); opacity: 0; }
 }
 @keyframes emoji-rise-partner {
-  0% { transform: translate(0, 0) scale(0.8); opacity: 1; }
-  100% { transform: translate(var(--drift), -28vh) scale(1.15); opacity: 0; }
+  0% { transform: translate(0, 0) scale(0.7); opacity: 0; }
+  12% { transform: translate(0, -2vh) scale(1.1); opacity: 1; }
+  75% { opacity: 1; }
+  100% { transform: translate(var(--drift), -30vh) scale(1.2); opacity: 0; }
 }
 .hud-bar {
   position: absolute;
@@ -327,6 +330,9 @@ h2 { font-size: 15px; font-weight: 650; text-align: center; }
   min-width: 148px;
   min-height: 52px;
   border: 2px solid transparent;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
 }
 .effect-control b { font-size: 13px; }
 .effect-control span { color: var(--inkSoft); font-size: 11px; white-space: nowrap; }

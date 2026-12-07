@@ -185,7 +185,19 @@ export class LiveLink {
       path: '/',
       secure: true,
       debug: 0,
-      config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] },
+      // Keep PeerJS's relay (TURN) servers: on school or office networks two computers often cannot reach each
+      // other directly, and without a relay neither voice nor effect messages get through.
+      config: {
+        iceServers: [
+          { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+          {
+            urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
+            username: 'peerjs',
+            credential: 'peerjsp',
+          },
+        ],
+        sdpSemantics: 'unified-plan',
+      },
     };
     let peer = new Peer(hostId, options);
     const first = await peerResult(peer);
