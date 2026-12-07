@@ -2015,8 +2015,16 @@ export class Session {
   private sendEmoji(code: string | undefined): void {
     if (!code || (this.phase !== 'store' && this.phase !== 'tutorial') || this.plan.participation === 'individual') return;
     if (this.phase === 'store' && this.viewportBlocked) return;
-    this.launchEmoji(code, 'self');
-    this.link?.sendEmoji(code);
+    // Low PSC: the emoji shows (here and on the partner's screen) only after the same response delay as everything else.
+    const delay = this.phase === 'store' && this.pscActive ? this.resolved.params.responseDelayMs || 0 : 0;
+    if (delay > 0) this.log.push(performance.now(), { type: 'emoji_pressed', actor: 'participant', code, delayMs: delay });
+    const send = () => {
+      if (this.destroyed || (this.phase !== 'store' && this.phase !== 'tutorial')) return;
+      this.launchEmoji(code, 'self');
+      this.link?.sendEmoji(code);
+    };
+    if (delay > 0) window.setTimeout(send, delay);
+    else send();
   }
 
   private launchEmoji(code: string, sender: 'self' | 'partner'): void {
@@ -2035,7 +2043,7 @@ export class Session {
       node.style.setProperty('--drift', `${drift}px`);
       if (sender === 'self') node.style.left = `${36 + Math.random() * 28}%`;
       stream.appendChild(node);
-      window.setTimeout(() => node.remove(), 2100);
+      window.setTimeout(() => node.remove(), 2700);
     }
     if (this.phase === 'store') this.syncStore();
     else this.syncPractice();
