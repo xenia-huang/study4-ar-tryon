@@ -151,7 +151,7 @@ async function createFace(
 ): Promise<FaceLandmarker> {
   const options = {
     runningMode: 'VIDEO' as const,
-    numFaces: 4,
+    numFaces: 1,
     minFaceDetectionConfidence: minFaceConfidence,
     minFacePresenceConfidence: minFaceConfidence,
     minTrackingConfidence: minFaceConfidence,

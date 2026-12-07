@@ -266,6 +266,15 @@ export class Session {
       panel.innerHTML = '<p data-debug-status></p><p data-debug-offset></p><p data-debug-last></p><p data-debug-attempt></p>';
       viewport.appendChild(panel);
     }
+    if (this.inbound.researcher) {
+      // Researcher-only test hook for live rooms (the camera cannot be scripted).
+      (window as unknown as { __live?: unknown }).__live = {
+        emoji: (code: string) => this.sendEmoji(code),
+        effect: (name: EffectName) => this.selectEffect(name),
+        diag: () => ({ ...(this.link?.diagnostics ?? {}), status: this.liveStatus.state, partnerPid: this.partnerPid }),
+        events: () => this.log.events,
+      };
+    }
     if (this.inbound.sim) {
       (window as unknown as { __study4?: { setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void; partnerGesture: (gesture: GestureName) => void; partnerSelect: (name: EffectName) => void; events: () => { type: string; name?: string; source?: string }[]; shareFrame: () => string } }).__study4 = {
         setHand: (hand) => this.setSimHand(hand),
@@ -863,8 +872,9 @@ export class Session {
     this.log.push(this.storeStartedPerf, { type: 'store_start', actor: 'system' });
     this.updatePrompts(0);
     this.partner.start(this.storeStartedPerf);
-    const canvas = this.canvas();
+    const canvas = this.canvas() ? this.recordSource() : null;
     // Keep only video segments that hold a highlight moment (something worn, or an effect).
+    // Clips are recorded from a 960-px-wide copy: encoding the full-size picture twice made slower computers lag.
     if (canvas) this.recorder.start(canvas, this.config.session.clipDurationMs, (start, end) =>
       this.moments.some((moment) => (moment.kind === 'effect' || moment.worn) && moment.perf >= start + 300 && moment.perf <= end - 1500));
     if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
@@ -1977,11 +1987,36 @@ export class Session {
     canvas.width = 640;
     canvas.height = 360;
     if (typeof canvas.captureStream !== 'function') return camera;
-    const track = canvas.captureStream(24).getVideoTracks()[0];
+    const track = canvas.captureStream(15).getVideoTracks()[0];
     if (!track) return camera;
     this.shareCanvas = canvas;
     this.shareTrack = track;
     return new MediaStream([track, ...camera.getAudioTracks()]);
+  }
+
+  private recordCanvas: HTMLCanvasElement | null = null;
+
+  private recordSource(): HTMLCanvasElement {
+    if (!this.recordCanvas) {
+      this.recordCanvas = document.createElement('canvas');
+      this.recordCanvas.width = 960;
+      this.recordCanvas.height = 540;
+    }
+    this.copyToRecord();
+    return this.recordCanvas;
+  }
+
+  private copyToRecord(): void {
+    const target = this.recordCanvas;
+    const source = this.canvas();
+    if (!target || !source || source.width < 2 || source.height < 2 || !this.recorder.isRunning) return;
+    const width = 960;
+    const height = Math.max(2, Math.round((width * source.height) / source.width));
+    if (target.width !== width || target.height !== height) {
+      target.width = width;
+      target.height = height;
+    }
+    target.getContext('2d')?.drawImage(source, 0, 0, width, height);
   }
 
   private copyToShare(): void {
@@ -2248,6 +2283,7 @@ export class Session {
       lifting: this.carryFromWorn ? this.carrying : null,
     });
     this.copyToShare();
+    this.copyToRecord();
     if (this.phase === 'webcam') this.noteFace(this.inbound.sim ? true : drawn.faceVisible, performance.now());
     if (this.phase === 'store' && state.stageToken !== this.capturedToken) {
       this.capturedToken = state.stageToken;

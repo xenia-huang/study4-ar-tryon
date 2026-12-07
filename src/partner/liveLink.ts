@@ -49,6 +49,7 @@ export class LiveLink {
   remoteStream: MediaStream | null = null;
   readonly diagnostics = { data: false, media: false, last: '', offset: 0, role: '', path: '' };
   private offset = 0;
+  private gotPartnerId = false;
   private latencyMs = 0;
   private connected = false;
   private stopped = false;
@@ -138,6 +139,15 @@ export class LiveLink {
   /** `playAt` is a Date.now() value on this machine's clock. */
   sendEffect(name: EffectName, playAt: number, psc?: SharedEffectPsc): void {
     this.send(psc ? { type: 'effect', name, playAt, psc } : { type: 'effect', name, playAt });
+  }
+
+  /** Sends on whichever path is open; the BroadcastChannel bus (tests) needs the address. */
+  private sendAny(body: LiveWire, to: string | null): void {
+    if (this.opts.signal === 'local') {
+      this.bus?.send(body, to);
+      return;
+    }
+    this.send(body);
   }
 
   private send(body: LiveWire): void {
@@ -360,15 +370,18 @@ export class LiveLink {
   }
 
   private watchRaw(channel: RTCDataChannel, primary: boolean): void {
-    if (this.rawChannel && this.rawChannel.readyState === 'open' && !primary) return;
-    this.rawChannel = channel;
+    // Listen on EVERY channel: each side may open its own, and the partner sends on the one it opened.
+    // Only the choice of channel to SEND on is exclusive.
+    const useForSending = !(this.rawChannel && this.rawChannel.readyState === 'open' && !primary);
+    if (useForSending) this.rawChannel = channel;
     const opened = () => {
+      if (!this.rawChannel || this.rawChannel.readyState !== 'open') this.rawChannel = channel;
       this.dataReady = true;
       this.diagnostics.data = true;
       this.diagnostics.path = 'datachannel';
       this.refresh();
     };
-    channel.onopen = opened;
+    channel.addEventListener('open', opened);
     if (channel.readyState === 'open') opened();
     channel.onmessage = (event) => {
       try {
@@ -430,8 +443,11 @@ export class LiveLink {
       return;
     }
     if (body.type === 'id') {
-      if (typeof body.pid === 'string') this.opts.onPartnerId(body.pid.slice(0, 64));
-      if (!body.reply) this.bus?.send({ type: 'id', pid: this.opts.pid, reply: true }, from);
+      if (typeof body.pid === 'string') {
+        this.gotPartnerId = true;
+        this.opts.onPartnerId(body.pid.slice(0, 64));
+      }
+      if (!body.reply) this.sendAny({ type: 'id', pid: this.opts.pid, reply: true }, from);
       return;
     }
     if (body.type === 'welcome') {
@@ -503,7 +519,7 @@ export class LiveLink {
     this.diagnostics.data = true;
     this.diagnostics.role = this.role;
     this.opts.onStatus({ state: 'connected', role: this.role });
-    this.bus?.send({ type: 'id', pid: this.opts.pid, reply: false }, this.partnerId);
+    this.sendAny({ type: 'id', pid: this.opts.pid, reply: false }, this.partnerId);
     this.opts.onLog({
       type: 'peer_connect',
       actor: 'system',
@@ -514,7 +530,11 @@ export class LiveLink {
       path: this.diagnostics.path || (this.opts.signal === 'local' ? 'local' : 'peerjs'),
     });
     window.clearInterval(this.pingTimer);
-    this.pingTimer = window.setInterval(() => this.send({ type: 'ping', id: ++this.pingId, t0: Date.now() }), 2000);
+    this.pingTimer = window.setInterval(() => {
+      this.send({ type: 'ping', id: ++this.pingId, t0: Date.now() });
+      // Keep offering our participant code until the partner's arrives, in case the first message was lost.
+      if (this.connected && !this.gotPartnerId) this.sendAny({ type: 'id', pid: this.opts.pid, reply: false }, this.partnerId);
+    }, 2000);
     this.send({ type: 'ping', id: ++this.pingId, t0: Date.now() });
   }
 

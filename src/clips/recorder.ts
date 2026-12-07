@@ -42,6 +42,10 @@ export class ClipRecorder {
   }
 
   /** `wanted` decides, when a segment ends, whether anything in it is worth keeping. */
+  get isRunning(): boolean {
+    return this.running;
+  }
+
   start(canvas: HTMLCanvasElement, segmentMs = 8000, wanted?: (start: number, end: number) => boolean): boolean {
     if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') return false;
     try {
