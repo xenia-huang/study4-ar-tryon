@@ -30,7 +30,7 @@ export type LiveWire =
   | { type: 'emoji'; code: string; sent: number }
   | { type: 'mic'; on: boolean }
   | { type: 'attempt'; name: EffectName; sent: number }
-  | { type: 'effect'; name: EffectName; playAt: number; psc?: SharedEffectPsc }
+  | { type: 'effect'; name: EffectName; playAt: number; inMs?: number; psc?: SharedEffectPsc }
   | { type: 'cancel'; name: EffectName }
   | { type: 'finished' };
 
