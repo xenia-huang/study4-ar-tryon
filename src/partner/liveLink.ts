@@ -93,6 +93,15 @@ export class LiveLink {
     return this.role;
   }
 
+  /**
+   * True once the partner's media is up. Local test rooms have no media connection;
+   * there, being connected is enough for the mic-check "Hear partner?" step.
+   */
+  get mediaUp(): boolean {
+    if (!this.connected) return false;
+    return this.opts.signal === 'local' || this.mediaReady;
+  }
+
   get clockOffset(): number {
     return this.offset;
   }
@@ -279,6 +288,8 @@ export class LiveLink {
         sdpSemantics: 'unified-plan',
       },
     };
+    // The room id is the host's peer id. A guest gets a random id from PeerJS.
+    // The participant code (pid) is never a peer id: two laptops often share one pid.
     let peer = new Peer(hostId, options);
     const first = await peerResult(peer);
     if (this.stopped) {

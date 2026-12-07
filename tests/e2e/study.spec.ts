@@ -1347,6 +1347,20 @@ async function reachMicCheck(page: Page): Promise<void> {
   await page.locator('#tutorial-video-next').click();
 }
 
+test('the mic check names the room and waits 20s before the same-code hint', async ({ page }) => {
+  test.setTimeout(40000);
+  await page.clock.install();
+  await page.setViewportSize({ width: 1366, height: 720 });
+  await page.goto(url({ pid: 'hint-host', cond: 'JH', partner: 'live', room: '5f6z6k', signal: 'local', seat: 'host', audio: 'on', storeMs: '300000' }));
+  await reachMicCheck(page);
+  await expect(page.locator('[data-partner-line]')).toContainText('Partner: not connected');
+  await expect(page.locator('[data-room-code]')).toContainText('Room 5f6z6k');
+  await expect(page.locator('[data-hear-block]')).toBeHidden();
+  await expect(page.locator('[data-room-hint]')).toBeHidden();
+  await page.clock.fastForward(20000);
+  await expect(page.locator('[data-room-hint]')).toContainText('same room code');
+});
+
 test('a silent microphone asks you to choose another one', async () => {
   test.setTimeout(60000);
   const tone = '/tmp/study4-silence.wav';
@@ -1386,13 +1400,16 @@ test('a reloaded partner is accepted again and Hear partner waits until connecte
   const shared = { cond: 'JH', partner: 'live', room: 'rejoin1', signal: 'local', audio: 'on', storeMs: '300000' };
   await host.goto(url({ ...shared, pid: 're-host', seat: 'host' }));
   await reachMicCheck(host);
-  await expect(host.locator('[data-wait-partner]')).toBeVisible();
+  await expect(host.locator('[data-partner-line]')).toContainText('Partner: not connected');
+  await expect(host.locator('[data-room-code]')).toContainText('Room rejoin1');
   await expect(host.locator('[data-hear-block]')).toBeHidden();
-  await guest.goto(url({ ...shared, pid: 're-guest', seat: 'guest' }));
+  await expect(host.locator('[data-remote-meter]')).toBeHidden();
+  await guest.goto(url({ ...shared, pid: 're-host', seat: 'guest' }));
   await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
   await expect(guest.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await expect(host.locator('[data-partner-line]')).toContainText('Partner: connected');
   await expect(host.locator('[data-hear-block]')).toBeVisible();
-  await expect(host.locator('[data-wait-partner]')).toBeHidden();
+  await expect(host.locator('[data-remote-meter]')).toBeVisible();
   await guest.reload();
   await guest.locator('#allow').click();
   await expect(guest.locator('#webcam-next')).toBeEnabled();
@@ -1403,8 +1420,9 @@ test('a reloaded partner is accepted again and Hear partner waits until connecte
   await guest.locator('#tutorial-video-next').click();
   await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
   await expect(guest.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
+  await expect(guest.locator('[data-partner-line]')).toContainText('Partner: connected');
   await expect(guest.locator('[data-hear-block]')).toBeVisible();
-  await expect(guest.locator('[data-wait-partner]')).toBeHidden();
+  await expect(guest.locator('[data-room-code]')).toContainText('Room rejoin1');
   await expect(host.locator('[data-hear-block]')).toBeVisible();
   await context.close();
 });

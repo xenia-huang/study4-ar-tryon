@@ -17,7 +17,7 @@ import { hitShelf, mirroredPinch, stepCarry } from '../../src/store/grab';
 import { chooseFace } from '../../src/tracking/tracker';
 import { advanceWebcamGate, freshWebcamGate } from '../../src/session/webcamGate';
 import { isSpeaking, rmsLevel } from '../../src/partner/audioLevel';
-import { clockSample, sharedPlayDate } from '../../src/partner/protocol';
+import { clockSample, hostPeerId, sharedPlayDate } from '../../src/partner/protocol';
 import { freshEffectClock, stepEffect } from '../../src/effects/activate';
 import { formatRemaining, joinPublicUrl, keyMatches, sha256Hex } from '../../src/util';
 import {
@@ -137,6 +137,12 @@ describe('survey url', () => {
     expect(second.room).toBeNull();
     expect(first.audio).toBeNull();
     expect(parseInbound('https://xenia-huang.github.io/study4-ar-tryon/?k=58xq5vbeut&cond=IH', 'hash').partnerMode).toBe('live');
+  });
+
+  it('names the host peer from the room, not the participant id', () => {
+    expect(hostPeerId('5f6z6k')).toBe('s45f6z6k');
+    expect(hostPeerId('5f6z6k')).toBe(hostPeerId('5f6z6k'));
+    expect(hostPeerId('5f6z6k')).not.toBe(hostPeerId('otherroom'));
   });
 
   it('reads a live room from the URL', () => {
