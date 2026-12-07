@@ -1014,6 +1014,12 @@ export class Session {
     if (this.handedOff || this.endingStore) return;
     if (this.phase !== 'store' && this.phase !== 'cart' && this.phase !== 'clips') return;
     this.log.push(performance.now(), { type: 'store_finish_early', actor: 'participant', msLeft: this.phase === 'store' ? Math.max(0, Math.round(this.storeEndAt - performance.now())) : 0 });
+    if (this.phase === 'store') {
+      // End experience goes to the cart and the highlight clips, as when time runs out (all four conditions).
+      try { this.link?.sendFinished(); } catch { /* The channel may already be closed. */ }
+      this.endStore();
+      return;
+    }
     this.redirectOnExit = true;
     this.leaveToSurvey();
   }

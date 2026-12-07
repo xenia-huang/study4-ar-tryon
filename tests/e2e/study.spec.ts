@@ -1058,17 +1058,17 @@ async function remoteAudio(page: Page): Promise<{ count: number; live: boolean; 
   });
 }
 
-test('end experience leaves an individual session', async ({ page }) => {
+test('end experience goes to the cart in an individual session', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 640 });
   await page.goto(url({ pid: 'end-ih', cond: 'IH', storeMs: '300000' }));
   await reachStore(page);
   await expect(page.locator('#finish-store')).toBeVisible();
   await expect(page.locator('#finish-store')).toBeEnabled();
   await page.locator('#finish-store').click();
-  await expect(page.locator('h1')).toContainText('Thank you');
+  await expect(page.locator('[data-cart-product]').first()).toBeVisible();
   const types = await page.evaluate(() => window.__study4.events().map((event) => event.type));
   expect(types).toContain('store_end');
-  expect(types).toContain('session_end');
+  expect(types).not.toContain('session_end');
 });
 
 test('the host can end a live session and the joiner is told', async ({ browser }) => {
@@ -1106,15 +1106,14 @@ test('the host can end a live session and the joiner is told', async ({ browser 
   const box = await button.boundingBox();
   if (!box) throw new Error('End experience has no box on the host');
   await host.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(host.locator('h1')).toContainText('Thank you');
+  await expect(host.locator('[data-cart-product]').first()).toBeVisible();
   const hostTypes = await host.evaluate(() => window.__study4.events().map((event) => event.type));
   expect(hostTypes).toContain('store_end');
-  expect(hostTypes).toContain('session_end');
   await expect(guest.locator('[data-partner-finished]')).toContainText('Your partner has finished');
   await expect(guest.locator('#finish-store')).toBeVisible();
   await expect(guest.locator('#finish-store')).toBeEnabled();
   await guest.locator('#finish-store').click();
-  await expect(guest.locator('h1')).toContainText('Thank you');
+  await expect(guest.locator('[data-cart-product]').first()).toBeVisible();
   await context.close();
 });
 
