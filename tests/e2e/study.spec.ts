@@ -1,11 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 declare global {
   interface Window {
     __study4: {
       setHand: (hand: { rawX: number; rawY: number; pinch: number } | null) => void;
       partnerGesture: (gesture: 'swipe' | 'pinch' | 'one_hand' | 'two_hands') => void;
-      events: () => { type: string; name?: string; source?: string }[];
+      events: () => { type: string; name?: string; source?: string; heard?: boolean; partner_mode?: string }[];
     };
   }
 }
@@ -726,6 +726,8 @@ async function reachStore(page: Page): Promise<void> {
     if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
   });
   await page.locator('#tutorial-video-next').click();
+  const hear = page.locator('[data-hear-partner="yes"]');
+  if (await hear.count()) await hear.click();
   await expect(page.locator('#enter-store')).toBeEnabled();
   await page.locator('#enter-store').click();
   await expect(page.locator('[data-phase="store"]')).toBeVisible();
@@ -1083,6 +1085,8 @@ test('the host can end a live session and the joiner is told', async ({ browser 
   await guest.goto(url({ ...shared, pid: 'end-guest', seat: 'guest' }));
   await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 10000 });
   await Promise.all([reachStore(host), reachStore(guest)]);
+  const heardLog = await host.evaluate(() => window.__study4.events().some((event) => event.type === 'voice_heard' && event.heard === true));
+  expect(heardLog).toBe(true);
   // The host is in the store with the partner channel already open, not still waiting on the handshake.
   await expect(host.locator('[data-debug-status]')).toContainText('data up');
   await expect(host.locator('[data-debug-status]')).toContainText('host');
@@ -1148,6 +1152,99 @@ test('a joiner who types the room code hears the host, and the host hears the jo
   await expect(joiner.locator('[data-debug-audio]')).toContainText('Local mic: live enabled unmuted');
   await expect(host.locator('[data-debug-audio]')).toContainText('Remote audio: playing');
   await expect(host.locator('[data-debug-audio]')).toContainText('Local mic: live enabled unmuted');
+  await context.close();
+  await browser.close();
+});
+
+function writeToneWav(path: string): void {
+  const sampleRate = 48000;
+  const seconds = 2;
+  const count = sampleRate * seconds;
+  const data = Buffer.alloc(44 + count * 2);
+  data.write('RIFF', 0);
+  data.writeUInt32LE(36 + count * 2, 4);
+  data.write('WAVE', 8);
+  data.write('fmt ', 12);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(sampleRate, 24);
+  data.writeUInt32LE(sampleRate * 2, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write('data', 36);
+  data.writeUInt32LE(count * 2, 40);
+  for (let i = 0; i < count; i += 1) {
+    const sample = Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 0.65;
+    data.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(sample * 32767))), 44 + i * 2);
+  }
+  writeFileSync(path, data);
+}
+
+async function voiceLevels(page: Page): Promise<{ local: number; remote: number }> {
+  return page.locator('[data-debug-levels]').evaluate((node) => ({
+    local: Number((node as HTMLElement).dataset.localLevel || '0'),
+    remote: Number((node as HTMLElement).dataset.remoteLevel || '0'),
+  }));
+}
+
+test('a tone file is audible energy both ways, including a code-entry guest', async () => {
+  test.setTimeout(90000);
+  const tone = '/tmp/study4-tone.wav';
+  writeToneWav(tone);
+  const browser = await chromium.launch({
+    args: [
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      `--use-file-for-fake-audio-capture=${tone}`,
+    ],
+  });
+  const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const host = await context.newPage();
+  const joiner = await context.newPage();
+  const room = 'tonejoin1';
+  await host.goto(url({ pid: 'tone-host', cond: 'JH', partner: 'live', room, sim: '0', audio: 'on', debug: '1', storeMs: '120000' }));
+  await host.locator('#allow').click();
+  await joiner.goto(url({ pid: 'tone-guest', cond: 'JH', sim: '0', audio: 'on', debug: '1', storeMs: '120000' }));
+  await joiner.locator('#room-input').fill('TONEJOIN1');
+  await Promise.all([
+    joiner.waitForURL(/room=tonejoin1/),
+    joiner.locator('#join-room').click(),
+  ]);
+  await expect(joiner).toHaveURL(/audio=on/);
+  await joiner.locator('#allow').click();
+  await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
+  await expect(joiner.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
+  await host.locator('[data-partner-voice]').first().click();
+  await joiner.locator('[data-partner-voice]').first().click();
+  const energy = { local: 0.02, remote: 0.02 };
+  await expect.poll(async () => {
+    const levels = await voiceLevels(joiner);
+    return levels.local >= energy.local && levels.remote >= energy.remote;
+  }, { timeout: 20000 }).toBe(true);
+  await expect.poll(async () => {
+    const levels = await voiceLevels(host);
+    return levels.local >= energy.local && levels.remote >= energy.remote;
+  }, { timeout: 20000 }).toBe(true);
+  await expect(joiner.locator('[data-debug-levels]')).toContainText('Local mic level:');
+  await expect(joiner.locator('[data-debug-levels]')).toContainText('Remote level:');
+  await expect(joiner.locator('[data-debug-levels]')).toContainText('echoCancellation on');
+  await expect(joiner.locator('[data-debug-levels]')).toContainText('Input:');
+  await expect(host.locator('[data-debug-levels]')).toContainText('echoCancellation on');
+  await expect(joiner.locator('[data-debug-aec]')).toContainText('Echo cancellation stays on');
+  const videoMuted = await joiner.evaluate(() => {
+    const video = document.querySelector('[data-partner-video]');
+    const audio = document.querySelector('[data-partner-audio]');
+    return {
+      video: video instanceof HTMLVideoElement ? video.muted : null,
+      audio: audio instanceof HTMLAudioElement ? audio.muted : null,
+      hidden: audio instanceof HTMLAudioElement ? getComputedStyle(audio).display === 'none' : null,
+    };
+  });
+  expect(videoMuted.audio).toBe(false);
+  expect(videoMuted.hidden).toBe(false);
+  // The partner picture is mounted with the store. When it is on screen it stays muted so voice is not doubled.
+  if (videoMuted.video !== null) expect(videoMuted.video).toBe(true);
   await context.close();
   await browser.close();
 });
