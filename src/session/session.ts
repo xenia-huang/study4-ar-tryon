@@ -213,7 +213,10 @@ export class Session {
         onStatus: (status) => {
           this.liveStatus = status;
           if (status.state === 'connected' && 'role' in status && status.role) this.liveRole = status.role;
-          if (status.state === 'connected') this.publishLook();
+          if (status.state === 'connected') {
+            this.publishLook();
+            this.link?.sendMic(this.micOn);
+          }
           this.updatePartnerWait();
           this.paintLiveStatus();
           this.paintPartnerFeed();
@@ -230,6 +233,10 @@ export class Session {
           this.paintPartnerFeed();
         },
         onGesture: (gesture, sent) => this.onRemoteGesture(gesture, sent),
+        onMic: (on) => {
+          this.partnerMicOn = on;
+          this.paintMicState();
+        },
         onEmoji: (code) => {
           if (this.phase === 'store' || this.phase === 'tutorial') this.launchEmoji(code, 'partner');
         },
@@ -2609,6 +2616,7 @@ export class Session {
     const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
     const removeHit = point ? this.hitData(point, '[data-remove]', 'remove') : null;
     const micHit = point ? this.hitData(point, '[data-mic]', 'mic') : null;
+    if (!micHit) this.micHoverSince = performance.now();
     // Pinch presses the tutorial's Continue / Continue anyway, so the whole flow works by hand.
     const pressHit = point ? this.hitData(point, '[data-press]:not([hidden]):not([disabled])', 'press') : null;
     let blocked = false;
@@ -2627,7 +2635,8 @@ export class Session {
         this.suppressPinchFallback = true;
         blocked = true;
       } else if (micHit) {
-        this.toggleMic();
+        // The mic button sits next to the partner window: only a pinch held over it on purpose (0.6 s) switches it.
+        if (performance.now() - this.micHoverSince >= 600) this.toggleMic();
         this.suppressPinchFallback = true;
         blocked = true;
       } else if (emojiHit) {
@@ -2932,9 +2941,22 @@ export class Session {
     return this.liveAudio ? this.config.copy.consentLive : this.config.copy.consentLiveQuiet;
   }
 
+  private partnerMicOn = true;
+  private micHoverSince = 0;
+
+  private paintMicState(): void {
+    const button = this.q('[data-mic]');
+    if (button) {
+      setText(button, bi(this.micOn ? 'Mic on' : 'Mic off: pinch to turn on'));
+      button.classList.toggle('is-off', !this.micOn);
+    }
+    const partner = this.q('[data-partner-mic]');
+    if (partner) partner.hidden = this.partnerMicOn;
+  }
+
   private micControl(): string {
     if (!this.liveAudio) return '';
-    return `<button type="button" class="mic-toggle" data-mic="1">${esc(bi('Mic on'))}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p>`;
+    return `<button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(bi(this.micOn ? 'Mic on' : 'Mic off: pinch to turn on'))}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
   }
 
   private toggleMic(): void {
@@ -2943,11 +2965,8 @@ export class Session {
     this.stream?.getAudioTracks().forEach((track) => {
       track.enabled = this.micOn;
     });
-    const button = this.q('[data-mic]');
-    if (button) {
-      setText(button, bi(this.micOn ? 'Mic on' : 'Mic off'));
-      button.classList.toggle('is-off', !this.micOn);
-    }
+    this.link?.sendMic(this.micOn);
+    this.paintMicState();
     this.log.push(performance.now(), { type: this.micOn ? 'mic_on' : 'mic_off', actor: 'participant' });
     if (this.phase === 'store') this.syncStore();
   }

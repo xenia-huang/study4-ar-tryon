@@ -743,3 +743,4 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 
 .arm-banner.is-partner { font-size: 24px; padding: 12px 26px; top: 18%; box-shadow: 0 0 0 8px rgba(168, 91, 36, 0.35); animation: arm-pulse 0.9s ease-in-out infinite alternate; text-align: center; }
 @keyframes arm-pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.06); } }
+.partner-mic-off { color: #b3261e; font-weight: 800; font-size: 12px; text-align: center; }

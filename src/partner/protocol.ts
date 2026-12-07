@@ -28,6 +28,7 @@ export type LiveWire =
   | ({ type: 'look' } & PartnerLook)
   | { type: 'gesture'; gesture: GestureName; sent: number }
   | { type: 'emoji'; code: string; sent: number }
+  | { type: 'mic'; on: boolean }
   | { type: 'attempt'; name: EffectName; sent: number }
   | { type: 'effect'; name: EffectName; playAt: number; psc?: SharedEffectPsc }
   | { type: 'cancel'; name: EffectName };
@@ -79,6 +80,6 @@ export function isLiveWire(value: unknown): value is LiveWire {
   if (!value || typeof value !== 'object') return false;
   const type = (value as { type?: unknown }).type;
   return type === 'hello' || type === 'welcome' || type === 'full' || type === 'bye'
-    || type === 'ping' || type === 'pong' || type === 'look' || type === 'gesture' || type === 'emoji'
+    || type === 'ping' || type === 'pong' || type === 'look' || type === 'gesture' || type === 'emoji' || type === 'mic'
     || type === 'attempt' || type === 'effect' || type === 'id' || type === 'cancel';
 }
