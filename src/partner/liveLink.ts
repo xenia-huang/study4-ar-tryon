@@ -155,19 +155,54 @@ export class LiveLink {
     this.send(body);
   }
 
+  private sendSeq = 0;
+  private readonly seen = new Set<string>();
+  private readonly seenOrder: string[] = [];
+  readonly counts = { sent: 0, received: 0, lastReceived: '' };
+
+  /**
+   * Sends on EVERY open path (our own data channel and the PeerJS connection). On some networks one path looks open
+   * on one side but never delivers, so a single path silently lost emoji and effect messages. The receiver drops
+   * duplicates by message id.
+   */
   private send(body: LiveWire): void {
     this.diagnostics.last = body.type;
+    const tagged = { ...body, mid: `${this.opts.pid}:${++this.sendSeq}` } as unknown as LiveWire;
+    let sent = false;
     if (this.rawChannel?.readyState === 'open') {
-      this.rawChannel.send(JSON.stringify(body));
-      this.diagnostics.path = 'datachannel';
-      return;
+      try {
+        this.rawChannel.send(JSON.stringify(tagged));
+        sent = true;
+        this.diagnostics.path = 'datachannel';
+      } catch {
+        /* Try the other path. */
+      }
     }
     if (this.partnerConnection?.open) {
-      this.partnerConnection.send(body);
-      this.diagnostics.path = 'peerjs';
-      return;
+      try {
+        this.partnerConnection.send(tagged);
+        this.diagnostics.path = sent ? 'datachannel+peerjs' : 'peerjs';
+        sent = true;
+      } catch {
+        /* Nothing else to try here. */
+      }
     }
-    if (this.connected && this.bus) this.bus.send(body, this.partnerId || null);
+    if (!sent && this.connected && this.bus) {
+      this.bus.send(tagged, this.partnerId || null);
+      sent = true;
+    }
+    if (sent) this.counts.sent += 1;
+  }
+
+  /** True the first time a message id is seen. Messages without an id (older builds, tests) always pass. */
+  private firstSighting(body: LiveWire): boolean {
+    const mid = (body as { mid?: unknown }).mid;
+    if (typeof mid !== 'string') return true;
+    if (this.seen.has(mid)) return false;
+    this.seen.add(mid);
+    this.seenOrder.push(mid);
+    if (this.seenOrder.length > 400) this.seen.delete(this.seenOrder.shift() as string);
+    return true;
   }
 
   private startLocal(): void {
@@ -434,6 +469,9 @@ export class LiveLink {
   }
 
   private onWire(body: LiveWire, from: string): void {
+    if (!this.firstSighting(body)) return;
+    this.counts.received += 1;
+    this.counts.lastReceived = body.type;
     if (body.type === 'hello') {
       if (this.role !== 'host') return;
       if (this.connected && this.partnerId && this.partnerId !== from) {

@@ -351,6 +351,8 @@ export class Session {
     this.stopCamera();
     window.clearInterval(this.speakingTimer);
     void this.audioCtx?.close();
+    window.clearInterval(this.audioWatch);
+    this.partnerAudio?.remove();
     this.link?.stop();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKey);
@@ -2227,17 +2229,48 @@ export class Session {
     });
   }
 
-  private unmuteOnInput(video: HTMLVideoElement): void {
-    const unmute = () => {
-      window.removeEventListener('pointerdown', unmute, true);
-      window.removeEventListener('keydown', unmute, true);
-      if (!this.liveAudio) return;
-      video.muted = false;
-      void video.play().catch(() => undefined);
-      this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: true, unmutedByInput: true });
-    };
-    window.addEventListener('pointerdown', unmute, true);
-    window.addEventListener('keydown', unmute, true);
+  private partnerAudio: HTMLAudioElement | null = null;
+  private audioWatch = 0;
+  readonly audioState = { playing: false, blocked: false, kicks: 0 };
+
+  private ensurePartnerAudio(stream: MediaStream): void {
+    if (!this.liveAudio) return;
+    if (!this.partnerAudio) {
+      const el = document.createElement('audio');
+      el.autoplay = true;
+      el.setAttribute('playsinline', '');
+      el.dataset.partnerAudio = '1';
+      document.body.appendChild(el);
+      this.partnerAudio = el;
+      const kick = () => this.kickPartnerAudio();
+      window.addEventListener('pointerdown', kick, true);
+      window.addEventListener('keydown', kick, true);
+      // Some browsers pause remote audio after a tab switch or device change: check every 2 s.
+      this.audioWatch = window.setInterval(kick, 2000);
+    }
+    if (this.partnerAudio.srcObject !== stream) this.partnerAudio.srcObject = stream;
+    this.kickPartnerAudio();
+  }
+
+  private kickPartnerAudio(): void {
+    const el = this.partnerAudio;
+    if (!el || !el.srcObject) return;
+    el.muted = false;
+    el.volume = 1;
+    if (!el.paused) {
+      this.audioState.playing = true;
+      return;
+    }
+    this.audioState.kicks += 1;
+    void el.play().then(() => {
+      this.audioState.playing = true;
+      this.audioState.blocked = false;
+      this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: true });
+    }).catch(() => {
+      this.audioState.playing = false;
+      if (!this.audioState.blocked) this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: false, blocked: true });
+      this.audioState.blocked = true;
+    });
   }
 
   private paintPartnerFeed(): void {
@@ -2247,19 +2280,13 @@ export class Session {
     const live = this.partner instanceof LivePartner ? this.partner.stream : null;
     video.hidden = !live;
     canvas.hidden = false;
-    video.muted = !this.liveAudio;
+    // The picture plays muted; the partner's voice goes through its own <audio> element that is never re-rendered.
+    video.muted = true;
     if (live && video.srcObject !== live) {
       video.srcObject = live;
-      void video.play().then(() => {
-        this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: true, muted: video.muted, tracks: live.getAudioTracks().length });
-      }).catch(() => {
-        // The browser refused to start sound without a click: play muted now and turn sound on at the next click or key.
-        this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: false, blocked: true });
-        video.muted = true;
-        void video.play().catch(() => undefined);
-        this.unmuteOnInput(video);
-      });
+      void video.play().catch(() => undefined);
     }
+    if (live) this.ensurePartnerAudio(live);
     if (!live) this.watchPartnerAudio(null);
     const local = this.phase === 'store' ? this.storeState : this.practiceState;
     const state = this.link
@@ -3095,7 +3122,9 @@ export class Session {
     const mode = this.link ? `live ${this.liveStatus.state}` : this.plan.participation;
     if (status) status.textContent = `Mode ${mode} · data ${info?.data ? 'up' : 'down'} · media ${info?.media ? 'up' : 'down'} · ${info?.path || 'no path'} · ${info?.role || 'no role'}`;
     if (offset) offset.textContent = `Clock offset ${Math.round(info?.offset ?? 0)} ms`;
-    if (last) last.textContent = `Last sync ${info?.last || 'none'}`;
+    const counts = this.link?.counts;
+    const audio = this.partnerAudio;
+    if (last) last.textContent = `Last sync ${info?.last || 'none'} · sent ${counts?.sent ?? 0} · received ${counts?.received ?? 0} (${counts?.lastReceived || '-'}) · partner audio ${audio ? (audio.paused ? 'PAUSED' : 'playing') + (audio.muted ? ' MUTED' : '') + ` tracks ${(audio.srcObject as MediaStream | null)?.getAudioTracks().map((t) => `${t.readyState}${t.enabled ? '' : '-disabled'}${t.muted ? '-silent' : ''}`).join(',') || 'none'}` : 'none'} · mic ${this.micOn ? 'on' : 'off'} ${this.stream?.getAudioTracks().map((t) => t.readyState + (t.enabled ? '' : '-disabled')).join(',') || 'no mic track'}`;
     const armed = this.effectClock.attempt;
     if (attempt) {
       const playing = this.lastTriggered ? `Triggered ${this.lastTriggered.name} (${this.lastTriggered.source})` : 'No effect triggered';
