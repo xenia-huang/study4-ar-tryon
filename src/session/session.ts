@@ -10,7 +10,7 @@ import { buildSummary, Logger, type SummaryNumbers } from '../log/logger';
 import { createPartner, LivePartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
 import { isSpeaking } from '../partner/audioLevel';
 import { LiveLink, type LiveStatus } from '../partner/liveLink';
-import { remoteToLocalPerf, sanitizeRoom, sharedPlayDate, type PartnerLook, type SharedEffectPsc } from '../partner/protocol';
+import { sanitizeRoom, type PartnerLook, type SharedEffectPsc } from '../partner/protocol';
 import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
 import { confirmLabel, effectTitle, freshEffectClock, stepEffect, type EffectInput, type EffectClock } from '../effects/activate';
@@ -79,8 +79,6 @@ export class Session {
   private readonly rand: () => number;
   private partner: PartnerAdapter;
   private link: LiveLink | null = null;
-  private localGestureWall = 0;
-  private remoteGestureWall = 0;
   /** When each shared effect was last scheduled (Date.now()), so the copy from the partner is not played twice. */
   private sharedEffectAt = new Map<string, number>();
   /** Guest in a low-PSC room: when the host's decision for a shared effect last arrived. */
@@ -2479,7 +2477,6 @@ export class Session {
     // Tutorial: effects only work on the effect step.
     if (this.phase === 'tutorial' && this.config.copy.tutorialSteps[this.tutorialIndex]?.gesture !== 'effect') return;
     this.swallowPinch = true;
-    this.localGestureWall = Date.now();
     // Pinching the effect that is playing stops it (for both people in a joint store).
     if (this.phase === 'store' && this.storeState.effects.some((effect) => effect.name === name)) {
       this.cancelEffect(name, 'participant');
@@ -2861,14 +2858,12 @@ export class Session {
   }
 
   private publishGesture(gesture: GestureName): void {
-    this.localGestureWall = Date.now();
     this.link?.sendGesture(gesture);
   }
 
-  private onRemoteGesture(gesture: GestureName, sent: number): void {
+  private onRemoteGesture(gesture: GestureName, _sent: number): void {
     if (!this.link || (this.phase !== 'store' && this.phase !== 'tutorial')) return;
-    this.remoteGestureWall = sent;
-    const now = remoteToLocalPerf(sent, this.link.clockOffset);
+    const now = performance.now(); // arrival time: never depend on the other computer's clock
     this.applyEffectInput({ type: 'gesture', gesture, actor: 'partner' }, now);
   }
 
@@ -2881,11 +2876,8 @@ export class Session {
   /** Decide a shared effect (with low PSC if assigned), tell the partner, and schedule it here. */
   private fireSharedEffect(name: EffectName): void {
     if (!this.link) return;
-    let playAt = sharedPlayDate(
-      this.localGestureWall || Date.now(),
-      this.remoteGestureWall || this.localGestureWall || Date.now(),
-      this.link.clockOffset,
-    );
+    // Start a moment from now on this computer's clock; the partner gets "in N ms", not a clock time.
+    let playAt = Date.now() + 300;
     let actual = name;
     let psc: SharedEffectPsc | undefined;
     if (this.pscActive) {
@@ -3127,9 +3119,8 @@ export class Session {
     this.paintDebug();
   }
 
-  private onRemoteAttempt(name: EffectName, sent: number): void {
+  private onRemoteAttempt(name: EffectName, _sent: number): void {
     if (!this.link || this.phase !== 'store') return;
-    this.remoteGestureWall = sent;
     // Match on arrival time: two computers' clocks can differ by seconds, which made a partner's pick look stale.
     this.applyEffectInput({ type: 'select', name, actor: 'partner' }, performance.now());
   }

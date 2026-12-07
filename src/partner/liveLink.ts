@@ -143,7 +143,10 @@ export class LiveLink {
 
   /** `playAt` is a Date.now() value on this machine's clock. */
   sendEffect(name: EffectName, playAt: number, psc?: SharedEffectPsc): void {
-    this.send(psc ? { type: 'effect', name, playAt, psc } : { type: 'effect', name, playAt });
+    // inMs: how long from now. The receiver uses it instead of playAt, so the two computers' clocks never matter
+    // (one test pair's clocks were almost five minutes apart).
+    const inMs = Math.max(0, playAt - Date.now());
+    this.send(psc ? { type: 'effect', name, playAt, inMs, psc } : { type: 'effect', name, playAt, inMs });
   }
 
   /** Sends on whichever path is open; the BroadcastChannel bus (tests) needs the address. */
@@ -172,10 +175,21 @@ export class LiveLink {
     // PeerJS reads every data channel with its own decoder. A JSON string on that channel throws
     // "TextDecoder: parameter 1 is not of type ArrayBuffer" and the emoji or effect never arrives.
     // partnerConnection.send uses PeerJS's format, which both sides already accept.
+    // Our own "study4" channel carries plain JSON (never PeerJS's dc_ channels, which use PeerJS's format).
+    if (this.rawChannel?.readyState === 'open' && this.rawChannel.label === 'study4') {
+      try {
+        this.rawChannel.send(JSON.stringify(tagged));
+        this.diagnostics.path = 'datachannel';
+        sent = true;
+      } catch {
+        /* Try PeerJS as well. */
+      }
+    }
+    // Also through PeerJS: whichever path delivers first wins and the receiver drops the duplicate.
     if (this.partnerConnection?.open) {
       try {
         this.partnerConnection.send(tagged);
-        this.diagnostics.path = 'peerjs';
+        this.diagnostics.path = sent ? 'datachannel+peerjs' : 'peerjs';
         sent = true;
       } catch {
         /* Fall through to the local test bus. */
@@ -304,7 +318,8 @@ export class LiveLink {
     });
     peer.on('disconnected', () => {
       if (this.stopped) return;
-      this.opts.onStatus({ state: 'reconnecting' });
+      // Losing the signaling server does not drop an open call; only say "reconnecting" if we are not connected.
+      if (!this.connected) this.opts.onStatus({ state: 'reconnecting' });
       peer.reconnect();
     });
     peer.on('error', (error) => {
@@ -314,7 +329,37 @@ export class LiveLink {
     });
   }
 
+  /** When we last heard anything from the partner (Date.now()). Pings arrive every 2 s once connected. */
+  private lastHeard = 0;
+
+  /** The current partner has gone quiet (closed the tab, reloaded): a newcomer may take the seat. */
+  private partnerQuiet(): boolean {
+    return Date.now() - this.lastHeard > 6000;
+  }
+
+  /** Forget a partner that left without saying goodbye, so the person who reloads can rejoin the room. */
+  private releaseGhost(nextPeer: string): void {
+    this.opts.onLog({ type: 'peer_replaced', actor: 'system', partner_mode: 'live', room: this.opts.room, from: this.partnerId, to: nextPeer });
+    try {
+      this.partnerConnection?.close();
+    } catch {
+      /* Already gone. */
+    }
+    this.partnerConnection = null;
+    this.rawChannel = null;
+    this.dataReady = false;
+    this.mediaReady = false;
+    this.connected = false;
+    this.sentLocal = false;
+    this.placing = false;
+    this.gotPartnerId = false;
+    this.remoteStream = null;
+    this.partnerId = nextPeer;
+    this.opts.onRemoteStream(null);
+  }
+
   private takeConnection(conn: import('peerjs').DataConnection): void {
+    if (this.dataReady && this.partnerConnection && conn.peer !== this.partnerId && this.partnerQuiet()) this.releaseGhost(conn.peer);
     if (this.dataReady && this.partnerConnection && conn.peer !== this.partnerId) {
       conn.on('open', () => {
         conn.send({ type: 'full' } satisfies LiveWire);
@@ -329,7 +374,7 @@ export class LiveLink {
       this.dataReady = true;
       this.diagnostics.data = true;
       this.diagnostics.path = this.diagnostics.path || 'peerjs';
-      if (conn.dataChannel) this.watchRaw(conn.dataChannel, false);
+      // PeerJS's own channel is read by PeerJS (conn.on('data')); taking over its onmessage broke delivery.
       this.refresh();
       if (this.localStream) this.placeCall(this.peerRef!, conn.peer);
     };
@@ -375,7 +420,7 @@ export class LiveLink {
     const pc = call.peerConnection;
     if (pc) {
       pc.addEventListener('datachannel', (event) => {
-        if (event.channel.label === 'study4' || event.channel.label.startsWith('dc_')) this.watchRaw(event.channel, false);
+        if (event.channel.label === 'study4') this.watchRaw(event.channel, false);
       });
       if (initiator && pc.connectionState !== 'closed') {
         try {
@@ -446,7 +491,7 @@ export class LiveLink {
 
   private notePartner(id: string): void {
     if (!id) return;
-    if (this.sawPartner && this.partnerId && this.partnerId !== id && this.dataReady) return;
+    if (this.sawPartner && this.partnerId && this.partnerId !== id && this.dataReady && !this.partnerQuiet()) return;
     this.partnerId = id;
     this.sawPartner = true;
   }
@@ -467,6 +512,7 @@ export class LiveLink {
   }
 
   private onWire(body: LiveWire, from: string): void {
+    this.lastHeard = Date.now();
     if (!this.firstSighting(body)) return;
     this.counts.received += 1;
     this.counts.lastReceived = body.type;
@@ -502,6 +548,13 @@ export class LiveLink {
     if (body.type === 'full') {
       this.connected = false;
       this.opts.onStatus({ state: 'full' });
+      // The host may still be holding a partner who just reloaded; ask again shortly.
+      window.setTimeout(() => {
+        if (this.stopped || this.connected) return;
+        this.dataReady = false;
+        this.partnerConnection = null;
+        this.ensureData();
+      }, 4000);
       this.opts.onLog({ type: 'peer_full', actor: 'system', partner_mode: 'live', room: this.opts.room });
       return;
     }
@@ -550,7 +603,13 @@ export class LiveLink {
       this.opts.onEmoji(body.code);
       return;
     }
-    if (body.type === 'effect') this.opts.onEffect(body.name, body.playAt, body.psc);
+    if (body.type === 'effect') {
+      // Re-express "inMs from when it was sent" on the sender's clock, which is what onEffect expects.
+      const playAt = typeof body.inMs === 'number'
+        ? Date.now() + this.offset + Math.max(0, body.inMs - this.latencyMs / 2)
+        : body.playAt;
+      this.opts.onEffect(body.name, playAt, body.psc);
+    }
     if (body.type === 'cancel') this.opts.onCancel?.(body.name);
   }
 
