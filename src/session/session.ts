@@ -113,8 +113,7 @@ export class Session {
   private inputLabel = 'none';
   private requestedAudio: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean } | null = null;
   private appliedAudio: { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean } = {};
-  private voiceAnswered = false;
-  /** When the local meter first sat under 0.01 on the mic-check screen. 0 means it has moved. */
+  /** When the local meter first sat under 0.01 in the store. 0 means it has moved. */
   private silentSince = 0;
   private onVoiceGesture = (): void => {
     this.localMeter.resume();
@@ -233,9 +232,7 @@ export class Session {
           this.log.push(performance.now(), { type: 'partner_id', actor: 'system', partnerPid, room: this.inbound.room });
         },
         onStatus: (status) => {
-          const previous = this.liveStatus.state;
           this.liveStatus = status;
-          if (previous === 'connected' && status.state !== 'connected' && this.phase === 'interstitial') this.voiceAnswered = false;
           if (status.state === 'connected' && 'role' in status && status.role) this.liveRole = status.role;
           if (status.state === 'connected') {
             this.publishLook();
@@ -306,7 +303,7 @@ export class Session {
       const panel = document.createElement('aside');
       panel.className = 'debug-live';
       panel.dataset.debugLive = '1';
-      panel.innerHTML = '<p data-debug-status></p><p data-debug-offset></p><p data-debug-last></p><p data-debug-audio></p><p data-debug-levels></p><p data-debug-rtc></p><p data-debug-aec></p><p data-debug-attempt></p>';
+      panel.innerHTML = `<p data-debug-status></p><p data-debug-offset></p><p data-debug-last></p><p data-debug-audio></p><p data-debug-levels></p><p data-debug-rtc></p><p data-debug-aec></p><p data-debug-attempt></p>${this.debugVoiceHtml()}`;
       document.body.classList.add('debug-audio');
       viewport.appendChild(panel);
     }
@@ -331,8 +328,8 @@ export class Session {
     this.fit();
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKey);
-    stage.addEventListener('click', this.onClick);
-    stage.addEventListener('change', this.onChange);
+    viewport.addEventListener('click', this.onClick);
+    viewport.addEventListener('change', this.onChange);
     window.addEventListener('popstate', this.onPop);
     history.pushState({ study4: 1 }, '');
     document.title = this.config.brand.name;
@@ -390,7 +387,6 @@ export class Session {
     this.stopCamera();
     window.clearInterval(this.voiceTimer);
     window.clearInterval(this.rtcTimer);
-    window.clearTimeout(this.roomHintTimer);
     this.localMeter.close();
     this.remoteMeter.close();
     if (this.meterCtx && this.meterCtx.state !== 'closed') void this.meterCtx.close().catch(() => undefined);
@@ -492,10 +488,11 @@ export class Session {
     else if (id === 'tutorial-next') this.finishTutorial();
     else if (id === 'tutorial-skip') this.finishTutorial();
     else if (id === 'enter-store' && !this.storeDoorLocked()) {
+      // Enter is the gesture that starts partner audio. There is no separate voice check.
       this.playPartnerVoice();
       this.startStore();
     }
-    else if (button?.dataset.hearPartner === 'yes' || button?.dataset.hearPartner === 'no') this.confirmPartnerVoice(button.dataset.hearPartner === 'yes');
+    else if (button?.dataset.hearPartner === 'yes' || button?.dataset.hearPartner === 'no') this.playPartnerVoice();
     else if (button?.dataset.partnerVoice != null) this.playPartnerVoice();
     else if (id === 'clip-btn') this.markClip();
     else if (id === 'confirm-clips') void this.finishClips();
@@ -894,56 +891,20 @@ export class Session {
     // A joint store opens only when the partner is connected, so both people shop at the same time.
     const waiting = this.mustWaitForPartner();
     const locked = this.storeDoorLocked();
-    const voice = this.liveAudio ? `
-      <div class="voice-check" data-voice-check>
-        <p class="room-code" data-room-code></p>
-        <p class="partner-line" data-partner-line></p>
-        <p class="note" data-room-hint hidden></p>
-        <p>${esc(bi('Say something — the bar should move'))}</p>
-        <div class="level-row">
-          <div class="level-col">
-            <span>${esc(bi('You'))}</span>
-            <div class="level-track" data-local-meter aria-hidden="true"><i data-local-meter-fill></i></div>
-          </div>
-          <div class="level-col" data-remote-meter hidden>
-            <span>${esc(bi('Partner'))}</span>
-            <div class="level-track" aria-hidden="true"><i data-remote-meter-fill></i></div>
-          </div>
-        </div>
-        <p data-meter-state></p>
-        ${this.micPickerHtml()}
-        <p class="note" data-mic-hint hidden></p>
-        <p class="note mic-silent" data-mic-silent hidden></p>
-        <div data-hear-block ${waiting ? 'hidden' : ''}>
-          <p>${esc(bi('Hear partner?'))}</p>
-          <div class="row">
-            <button type="button" class="primary" data-hear-partner="yes">${esc(bi('Yes, I hear them'))}</button>
-            <button type="button" class="ghost" data-hear-partner="no">${esc(bi('No, I hear nothing'))}</button>
-          </div>
-          <button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button>
-          <p class="note" data-voice-note></p>
-        </div>
-        <p class="note">${esc(bi('If you are in the same room, echo cancellation can quiet the voice. It stays on. Speak close to your own phone.'))}</p>
-      </div>` : '';
+    const room = this.inbound.room ? `<p class="room-code" data-room-code></p>` : '';
     this.shell.stage.innerHTML = this.frame(`
       <section class="card">
         ${this.brandLockup()}
         <h1>${esc(this.config.copy.interstitial)}</h1>
         ${partner}
-        ${this.liveBanner()}
-        ${voice}
+        <p class="wait-partner" data-wait-partner ${waiting ? '' : 'hidden'}>${esc(bi('Waiting for your partner…'))}</p>
+        ${room}
         <button type="button" class="primary" id="enter-store" ${locked ? 'disabled' : ''}>${esc(this.config.copy.enterStore)}</button>
       </section>`);
-    if (waiting) {
-      this.log.push(performance.now(), { type: 'wait_partner_start', actor: 'system' });
-      this.armRoomHint();
-    } else if (!locked) this.armInterstitialTimer();
-    this.primeMeter();
+    if (waiting) this.log.push(performance.now(), { type: 'wait_partner_start', actor: 'system' });
+    else if (!locked) this.armInterstitialTimer();
     this.paintLiveStatus();
-    this.paintPartnerLine();
     this.paintMicPicker();
-    this.paintMeterState();
-    void this.noteInputDevice('check');
   }
 
   private interstitialTimerArmed = false;
@@ -965,25 +926,22 @@ export class Session {
     return !!this.link && this.link.mediaUp;
   }
 
-  /** Live voice waits for a yes/no on "Hear partner?" so both people confirm the sound before the store. */
+  /** The store opens once the partner's media is up. There is no separate voice questionnaire. */
   private storeDoorLocked(): boolean {
-    return this.mustWaitForPartner() || (this.liveAudio && !this.voiceAnswered);
+    return this.mustWaitForPartner();
   }
 
   /** Called on every live status change: opens the store door once the partner is connected. */
   private updatePartnerWait(): void {
     if (this.phase !== 'interstitial') return;
     const waiting = this.mustWaitForPartner();
-    const hear = this.q<HTMLElement>('[data-hear-block]');
-    const remote = this.q<HTMLElement>('[data-remote-meter]');
+    const note = this.q('[data-wait-partner]');
+    const hear = this.shell.viewport.querySelector<HTMLElement>('[data-hear-block]');
+    const remote = this.shell.viewport.querySelector<HTMLElement>('[data-remote-meter]');
     const button = this.q<HTMLButtonElement>('#enter-store');
+    if (note) note.hidden = !waiting;
     if (hear) hear.hidden = waiting;
     if (remote) remote.hidden = waiting;
-    if (!waiting) {
-      const hint = this.q('[data-room-hint]');
-      if (hint) hint.hidden = true;
-      window.clearTimeout(this.roomHintTimer);
-    }
     if (button) button.disabled = this.storeDoorLocked();
     if (!this.storeDoorLocked()) {
       this.log.push(performance.now(), { type: 'wait_partner_end', actor: 'system' });
@@ -1109,6 +1067,7 @@ export class Session {
         </div>
         ${this.liveBanner()}
         ${this.micControl()}
+        <p class="mic-toast" data-mic-toast hidden></p>
         <p class="toast" data-toast hidden></p>
         <p class="match" data-match hidden></p>
         <p class="float-emoji" data-partner-emoji hidden></p>
@@ -3187,7 +3146,29 @@ export class Session {
 
   private micControl(): string {
     if (!this.liveAudio) return '';
-    return `<div class="partner-controls"><button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(bi(this.micOn ? 'Mic on' : 'Mic off'))}</button><button type="button" class="partner-voice" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button></div>${this.micPickerHtml()}<p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
+    return `<button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(bi(this.micOn ? 'Mic on' : 'Mic off'))}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
+  }
+
+  /** Meters, the microphone menu, and Hear partner live in the debug panel only. */
+  private debugVoiceHtml(): string {
+    if (!this.liveAudio) return '';
+    return `<div class="debug-voice" data-debug-voice>
+      <p>${esc(bi('Say something — the bar should move'))}</p>
+      <div class="level-row">
+        <div class="level-col"><span>${esc(bi('You'))}</span><div class="level-track" data-local-meter><i data-local-meter-fill></i></div></div>
+        <div class="level-col" data-remote-meter hidden><span>${esc(bi('Partner'))}</span><div class="level-track"><i data-remote-meter-fill></i></div></div>
+      </div>
+      <p data-meter-state></p>
+      ${this.micPickerHtml()}
+      <p data-mic-hint hidden></p>
+      <p>${esc(bi('If you are in the same room, echo cancellation can quiet the voice. It stays on. Speak close to your own phone.'))}</p>
+      <div data-hear-block hidden>
+        <p>${esc(bi('Hear partner?'))}</p>
+        <button type="button" data-hear-partner="yes">${esc(bi('Yes, I hear them'))}</button>
+        <button type="button" data-hear-partner="no">${esc(bi('No, I hear nothing'))}</button>
+        <button type="button" data-partner-voice="1">${esc(bi('Partner voice 🔊'))}</button>
+      </div>
+    </div>`;
   }
 
   private toggleMic(): void {
@@ -3247,9 +3228,9 @@ export class Session {
   private sampleVoice(): void {
     const local = this.localMeter.read();
     const remote = this.remoteMeter.read();
-    const fill = this.q<HTMLElement>('[data-local-meter-fill]');
+    const fill = this.shell.viewport.querySelector<HTMLElement>('[data-local-meter-fill]');
     if (fill) fill.style.width = `${Math.min(100, Math.round((local / 0.2) * 100))}%`;
-    const remoteFill = this.q<HTMLElement>('[data-remote-meter-fill]');
+    const remoteFill = this.shell.viewport.querySelector<HTMLElement>('[data-remote-meter-fill]');
     if (remoteFill) remoteFill.style.width = `${Math.min(100, Math.round((remote / 0.2) * 100))}%`;
     this.paintMeterState();
     this.paintSilentMic(local);
@@ -3282,15 +3263,6 @@ export class Session {
       });
     }
     this.log.push(performance.now(), { type: 'partner_voice_play', actor: 'participant' });
-  }
-
-  private confirmPartnerVoice(heard: boolean): void {
-    this.voiceAnswered = true;
-    this.playPartnerVoice();
-    this.log.push(performance.now(), { type: 'voice_heard', actor: 'participant', heard });
-    const note = this.q('[data-voice-note]');
-    if (note) setText(note, bi(heard ? 'Recorded: you can hear your partner.' : 'Recorded: you cannot hear your partner.'));
-    this.updatePartnerWait();
   }
 
   /** Open or resume the meter context. Must run inside the click, before await. */
@@ -3330,7 +3302,7 @@ export class Session {
     const options = this.mics.length
       ? this.mics.map((device) => `<option value="${esc(device.deviceId)}">${esc(device.label || 'Microphone')}</option>`).join('')
       : `<option value="${esc(current)}">${esc(this.inputLabel && this.inputLabel !== 'none' ? this.inputLabel : 'Microphone')}</option>`;
-    this.shell.stage.querySelectorAll<HTMLSelectElement>('[data-mic-device]').forEach((select) => {
+    this.shell.viewport.querySelectorAll<HTMLSelectElement>('[data-mic-device]').forEach((select) => {
       const sig = this.mics.map((device) => device.deviceId).join('|') || current;
       if (select.dataset.sig !== sig) {
         select.innerHTML = options;
@@ -3338,7 +3310,7 @@ export class Session {
       }
       if (current && [...select.options].some((option) => option.value === current)) select.value = current;
     });
-    const hint = this.q('[data-mic-hint]');
+    const hint = this.shell.viewport.querySelector<HTMLElement>('[data-mic-hint]');
     const silent = this.micLooksSilent(this.inputLabel);
     if (hint) {
       hint.hidden = !silent;
@@ -3351,7 +3323,7 @@ export class Session {
   }
 
   private paintMeterState(): void {
-    const node = this.q('[data-meter-state]');
+    const node = this.shell.viewport.querySelector<HTMLElement>('[data-meter-state]');
     if (!node) return;
     const state = this.localMeter.state;
     const text = state === 'running'
@@ -3394,20 +3366,21 @@ export class Session {
     this.paintMicPicker();
   }
 
-  /** On the mic check, a flat bar for 5 seconds means this input is not a real microphone. */
+  /** In the store, a flat mic for 10 seconds is a small toast, not a blocking screen. */
   private paintSilentMic(level: number): void {
-    const warn = this.q('[data-mic-silent]');
-    if (!warn) return;
-    const watching = this.phase === 'interstitial' && this.liveAudio && this.micOn && this.localMeter.state === 'running';
+    const toast = this.q('[data-mic-toast]');
+    if (!toast) return;
+    const watching = this.phase === 'store' && this.liveAudio && this.micOn && this.localMeter.state === 'running';
     if (!watching) {
-      warn.hidden = true;
+      toast.hidden = true;
+      if (this.phase !== 'store') this.silentSince = 0;
       return;
     }
     if (level >= 0.01) this.silentSince = 0;
     else if (this.silentSince === 0) this.silentSince = performance.now();
-    const silent = this.silentSince !== 0 && performance.now() - this.silentSince >= 5000;
-    warn.hidden = !silent;
-    if (silent) setText(warn, bi('Your microphone is silent. Choose another microphone.'));
+    const silent = this.silentSince !== 0 && performance.now() - this.silentSince >= 10000;
+    toast.hidden = !silent;
+    if (silent) setText(toast, bi('Your mic seems silent — check your microphone'));
   }
 
   private async noteInputDevice(reason: string): Promise<void> {
@@ -3487,40 +3460,12 @@ export class Session {
     window.location.replace(url.toString());
   }
 
-  private roomHintTimer = 0;
-
-  private armRoomHint(): void {
-    window.clearTimeout(this.roomHintTimer);
-    this.roomHintTimer = window.setTimeout(() => {
-      if (this.phase !== 'interstitial' || !this.mustWaitForPartner()) return;
-      const hint = this.q('[data-room-hint]');
-      if (!hint) return;
-      hint.hidden = false;
-      setText(hint, bi('Make sure your partner opened the same room code.'));
-    }, 20000);
-  }
-
-  private paintPartnerLine(): void {
-    const line = this.q('[data-partner-line]');
+  private paintRoomLine(): void {
     const room = this.q('[data-room-code]');
-    if (room) {
-      const code = this.inbound.room ?? '';
-      room.hidden = !code;
-      if (code) setText(room, `Room ${code}\n房間 ${code}`);
-    }
-    if (!line) return;
-    if (!this.liveCopy) {
-      line.hidden = true;
-      return;
-    }
-    line.hidden = false;
-    const state = this.liveStatus.state;
-    const text = this.partnerMediaUp()
-      ? 'Partner: connected'
-      : state === 'connecting' || state === 'reconnecting'
-        ? 'Partner: connecting'
-        : 'Partner: not connected';
-    setText(line, bi(text));
+    if (!room) return;
+    const code = this.inbound.room ?? '';
+    room.hidden = !code;
+    if (code) setText(room, `Room ${code}\n房間 ${code}`);
   }
 
   private liveBanner(): string {
@@ -3569,7 +3514,7 @@ export class Session {
       node.hidden = !link;
       setText(node, link);
     });
-    this.paintPartnerLine();
+    this.paintRoomLine();
     this.paintDebug();
   }
 
