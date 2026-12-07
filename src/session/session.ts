@@ -163,6 +163,10 @@ export class Session {
   private highlights: (Highlight & { saved: boolean })[] = [];
   private capturedToken = 0;
   private endingStore = false;
+  /** End experience goes to the survey even though the status is complete. */
+  private redirectOnExit = false;
+  /** The stream actually handed to the peer call: canvas video plus the microphone. */
+  private outgoing: MediaStream | null = null;
   private handedOff = false;
   private blockReason: BlockReason | null = null;
   private frozenStoreMs = 0;
@@ -255,6 +259,7 @@ export class Session {
           this.beginSharedEffect(name, localWall, 'joint', psc);
         },
         onCancel: (name) => this.cancelEffect(name, 'partner'),
+        onFinished: () => this.onPartnerFinished(),
         onLog: (event) => this.log.push(performance.now(), event),
       });
     }
@@ -278,7 +283,7 @@ export class Session {
       const panel = document.createElement('aside');
       panel.className = 'debug-live';
       panel.dataset.debugLive = '1';
-      panel.innerHTML = '<p data-debug-status></p><p data-debug-offset></p><p data-debug-last></p><p data-debug-attempt></p>';
+      panel.innerHTML = '<p data-debug-status></p><p data-debug-offset></p><p data-debug-last></p><p data-debug-audio></p><p data-debug-attempt></p>';
       viewport.appendChild(panel);
     }
     if (this.inbound.researcher) {
@@ -537,7 +542,7 @@ export class Session {
     this.paintLiveStatus();
     if (this.inbound.sim) {
       // Sim: no camera, but the partner still receives the simulated try-on view.
-      if (this.link) this.link.setStream(this.outgoingStream(new MediaStream()));
+      if (this.link) this.link.setStream(this.noteOutgoing(this.outgoingStream(new MediaStream())));
       this.renderWebcam();
       return;
     }
@@ -558,7 +563,7 @@ export class Session {
       if (this.liveAudio && this.stream.getAudioTracks().length > 0 && this.micOn) {
         this.log.push(performance.now(), { type: 'mic_on', actor: 'participant' });
       }
-      if (this.link) this.link.setStream(this.outgoingStream(this.stream));
+      if (this.link) this.link.setStream(this.noteOutgoing(this.outgoingStream(this.stream)));
       this.renderWebcam();
     } catch (error) {
       this.log.push(performance.now(), { type: 'camera_denied', actor: 'system' });
@@ -907,6 +912,8 @@ export class Session {
       const finish = this.q<HTMLButtonElement>('#finish-store');
       if (finish && this.phase === 'store') {
         finish.hidden = false;
+        finish.style.zIndex = '40';
+        finish.style.pointerEvents = 'auto';
         this.log.push(performance.now(), { type: 'finish_offered', actor: 'system' });
       }
     }, minimum);
@@ -917,9 +924,60 @@ export class Session {
   private finishTimer = 0;
 
   private finishStoreEarly(): void {
-    if (this.phase !== 'store') return;
-    this.log.push(performance.now(), { type: 'store_finish_early', actor: 'participant', msLeft: Math.max(0, Math.round(this.storeEndAt - performance.now())) });
-    this.endStore();
+    if (this.handedOff || this.endingStore) return;
+    if (this.phase !== 'store' && this.phase !== 'cart' && this.phase !== 'clips') return;
+    this.log.push(performance.now(), { type: 'store_finish_early', actor: 'participant', msLeft: this.phase === 'store' ? Math.max(0, Math.round(this.storeEndAt - performance.now())) : 0 });
+    this.redirectOnExit = true;
+    this.leaveToSurvey();
+  }
+
+  /**
+   * End experience: close the room and the camera, write the log, then go to the survey.
+   * The partner is told first, so they see "Your partner has finished" and can end themselves.
+   * The cart and clips are skipped; this button leaves the study.
+   */
+  private leaveToSurvey(): void {
+    if (this.handedOff) return;
+    this.endingStore = true;
+    window.clearTimeout(this.storeTimer);
+    window.clearTimeout(this.finishTimer);
+    const now = performance.now();
+    if (this.phase === 'store') {
+      if (this.faceClock.update(true, now) === 'end') {
+        this.log.push(now, { type: 'tracking_lost_end', actor: 'system', quality: 1 });
+      }
+      this.handClock.update(true, now);
+      this.frozenStoreMs = Math.round(now - this.storeStartedPerf);
+      this.frozenLostMs = Math.round(this.faceClock.total(now));
+      this.frozenHandMs = Math.round(this.handClock.total(now));
+      this.storeEndedAt = isoWithOffset();
+      this.log.push(now, { type: 'store_end', actor: 'participant' });
+    }
+    try { this.link?.sendFinished(); } catch { /* The channel may already be closed. */ }
+    this.link?.stop();
+    this.partner.stop();
+    this.stopCamera();
+    void this.handoff('complete', null);
+  }
+
+  private partnerFinished = false;
+
+  private onPartnerFinished(): void {
+    this.partnerFinished = true;
+    this.log.push(performance.now(), { type: 'partner_finished', actor: 'partner' });
+    this.paintPartnerFinished();
+  }
+
+  private paintPartnerFinished(): void {
+    const note = this.q('[data-partner-finished]');
+    if (note) {
+      note.hidden = !this.partnerFinished;
+      if (this.partnerFinished) setText(note, bi('Your partner has finished. You can end too.'));
+    }
+    if (this.partnerFinished) {
+      const finish = this.q<HTMLButtonElement>('#finish-store');
+      if (finish) finish.hidden = false;
+    }
   }
 
   private mountChrome(mode: 'store' | 'practice'): void {
@@ -983,6 +1041,7 @@ export class Session {
         <section class="rail float-side right" data-rail="hats"><div class="grid">${items('hats')}</div><div class="rail-colors" data-rail-colors="hats"></div></section>
         <p class="arm-banner" data-arm hidden></p>
         ${practice ? '' : `<button type="button" class="primary finish-store" id="finish-store" data-press="finish-store" hidden>${esc(bi('Finish shopping'))}</button>`}
+        <p class="partner-finished" data-partner-finished hidden></p>
         <div class="effect-controls float-effects" data-effect-cues>
           ${effectChip('spotlight', bi('Spotlight'))}
           ${effectChip('window_display', bi('Window display'))}
@@ -1829,7 +1888,7 @@ export class Session {
     this.renderHandoff(status, reason);
     this.releaseMedia();
     // A finished session waits for the participant to press Take survey; other endings go back on their own.
-    if (this.handoffUrl && status !== 'complete') {
+    if (this.handoffUrl && (status !== 'complete' || this.redirectOnExit)) {
       const wait = this.inbound.handoffMs ?? this.config.session.handoffDelayMs;
       window.setTimeout(() => {
         if (this.handoffUrl) location.replace(this.handoffUrl);
@@ -2002,6 +2061,11 @@ export class Session {
    * The partner sees the same try-on view the participant sees (camera + worn products + effects),
    * un-mirrored like a normal video call, with the participant's own microphone.
    */
+  private noteOutgoing(stream: MediaStream): MediaStream {
+    this.outgoing = stream;
+    return stream;
+  }
+
   private outgoingStream(camera: MediaStream): MediaStream {
     const canvas = document.createElement('canvas');
     canvas.width = 640;
@@ -2153,6 +2217,7 @@ export class Session {
     }
     const blocker = this.q<HTMLElement>('[data-blocker]');
     if (blocker) blocker.hidden = !this.viewportBlocked;
+    this.paintPartnerFinished();
     const labels = this.q('[data-labels]');
     if (labels) {
       labels.innerHTML = this.storeState.labels
@@ -2281,10 +2346,12 @@ export class Session {
       this.audioState.playing = true;
       this.audioState.blocked = false;
       this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: true });
+      this.paintDebug();
     }).catch(() => {
       this.audioState.playing = false;
       if (!this.audioState.blocked) this.log.push(performance.now(), { type: 'partner_audio', actor: 'system', playing: false, blocked: true });
       this.audioState.blocked = true;
+      this.paintDebug();
     });
   }
 
@@ -3063,10 +3130,13 @@ export class Session {
       return;
     }
     this.log.push(performance.now(), { type: 'room_join_typed', actor: 'participant', room });
+    // Same address the host's share link uses, plus an explicit microphone. A missing audio flag used to
+    // look like "audio off" on this path; live mode treats anything except audio=off as on, and we set it.
     const url = new URL(window.location.href);
     url.searchParams.set('room', room);
     url.searchParams.set('partner', 'live');
     url.searchParams.delete('seat');
+    if (url.searchParams.get('audio') !== 'off') url.searchParams.set('audio', 'on');
     window.location.replace(url.toString());
   }
 
@@ -3119,6 +3189,19 @@ export class Session {
     this.paintDebug();
   }
 
+  private audioDebugLine(): string {
+    const local = this.outgoing?.getAudioTracks() ?? this.stream?.getAudioTracks() ?? [];
+    const remoteEl = this.partnerAudio;
+    const remote = remoteEl?.srcObject instanceof MediaStream ? remoteEl.srcObject.getAudioTracks() : [];
+    const tracks = (list: MediaStreamTrack[]) => list.length === 0
+      ? 'none'
+      : list.map((track) => `${track.readyState} ${track.enabled ? 'enabled' : 'disabled'} ${track.muted ? 'muted' : 'unmuted'}`).join(', ');
+    const element = !remoteEl
+      ? 'no element'
+      : `${remoteEl.paused ? 'paused' : 'playing'} ${remoteEl.muted ? 'muted' : 'unmuted'} volume ${remoteEl.volume}`;
+    return `Local mic: ${tracks(local)} · Remote mic: ${tracks(remote)} · Remote audio: ${element}`;
+  }
+
   private onRemoteAttempt(name: EffectName, _sent: number): void {
     if (!this.link || this.phase !== 'store') return;
     // Match on arrival time: two computers' clocks can differ by seconds, which made a partner's pick look stale.
@@ -3137,8 +3220,9 @@ export class Session {
     if (status) status.textContent = `Mode ${mode} · data ${info?.data ? 'up' : 'down'} · media ${info?.media ? 'up' : 'down'} · ${info?.path || 'no path'} · ${info?.role || 'no role'}`;
     if (offset) offset.textContent = `Clock offset ${Math.round(info?.offset ?? 0)} ms`;
     const counts = this.link?.counts;
-    const audio = this.partnerAudio;
-    if (last) last.textContent = `Last sync ${info?.last || 'none'} · sent ${counts?.sent ?? 0} · received ${counts?.received ?? 0} (${counts?.lastReceived || '-'}) · partner audio ${audio ? (audio.paused ? 'PAUSED' : 'playing') + (audio.muted ? ' MUTED' : '') + ` tracks ${(audio.srcObject as MediaStream | null)?.getAudioTracks().map((t) => `${t.readyState}${t.enabled ? '' : '-disabled'}${t.muted ? '-silent' : ''}`).join(',') || 'none'}` : 'none'} · mic ${this.micOn ? 'on' : 'off'} ${this.stream?.getAudioTracks().map((t) => t.readyState + (t.enabled ? '' : '-disabled')).join(',') || 'no mic track'}`;
+    if (last) last.textContent = `Last sync ${info?.last || 'none'} · sent ${counts?.sent ?? 0} · received ${counts?.received ?? 0} (${counts?.lastReceived || '-'})`;
+    const audioLine = pick('[data-debug-audio]');
+    if (audioLine) audioLine.textContent = this.audioDebugLine();
     const armed = this.effectClock.attempt;
     if (attempt) {
       const playing = this.lastTriggered ? `Triggered ${this.lastTriggered.name} (${this.lastTriggered.source})` : 'No effect triggered';
