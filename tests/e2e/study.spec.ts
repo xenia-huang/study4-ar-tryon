@@ -1354,7 +1354,7 @@ test('the pre-store screen is the short intro and a waiting line', async ({ page
   await page.locator('.card').screenshot({ path: `${shots}/pre-store.png` });
 });
 
-test('a silent microphone asks you to choose another one', async () => {
+test('a silent microphone does not cover the partner picture', async () => {
   test.setTimeout(90000);
   const tone = '/tmp/study4-silence.wav';
   writeSilentWav(tone);
@@ -1385,7 +1385,7 @@ test('a silent microphone asks you to choose another one', async () => {
   await page.locator('#enter-store').click();
   await expect(page.locator('[data-mic-toast]')).toBeHidden();
   await page.waitForTimeout(11000);
-  await expect(page.locator('[data-mic-toast]')).toContainText('mic seems silent');
+  await expect(page.locator('[data-mic-toast]')).toBeHidden();
   await context.close();
   await browser.close();
 });
@@ -1497,4 +1497,26 @@ test('inbound audio stats are live for URL join and code join, JH and JL', async
     await context.close();
     await browser.close();
   }
+});
+
+test('voice starts off and joins only after Connect voice, once the partner is visible', async ({ browser }) => {
+  test.setTimeout(90000);
+  const context = await browser.newContext();
+  const host = await context.newPage();
+  const guest = await context.newPage();
+  await host.setViewportSize({ width: 1366, height: 720 });
+  await guest.setViewportSize({ width: 1366, height: 720 });
+  const shared = { cond: 'JL', partner: 'live', room: 'vjroom1', signal: 'local', audio: 'on', storeMs: '300000' };
+  await host.goto(url({ ...shared, pid: 'vj-host', seat: 'host' }));
+  await guest.goto(url({ ...shared, pid: 'vj-guest', seat: 'guest' }));
+  await Promise.all([reachStore(host), reachStore(guest)]);
+  const join = host.locator('[data-mic]');
+  await expect(join).toBeVisible({ timeout: 15000 });
+  await expect(join).toContainText('Connect voice');
+  await expect(host.locator('[data-mic-toast]')).toBeHidden();
+  await join.click();
+  await expect(join).toContainText('Mic on');
+  const types = await host.evaluate(() => window.__study4.events().map((event) => event.type));
+  expect(types).toContain('voice_join');
+  await context.close();
 });

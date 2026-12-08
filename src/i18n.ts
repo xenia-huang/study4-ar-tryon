@@ -198,6 +198,8 @@ export const ZH: Record<string, string> = {
   'Partner disconnected. Reconnecting…': '夥伴已斷線，重新連線中…',
   'This room already has two people.': '這個房間已經有兩個人了。',
   'Mic on': '麥克風開',
+  'Connect voice': '連接語音',
+  'Partner has not connected voice yet': '同伴尚未連接語音',
   'Mic off': '麥克風關',
   Speaking: '說話中',
   'Say something — the bar should move': '說一句話，這條應該會跳動',

@@ -84,6 +84,8 @@ export class Session {
   /** Guest in a low-PSC room: when the host's decision for a shared effect last arrived. */
   private hostEffectSeen = 0;
   private micOn = true;
+  /** Joint rooms: voice starts off and joins only when this person presses Connect voice (after seeing the partner). */
+  private voiceJoined = false;
   /** What the participant did in the store (counted when the store shows the result). */
   private counts = { glassTry: 0, hatTry: 0, glassColor: 0, hatColor: 0, light: 0 };
   private lastSamplePerf = -Infinity;
@@ -113,8 +115,6 @@ export class Session {
   private inputLabel = 'none';
   private requestedAudio: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean } | null = null;
   private appliedAudio: { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean } = {};
-  /** When the local meter first sat under 0.01 in the store. 0 means it has moved. */
-  private silentSince = 0;
   private onVoiceGesture = (): void => {
     this.localMeter.resume();
     this.remoteMeter.resume();
@@ -242,6 +242,7 @@ export class Session {
           this.updatePartnerWait();
           this.paintLiveStatus();
           this.paintPartnerFeed();
+          this.paintMicState();
         },
         onRemoteStream: (stream) => {
           // A second call can bring a stream without sound; never let it replace the one carrying the partner's voice.
@@ -621,8 +622,10 @@ export class Session {
         return;
       }
       this.log.push(performance.now(), { type: 'camera_granted', actor: 'system' });
-      if (this.liveAudio && this.stream.getAudioTracks().length > 0 && this.micOn) {
-        this.log.push(performance.now(), { type: 'mic_on', actor: 'participant' });
+      if (this.liveAudio && !this.voiceJoined) {
+        // The track stays on the call (so no renegotiation later) but is silent until Connect voice.
+        this.micOn = false;
+        this.stream.getAudioTracks().forEach((track) => { track.enabled = false; });
       }
       if (this.link) this.link.setStream(this.noteOutgoing(this.outgoingStream(this.stream)));
       this.bindLocalMeter();
@@ -2440,7 +2443,7 @@ export class Session {
     this.onVoiceGesture();
     const el = this.partnerAudio;
     if (!el || !el.srcObject) return;
-    el.muted = false;
+    el.muted = !this.voiceJoined;
     el.volume = 1;
     if (!el.paused) {
       this.audioState.playing = true;
@@ -2461,6 +2464,7 @@ export class Session {
   }
 
   private paintPartnerFeed(): void {
+    this.paintMicState();
     const canvas = this.q<HTMLCanvasElement>('[data-partner-canvas]');
     const video = this.q<HTMLVideoElement>('[data-partner-video]');
     if (!canvas || !video) return;
@@ -3062,7 +3066,8 @@ export class Session {
         lightingLabels: this.config.session.lighting.map((light) => light.label),
       });
       this.actionCount += 1;
-      actual = outcome.actual.effect ?? name;
+      // Shared effects always play the one both people chose; low PSC keeps only the delay and the position offset here.
+      actual = name;
       const rect = this.canvas()?.getBoundingClientRect();
       psc = {
         intended: name,
@@ -3071,7 +3076,7 @@ export class Session {
         y: clamp01(0.42 + outcome.jitterY / Math.max(1, rect?.height ?? 360)),
         jitterX: outcome.jitterX,
         jitterY: outcome.jitterY,
-        consistent: outcome.consistent,
+        consistent: true,
       };
       playAt += outcome.delayMs;
     }
@@ -3160,18 +3165,30 @@ export class Session {
   private micHoverSince = 0;
 
   private paintMicState(): void {
-    const button = this.q('[data-mic]');
+    const button = this.q<HTMLElement>('[data-mic]');
     if (button) {
-      setText(button, bi(this.micOn ? 'Mic on' : 'Mic off'));
-      button.classList.toggle('is-off', !this.micOn);
+      setText(button, this.micLabel());
+      button.classList.toggle('is-off', this.voiceJoined && !this.micOn);
+      button.classList.toggle('is-join', !this.voiceJoined);
+      // Connect voice appears once the partner's picture is up.
+      button.hidden = !this.voiceJoined && !this.partnerMediaUp();
     }
     const partner = this.q('[data-partner-mic]');
-    if (partner) partner.hidden = this.partnerMicOn;
+    if (partner) {
+      partner.hidden = this.partnerMicOn || !this.partnerMediaUp();
+      setText(partner, bi(this.voiceJoined ? "Partner's mic is off" : 'Partner has not connected voice yet'));
+    }
+  }
+
+  private micLabel(): string {
+    if (!this.voiceJoined) return bi('Connect voice');
+    return bi(this.micOn ? 'Mic on' : 'Mic off');
   }
 
   private micControl(): string {
     if (!this.liveAudio) return '';
-    return `<button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(bi(this.micOn ? 'Mic on' : 'Mic off'))}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
+    const off = this.voiceJoined && !this.micOn;
+    return `<button type="button" class="mic-toggle${off ? ' is-off' : ''}${this.voiceJoined ? '' : ' is-join'}" data-mic="1"${!this.voiceJoined && !this.partnerMediaUp() ? ' hidden' : ''}>${esc(this.micLabel())}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn || !this.partnerMediaUp() ? 'hidden' : ''}>${esc(bi(this.voiceJoined ? "Partner's mic is off" : 'Partner has not connected voice yet'))}</p>`;
   }
 
   /** Meters, the microphone menu, and Hear partner live in the debug panel only. */
@@ -3196,8 +3213,27 @@ export class Session {
     </div>`;
   }
 
+  /** Connect voice: start sending the microphone and play the partner's voice. */
+  private joinVoice(): void {
+    if (!this.liveAudio || this.voiceJoined) return;
+    this.voiceJoined = true;
+    this.micOn = true;
+    const tracks = [...(this.stream?.getAudioTracks() ?? []), ...(this.outgoing?.getAudioTracks() ?? [])];
+    tracks.forEach((track) => { track.enabled = true; });
+    this.link?.sendMic(true);
+    this.kickPartnerAudio();
+    this.log.push(performance.now(), { type: 'voice_join', actor: 'participant' });
+    this.log.push(performance.now(), { type: 'mic_on', actor: 'participant' });
+    this.paintMicState();
+    if (this.phase === 'store') this.syncStore();
+  }
+
   private toggleMic(): void {
     if (!this.liveAudio) return;
+    if (!this.voiceJoined) {
+      this.joinVoice();
+      return;
+    }
     this.micOn = !this.micOn;
     // Keep the same track on the call. enabled=false mutes it; removing it would drop m=audio.
     const tracks = [...(this.stream?.getAudioTracks() ?? []), ...(this.outgoing?.getAudioTracks() ?? [])];
@@ -3385,28 +3421,18 @@ export class Session {
     });
     if (!this.stream.getAudioTracks().includes(track)) this.stream.addTrack(track);
     if (this.shareTrack) this.noteOutgoing(new MediaStream([this.shareTrack, track]));
-    this.silentSince = 0;
     this.bindLocalMeter();
     await this.noteInputDevice('switch');
     this.paintMicPicker();
   }
 
   /** In the store, a flat mic for 10 seconds is a small toast, not a blocking screen. */
-  private paintSilentMic(level: number): void {
+  /** The silent-mic toast is not shown to participants: it covered the partner's picture. The debug panel keeps the level. */
+  private paintSilentMic(_level: number): void {
     const toast = this.q('[data-mic-toast]');
-    if (!toast) return;
-    const watching = this.phase === 'store' && this.liveAudio && this.micOn && this.localMeter.state === 'running';
-    if (!watching) {
-      toast.hidden = true;
-      if (this.phase !== 'store') this.silentSince = 0;
-      return;
-    }
-    if (level >= 0.01) this.silentSince = 0;
-    else if (this.silentSince === 0) this.silentSince = performance.now();
-    const silent = this.silentSince !== 0 && performance.now() - this.silentSince >= 10000;
-    toast.hidden = !silent;
-    if (silent) setText(toast, bi('Your mic seems silent — check your microphone'));
+    if (toast) toast.hidden = true;
   }
+
 
   private async noteInputDevice(reason: string): Promise<void> {
     const track = this.stream?.getAudioTracks()[0];
