@@ -1893,6 +1893,15 @@ export class Session {
       used.add(blob);
       this.highlights.push({ ...clip, saved: false });
     }
+    // Always offer three clips: fill up with other recorded store moments.
+    const missing = this.config.session.maxClips - this.highlights.length;
+    if (missing > 0) {
+      const shown = this.highlights.map((clip) => ({ start: clip.start, end: clip.end, blob: this.recorder.build(clip.start, clip.end) as Blob }));
+      for (const segment of this.recorder.fillers(shown, missing)) {
+        this.highlights.push({ start: segment.start, end: segment.end, kind: 'marked', label: 'Your store moment', zh: '你的商店片段', saved: false });
+      }
+      this.highlights.sort((a, b) => a.start - b.start);
+    }
     this.log.push(performance.now(), {
       type: 'clips_offered', actor: 'system', n: this.highlights.length,
       clips: this.highlights.map((clip) => ({ kind: clip.kind, label: clip.label, startTMs: Math.round(clip.start - this.storeStartedPerf), durationMs: Math.round(clip.end - clip.start) })),

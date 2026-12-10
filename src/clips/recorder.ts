@@ -20,6 +20,9 @@ interface Segment {
 export class ClipRecorder {
   private stream: MediaStream | null = null;
   private segments: Segment[] = [];
+  /** Recent segments with nothing special in them, kept so the clips page can always offer three clips. */
+  private spare: Segment[] = [];
+  readonly maxSpare = 12;
   private live = new Set<MediaRecorder>();
   /** Segments still having their duration written in. */
   private pending = new Set<Promise<void>>();
@@ -38,7 +41,31 @@ export class ClipRecorder {
   }
 
   get available(): boolean {
-    return this.segments.length > 0;
+    return this.segments.length > 0 || this.spare.length > 0;
+  }
+
+  /**
+   * Extra clips to fill the page up to `count`: kept segments not used yet, then plain ones,
+   * each preferring segments that do not overlap what is already shown.
+   */
+  fillers(used: { start: number; end: number; blob: Blob }[], count: number): Segment[] {
+    const out: Segment[] = [];
+    const taken = new Set(used.map((clip) => clip.blob));
+    const shown = [...used];
+    for (const pool of [this.segments, this.spare]) {
+      for (const pass of [false, true]) {
+        for (const segment of pool) {
+          if (out.length >= count) return out;
+          if (taken.has(segment.blob)) continue;
+          const overlaps = shown.some((clip) => segment.start < clip.end && clip.start < segment.end);
+          if (overlaps && !pass) continue;
+          out.push(segment);
+          taken.add(segment.blob);
+          shown.push(segment);
+        }
+      }
+    }
+    return out;
   }
 
   /** `wanted` decides, when a segment ends, whether anything in it is worth keeping. */
@@ -80,15 +107,21 @@ export class ClipRecorder {
     recorder.onstop = () => {
       this.live.delete(recorder);
       const end = performance.now();
-      if (parts.length && end - start > 1500 && this.wanted(start, end)) {
+      if (parts.length && end - start > 1500) {
+        const keep = this.wanted(start, end);
         const raw = new Blob(parts, { type: this.mime });
         // MediaRecorder leaves the duration out of the file, so players cannot show or seek it. Write it in.
         const job = fixWebmDuration(raw, end - start, { logger: false })
           .catch(() => raw)
           .then((blob) => {
-            this.segments.push({ start, end, blob });
-            this.segments.sort((a, b) => a.start - b.start);
-            if (this.segments.length > this.maxSegments) this.segments.shift();
+            if (keep) {
+              this.segments.push({ start, end, blob });
+              this.segments.sort((a, b) => a.start - b.start);
+              if (this.segments.length > this.maxSegments) this.segments.shift();
+            } else {
+              this.spare.push({ start, end, blob });
+              if (this.spare.length > this.maxSpare) this.spare.shift();
+            }
           })
           .finally(() => this.pending.delete(job));
         this.pending.add(job);
@@ -125,7 +158,7 @@ export class ClipRecorder {
   segmentFor(start: number, end: number): Segment | null {
     let best: Segment | null = null;
     let bestScore = -Infinity;
-    for (const segment of this.segments) {
+    for (const segment of [...this.segments, ...this.spare]) {
       const overlap = Math.min(end, segment.end) - Math.max(start, segment.start);
       if (overlap > bestScore) {
         best = segment;
@@ -141,5 +174,6 @@ export class ClipRecorder {
 
   clear(): void {
     this.segments = [];
+    this.spare = [];
   }
 }
