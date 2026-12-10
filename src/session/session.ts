@@ -504,6 +504,7 @@ export class Session {
     else if (id === 'clip-btn') this.markClip();
     else if (id === 'confirm-clips') void this.finishClips();
     else if (id === 'download-log') this.downloadLog(false);
+    else if (id === 'copy-pid') void this.copyPid();
     else if (id === 'continue-survey' && this.handoffUrl) location.replace(this.handoffUrl);
     else if (id === 'end-store') this.endStore('researcher');
     else if (button?.dataset.copyLink) void this.copyShareLink(button);
@@ -571,17 +572,21 @@ export class Session {
     const wide = this.plan.participation === 'joint' && this.liveCopy ? ' wide' : '';
     this.shell.stage.innerHTML = this.frame(`
       <section class="card consent${wide}">
-        ${this.brandLockup()}
-        <h1>${esc(this.config.copy.consentHeading)}</h1>
-        <p>${esc(this.consentText())}</p>
-        <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
-        <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
-        ${this.connectIdBox()}
-        ${this.liveBanner()}
-        ${this.joinRoomBox()}
-        ${sim}
-        <p data-mic-permission role="alert" hidden></p>
-        <div class="row">${leave}<button type="button" class="primary" id="allow">${esc(this.config.copy.allowCamera)}</button></div>
+        <div class="consent-main">
+          ${this.brandLockup()}
+          <h1>${esc(this.config.copy.consentHeading)}</h1>
+          <p>${esc(this.consentText())}</p>
+          <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
+          <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
+        </div>
+        <div class="consent-side">
+          ${this.connectIdBox()}
+          ${this.liveBanner()}
+          ${this.joinRoomBox()}
+          ${sim}
+          <p data-mic-permission role="alert" hidden></p>
+          <div class="row">${leave}<button type="button" class="primary" id="allow">${esc(this.config.copy.allowCamera)}</button></div>
+        </div>
       </section>`);
     this.paintLiveStatus();
   }
@@ -2049,7 +2054,16 @@ export class Session {
     this.releaseMedia();
     // Every ending goes on to the survey by itself; Take survey stays on the page in case the browser blocks it.
     if (this.handoffUrl) {
-      const wait = this.inbound.handoffMs ?? this.config.session.handoffDelayMs;
+      // A finished session stays long enough to copy the participant code (it is also pre-filled in the survey).
+      const wait = this.inbound.handoffMs ?? (status === 'complete' ? Math.max(15000, this.config.session.handoffDelayMs) : this.config.session.handoffDelayMs);
+      const due = performance.now() + wait;
+      const tick = (): void => {
+        const left = Math.ceil((due - performance.now()) / 1000);
+        const line = this.q('[data-survey-countdown]');
+        if (line) setText(line, `The survey opens in ${Math.max(0, left)} s.\n問卷將在 ${Math.max(0, left)} 秒後開啟。`);
+        if (left > 0) window.setTimeout(tick, 250);
+      };
+      if (status === 'complete') tick();
       window.setTimeout(() => {
         if (this.handoffUrl) location.replace(this.handoffUrl);
       }, wait);
@@ -2119,6 +2133,27 @@ export class Session {
     };
   }
 
+  /** The participant code to copy back into CloudResearch Connect. */
+  private pidBox(): string {
+    return `<div class="pid-box">
+      <p class="pid-label">${esc(bi('Your participant code (copy it back into CloudResearch):'))}</p>
+      <div class="pid-row"><code class="pid-code" data-pid-code>${esc(this.pid)}</code><button type="button" class="ghost" id="copy-pid">${esc(bi('Copy'))}</button></div>
+      <p class="note">${esc(bi('The same code is already filled in as the first question of the survey.'))}</p>
+    </div>`;
+  }
+
+  private async copyPid(): Promise<void> {
+    const button = this.q('#copy-pid');
+    try {
+      await navigator.clipboard.writeText(this.pid);
+    } catch {
+      const code = this.q('[data-pid-code]');
+      if (code) { const range = document.createRange(); range.selectNodeContents(code); const sel = getSelection(); sel?.removeAllRanges(); sel?.addRange(range); document.execCommand('copy'); }
+    }
+    if (button) setText(button, bi('Copied'));
+    this.log.push(performance.now(), { type: 'pid_copied', actor: 'participant' });
+  }
+
   private renderHandoff(status: SessionStatus, reason: BlockReason | null): void {
     if (status === 'complete') {
       const button = this.handoffUrl
@@ -2128,9 +2163,10 @@ export class Session {
         <section class="card">
           ${this.brandLockup()}
           <h1>${esc(bi('Thank you! Now please take the survey.'))}</h1>
+          ${this.pidBox()}
           <p>${esc(bi(this.handoffUrl ? 'The store part is done. The questionnaire opens in a moment. If it does not, press the button.' : 'The store part is done. Press the button to answer a short questionnaire.'))}</p>
           ${button}
-          <p class="note">${esc(`Your participant code: ${this.pid}\n你的受試者代碼：${this.pid}`)}</p>
+          ${this.handoffUrl ? `<p class="note" data-survey-countdown></p>` : ''}
           ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
         </section>`);
       return;
