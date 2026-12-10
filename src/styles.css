@@ -835,3 +835,8 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .arm-banner.is-partner { font-size: 24px; padding: 12px 26px; top: 18%; box-shadow: 0 0 0 8px rgba(168, 91, 36, 0.35); animation: arm-pulse 0.9s ease-in-out infinite alternate; text-align: center; }
 @keyframes arm-pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.06); } }
 .partner-mic-off { color: #b3261e; font-weight: 800; font-size: 12px; text-align: center; }
+
+.connect-id { display: grid; gap: 4px; text-align: left; font-size: 14px; }
+.connect-id label { font-weight: 700; }
+.connect-id label .zh { display: inline; margin-left: 0.4em; }
+.connect-id input { padding: 8px 10px; border: 1px solid rgba(0,0,0,0.3); border-radius: 8px; font: inherit; }

@@ -232,6 +232,7 @@ export class Session {
         },
         onStatus: (status) => {
           this.liveStatus = status;
+          if (status.state === 'connected') this.everConnected = true;
           if (status.state === 'connected' && 'role' in status && status.role) this.liveRole = status.role;
           if (status.state === 'connected') {
             this.publishLook();
@@ -336,6 +337,7 @@ export class Session {
     viewport.addEventListener('click', this.onClick);
     viewport.addEventListener('change', this.onChange);
     window.addEventListener('popstate', this.onPop);
+    window.addEventListener('pagehide', this.onLeavePage);
     history.pushState({ study4: 1 }, '');
     document.title = this.config.brand.name;
     this.log.push(performance.now(), { type: 'session_start', actor: 'system', cond: this.plan.code, pid: this.pid });
@@ -574,6 +576,7 @@ export class Session {
         <p>${esc(this.consentText())}</p>
         <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
         <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
+        ${this.connectIdBox()}
         ${this.liveBanner()}
         ${this.joinRoomBox()}
         ${sim}
@@ -583,7 +586,61 @@ export class Session {
     this.paintLiveStatus();
   }
 
+  private connectIdBox(): string {
+    return `<div class="connect-id">
+      <label for="connect-id">${esc(bi('Your Connect ID'))}</label>
+      <input id="connect-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" value="${esc(this.connectId)}" placeholder="Connect ID">
+      <p class="join-hint" data-connect-hint hidden></p>
+    </div>`;
+  }
+
+  /** Reads and keeps the Connect ID; false (with a message) when it is empty. */
+  private takeConnectId(): boolean {
+    const input = this.q<HTMLInputElement>('#connect-id');
+    if (!input) return true;
+    if (this.inbound.sim && !input.value.trim()) return true;
+    const value = input.value.trim();
+    if (!value) {
+      const hint = this.q('[data-connect-hint]');
+      if (hint) { hint.hidden = false; setText(hint, bi('Please enter your Connect ID first.')); }
+      input.focus();
+      return false;
+    }
+    if (value !== this.connectId) this.log.push(performance.now(), { type: 'connect_id', actor: 'participant', connectId: value });
+    this.connectId = value;
+    saveConnectId(value);
+    return true;
+  }
+
+  /** Closing or leaving the page before the survey: one row in the Sheet saying where it stopped. */
+  private onLeavePage = (): void => {
+    if (this.handedOff || this.dropoutSent || this.inbound.sim) return;
+    if (this.lastStep === 'boot' || this.lastStep === 'gate' || this.lastStep === 'resume') return;
+    this.dropoutSent = true;
+    const lostPartner = this.plan.participation === 'joint' && this.everConnected && this.liveStatus?.state !== 'connected';
+    const reason: BlockReason = lostPartner ? 'partner_disconnected' : 'left_page';
+    this.log.push(performance.now(), { type: 'page_left', actor: 'participant', step: this.lastStep, reason });
+    if (this.lastStep === 'store') {
+      const now = performance.now();
+      this.frozenStoreMs = Math.round(now - this.storeStartedPerf);
+      this.frozenLostMs = Math.round(this.faceClock.total(now));
+      this.frozenHandMs = Math.round(this.handClock.total(now));
+    }
+    this.summary = buildSummary(this.log.events, {
+      tutok: this.tutok,
+      tutorialMs: this.tutorialMs,
+      storeMs: this.frozenStoreMs,
+      storeStartedAt: this.storeStartedAt,
+      storeEndedAt: this.storeEndedAt,
+      trackingLostMs: this.frozenLostMs,
+      handLostMs: this.frozenHandMs,
+      clipsSaved: this.highlightsSaved(),
+    });
+    this.sendToSheets(this.summaryParams('incomplete', reason));
+  };
+
   private async allowCamera(): Promise<void> {
+    if (!this.takeConnectId()) return;
     this.log.push(performance.now(), { type: 'consent_accept', actor: 'participant' });
     this.primeMeter();
     this.onVoiceGesture();
@@ -1055,6 +1112,13 @@ export class Session {
   }
 
   private partnerFinished = false;
+  /** The participant's Connect ID from the first page (kept across a reload in this tab). */
+  private connectId = readConnectId();
+  /** Last page reached before the survey, for the Sheet's laststep column. */
+  private lastStep: Phase = 'boot';
+  /** True once a live partner has been connected, so a later loss can be told apart from never connecting. */
+  private everConnected = false;
+  private dropoutSent = false;
 
   private onPartnerFinished(): void {
     this.partnerFinished = true;
@@ -2028,6 +2092,8 @@ export class Session {
       cond: this.plan.code || this.inbound.condRaw || 'NA',
       status,
       reason: reason ?? undefined,
+      connectid: this.connectId || undefined,
+      laststep: status === 'complete' ? undefined : stepLabel(this.lastStep),
       clips: summary?.clipsSaved ?? 0,
       tracklost: String(Math.round((summary?.trackingLostMs ?? 0) / 1000)),
       storesec: Math.round((summary?.storeMs ?? 0) / 1000),
@@ -3489,6 +3555,8 @@ export class Session {
   }
 
   private joinRoomFromInput(): void {
+    const typed = this.q<HTMLInputElement>('#connect-id')?.value.trim();
+    if (typed) { this.connectId = typed; saveConnectId(typed); }
     const input = this.q<HTMLInputElement>('#room-input');
     const hint = this.q('[data-join-hint]');
     const room = sanitizeRoom(input?.value ?? '');
@@ -3772,6 +3840,7 @@ export class Session {
   }
 
   private setPhase(phase: Phase): void {
+    if (phase !== 'handoff') this.lastStep = phase;
     this.phase = phase;
     this.log.setPhase(phase, performance.now());
     this.shell.stage.dataset.phase = phase;
@@ -3888,4 +3957,37 @@ function downloadBlob(blob: Blob, filename: string): void {
 /** Left hand (screen left, sunglasses rail side) colors the sunglasses; right hand colors the hat. */
 function railForHand(hand: GestureEvent['hand'] | undefined): 'sunglasses' | 'hats' {
   return hand === 'left' ? 'sunglasses' : 'hats';
+}
+
+const CONNECT_KEY = 'study4.connectid';
+
+/** Connect ID from the link (connectid or participantId), else the one typed earlier in this tab. */
+function readConnectId(): string {
+  try {
+    const q = new URLSearchParams(location.search);
+    const fromLink = (q.get('connectid') ?? q.get('participantId') ?? '').trim();
+    if (fromLink && !/^\{.*\}$|%/.test(fromLink)) return fromLink.slice(0, 64);
+    return (sessionStorage.getItem(CONNECT_KEY) ?? '').slice(0, 64);
+  } catch {
+    return '';
+  }
+}
+
+function saveConnectId(value: string): void {
+  try { sessionStorage.setItem(CONNECT_KEY, value); } catch { /* Kept in memory only. */ }
+}
+
+/** The Sheet's laststep value for a page. */
+function stepLabel(phase: Phase): string {
+  const labels: Partial<Record<Phase, string>> = {
+    consent: '1 consent 同意頁',
+    webcam: '2 camera 鏡頭設定',
+    tutorial: '3 tutorial 教學',
+    tutorial_video: '3 tutorial 教學',
+    interstitial: '4 waiting 進入商店前',
+    store: '5 store 商店',
+    cart: '6 cart 購物車',
+    clips: '7 clips 精華片段',
+  };
+  return labels[phase] ?? phase;
 }

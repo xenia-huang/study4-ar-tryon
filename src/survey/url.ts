@@ -76,6 +76,10 @@ export interface SummaryParams {
   cond: string;
   status: SessionStatus;
   reason?: BlockReason;
+  /** The participant's Connect ID, typed on the first page. */
+  connectid?: string;
+  /** Last page reached (for sessions that did not finish), e.g. "store 商店". */
+  laststep?: string;
   clips: number;
   /** Seconds the face was not tracked while in the store. */
   tracklost: string;
@@ -154,6 +158,7 @@ export function mergeReturnUrl(returnUrl: string, params: Record<string, string>
 
 const PID_SLOT = /^\{?pid\}?$/i;
 const COND_SLOT = /^\{?cond\}?$/i;
+const CONNECT_SLOT = /^\{?connect_?id\}?$/i;
 
 /** True for a Google Forms link (docs.google.com/forms or forms.gle). */
 export function isGoogleForm(href: string): boolean {
@@ -169,11 +174,12 @@ export function isGoogleForm(href: string): boolean {
  * Puts the participant code into a pre-filled survey link: every query value written as PID or {pid}
  * (for a Google Form, the answer typed in "Get pre-filled link") becomes the code, and COND or {cond} the condition.
  */
-export function fillSurveySlots(href: string, pid: string, cond?: string): string {
+export function fillSurveySlots(href: string, pid: string, cond?: string, connectId?: string): string {
   const url = new URL(href);
   for (const [key, value] of [...url.searchParams.entries()]) {
     if (PID_SLOT.test(value.trim())) url.searchParams.set(key, pid);
     else if (cond && COND_SLOT.test(value.trim())) url.searchParams.set(key, cond);
+    else if (connectId && CONNECT_SLOT.test(value.trim())) url.searchParams.set(key, connectId);
   }
   return url.toString();
 }
@@ -181,7 +187,7 @@ export function fillSurveySlots(href: string, pid: string, cond?: string): strin
 /** The survey link with the participant code filled in; other surveys also get the summary numbers. */
 export function buildHandoffUrl(returnUrl: string, summary: SummaryParams): { url: string } {
   const cond = `${summary.mode === 1 ? 'I' : 'J'}${summary.psc === 1 ? 'H' : 'L'}`;
-  const filled = fillSurveySlots(returnUrl, summary.pid, cond);
+  const filled = fillSurveySlots(returnUrl, summary.pid, cond, summary.connectid);
   // Google Forms ignore extra fields, so only the pre-filled answers go along (a shorter, cleaner link).
   if (isGoogleForm(filled)) return { url: filled };
   return { url: mergeReturnUrl(filled, summarySearchParams(summary)) };

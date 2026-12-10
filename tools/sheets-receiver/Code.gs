@@ -29,7 +29,8 @@ function doPost(e) {
 
     var sheet = book.getSheetByName(DATA_TAB);
     var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-    var target = rowFor(sheet, pid);
+    var target = rowFor(sheet, headers, pid);
+    if (row.status === 'complete') { row.laststep = ''; row.reason = ''; }
     headers.forEach(function (name, i) {
       // Leave formula and survey columns alone.
       if (!name || name === 'exclude' || !(name in row)) return;
@@ -53,10 +54,14 @@ function doPost(e) {
   }
 }
 
-/** The row already holding this pid (a repeat send), or the first empty row in column A. */
-function rowFor(sheet, pid) {
+/**
+ * The row already holding this pid (a repeat send, or an unfinished row now being completed),
+ * else the first row with no pid.
+ */
+function rowFor(sheet, headers, pid) {
+  var col = headers.indexOf('pid') + 1 || 2;
   var last = Math.max(sheet.getLastRow(), FIRST_DATA_ROW);
-  var ids = sheet.getRange(FIRST_DATA_ROW, 1, last - FIRST_DATA_ROW + 1, 1).getValues();
+  var ids = sheet.getRange(FIRST_DATA_ROW, col, last - FIRST_DATA_ROW + 1, 1).getValues();
   for (var i = 0; i < ids.length; i++) {
     if (pid && String(ids[i][0]) === pid) return FIRST_DATA_ROW + i;
   }
