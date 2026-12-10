@@ -199,6 +199,7 @@ export const ZH: Record<string, string> = {
   'This room already has two people.': '這個房間已經有兩個人了。',
   'Mic on': '麥克風開',
   'Connect voice': '連接語音',
+  'The store part is done. The questionnaire opens in a moment. If it does not, press the button.': '購物體驗已完成，問卷即將自動開啟；如果沒有開啟，請按下方按鈕。',
   'Partner has not connected voice yet': '同伴尚未連接語音',
   'Mic off': '麥克風關',
   Speaking: '說話中',

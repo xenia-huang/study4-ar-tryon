@@ -697,3 +697,19 @@ describe('sizes follow the head', () => {
     expect(glassesWidthFor(200)).toBe(190);
   });
 });
+
+describe('Google Form pre-filled participant code', () => {
+  const summary = { pid: 'P-7KQ2', mode: 2 as const, psc: 0 as const, status: 'complete' as const };
+  it('puts the code where the pre-filled link says PID and sends nothing else', () => {
+    const url = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=PID&entry.222=COND', summary as never).url;
+    const q = new URL(url).searchParams;
+    expect(q.get('entry.111')).toBe('P-7KQ2');
+    expect(q.get('entry.222')).toBe('JL');
+    expect(q.get('usp')).toBe('pp_url');
+    expect(q.has('psc')).toBe(false);
+  });
+  it('accepts {pid} written in the link', () => {
+    const url = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=%7Bpid%7D', summary as never).url;
+    expect(new URL(url).searchParams.get('entry.111')).toBe('P-7KQ2');
+  });
+});

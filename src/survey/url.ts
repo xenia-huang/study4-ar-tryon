@@ -152,9 +152,39 @@ export function mergeReturnUrl(returnUrl: string, params: Record<string, string>
   return url.toString();
 }
 
-/** The survey link with the summary numbers added. */
+const PID_SLOT = /^\{?pid\}?$/i;
+const COND_SLOT = /^\{?cond\}?$/i;
+
+/** True for a Google Forms link (docs.google.com/forms or forms.gle). */
+export function isGoogleForm(href: string): boolean {
+  try {
+    const url = new URL(href);
+    return (url.hostname === 'docs.google.com' && url.pathname.startsWith('/forms/')) || url.hostname === 'forms.gle';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Puts the participant code into a pre-filled survey link: every query value written as PID or {pid}
+ * (for a Google Form, the answer typed in "Get pre-filled link") becomes the code, and COND or {cond} the condition.
+ */
+export function fillSurveySlots(href: string, pid: string, cond?: string): string {
+  const url = new URL(href);
+  for (const [key, value] of [...url.searchParams.entries()]) {
+    if (PID_SLOT.test(value.trim())) url.searchParams.set(key, pid);
+    else if (cond && COND_SLOT.test(value.trim())) url.searchParams.set(key, cond);
+  }
+  return url.toString();
+}
+
+/** The survey link with the participant code filled in; other surveys also get the summary numbers. */
 export function buildHandoffUrl(returnUrl: string, summary: SummaryParams): { url: string } {
-  return { url: mergeReturnUrl(returnUrl, summarySearchParams(summary)) };
+  const cond = `${summary.mode === 1 ? 'I' : 'J'}${summary.psc === 1 ? 'H' : 'L'}`;
+  const filled = fillSurveySlots(returnUrl, summary.pid, cond);
+  // Google Forms ignore extra fields, so only the pre-filled answers go along (a shorter, cleaner link).
+  if (isGoogleForm(filled)) return { url: filled };
+  return { url: mergeReturnUrl(filled, summarySearchParams(summary)) };
 }
 
 export function postMessageTarget(returnUrl: string | null): string {
