@@ -26,6 +26,8 @@ export type BlockReason =
   | 'bad_cond'
   | 'abandoned'
   | 'timeout'
+  | 'left_page'
+  | 'partner_disconnected'
   | 'other';
 export type SessionStatus = 'complete' | 'incomplete' | 'blocked';
 export type ActionSource = 'solo' | 'joint' | 'replay';
