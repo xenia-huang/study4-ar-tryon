@@ -182,7 +182,6 @@ export class Session {
   private capturedToken = 0;
   private endingStore = false;
   /** End experience goes to the survey even though the status is complete. */
-  private redirectOnExit = false;
   /** The stream actually handed to the peer call: canvas video plus the microphone. */
   private outgoing: MediaStream | null = null;
   private handedOff = false;
@@ -1023,7 +1022,6 @@ export class Session {
       this.endStore();
       return;
     }
-    this.redirectOnExit = true;
     this.leaveToSurvey();
   }
 
@@ -1985,8 +1983,8 @@ export class Session {
     }
     this.renderHandoff(status, reason);
     this.releaseMedia();
-    // A finished session waits for the participant to press Take survey; other endings go back on their own.
-    if (this.handoffUrl && (status !== 'complete' || this.redirectOnExit)) {
+    // Every ending goes on to the survey by itself; Take survey stays on the page in case the browser blocks it.
+    if (this.handoffUrl) {
       const wait = this.inbound.handoffMs ?? this.config.session.handoffDelayMs;
       window.setTimeout(() => {
         if (this.handoffUrl) location.replace(this.handoffUrl);
@@ -2064,7 +2062,7 @@ export class Session {
         <section class="card">
           ${this.brandLockup()}
           <h1>${esc(bi('Thank you! Now please take the survey.'))}</h1>
-          <p>${esc(bi('The store part is done. Press the button to answer a short questionnaire.'))}</p>
+          <p>${esc(bi(this.handoffUrl ? 'The store part is done. The questionnaire opens in a moment. If it does not, press the button.' : 'The store part is done. Press the button to answer a short questionnaire.'))}</p>
           ${button}
           <p class="note">${esc(`Your participant code: ${this.pid}\n你的受試者代碼：${this.pid}`)}</p>
           ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
@@ -2093,7 +2091,10 @@ export class Session {
 
   /** Where Take survey goes: the link's return URL, else the configured survey. */
   private surveyTarget(): string | null {
-    return this.inbound.returnUrl ?? (/^https:\/\//.test(this.config.session.surveyUrl ?? '') ? this.config.session.surveyUrl ?? null : null);
+    if (this.inbound.returnUrl) return this.inbound.returnUrl;
+    const configured = this.config.session.surveyUrl;
+    const href = (typeof configured === 'string' ? configured : configured?.[this.plan.code]) ?? '';
+    return /^https:\/\//.test(href.trim()) ? href.trim() : null;
   }
 
   private renderBlocked(reason: BlockReason, message: string): void {
