@@ -41,7 +41,7 @@ export class LevelMeter {
   attach(stream: MediaStream | null, shared?: AudioContext | null, clone = true): void {
     this.detachGraph();
     if (shared) this.prime(shared);
-    const tracks = stream?.getAudioTracks().filter((track) => track.readyState === 'live' && track.enabled) ?? [];
+    const tracks = stream?.getAudioTracks().filter((track) => track.readyState === 'live') ?? [];
     const ctx = this.ctx;
     if (!ctx || tracks.length === 0) return;
     const measured = clone ? tracks.map((track) => track.clone()) : tracks;

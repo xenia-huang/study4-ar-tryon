@@ -774,8 +774,11 @@ test('fake cameras connect over PeerJS and leave Connecting', async () => {
   const query = { cond: 'JH', partner: 'live', room, sim: '0', audio: 'on', debug: '1', storeMs: '60000', stableMs: '150' };
   await left.goto(`http://127.0.0.1:4173${url({ ...query, pid: 'peer-a' })}`);
   await right.goto(`http://127.0.0.1:4173${url({ ...query, pid: 'peer-b' })}`);
-  await left.locator('#allow').click();
-  await right.locator('#allow').click();
+  for (const page of [left, right]) {
+    const connect = page.locator('#connect-id');
+    if (await connect.count()) await connect.fill(`peer-${page === left ? 'a' : 'b'}`);
+    await page.locator('#allow').click();
+  }
   await expect(left.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
   await expect(right.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
   await expect(left.locator('[data-debug-status]')).toContainText('data up');
@@ -790,13 +793,19 @@ test('fake cameras connect over PeerJS and leave Connecting', async () => {
   expect(audio?.muted).toBe(false);
   expect(audio?.count).toBeGreaterThan(0);
   expect(audio?.enabled).toBe(true);
+  // The on-screen camera is video-only. The microphone rides the outgoing call, reported in the debug panel.
   const sent = await right.evaluate(() => {
-    const tracks = document.querySelector('video.camera') instanceof HTMLVideoElement
-      ? (document.querySelector('video.camera') as HTMLVideoElement).srcObject
-      : null;
-    return tracks instanceof MediaStream ? tracks.getAudioTracks().length : 0;
+    const mic = document.querySelector('[data-debug-audio]')?.textContent || '';
+    const rtc = document.querySelector('[data-debug-rtc]')?.textContent || '';
+    const local = Number(rtc.match(/localAudio (\d+)/)?.[1] ?? '0');
+    return { live: /Local mic: live enabled unmuted/.test(mic), local };
   });
-  expect(sent).toBeGreaterThan(0);
+  expect(sent.live).toBe(true);
+  expect(sent.local).toBeGreaterThan(0);
+  await expect.poll(async () => {
+    const stat = await rtcStat(left);
+    return stat.bytes > 0 && stat.level > 0;
+  }, { timeout: 15000 }).toBe(true);
   await context.close();
   await browser.close();
 });
@@ -1542,8 +1551,9 @@ test('inbound audio stats are live for URL join and code join, JH and JL', async
       });
       await host.locator('#tutorial-video-next').click();
       await host.locator('#enter-store').click();
-      await expect(host.locator('.partner.pip [data-partner-voice]')).toHaveCount(1);
+      await expect(host.locator('.partner.pip [data-partner-voice]')).toHaveCount(0);
       await expect(host.locator('.partner.pip [data-mic]')).toHaveCount(1);
+      await expect(host.locator('[data-mic]')).toContainText('Mic on');
       await host.locator('[data-mic]').click();
       await expect.poll(async () => /sender \S+ \S+ disabled/.test((await rtcStat(host)).line), { timeout: 8000 }).toBe(true);
       await host.locator('[data-mic]').click();
@@ -1555,7 +1565,7 @@ test('inbound audio stats are live for URL join and code join, JH and JL', async
   }
 });
 
-test('voice starts off and joins only after Connect voice, once the partner is visible', async ({ browser }) => {
+test('entering the store joins voice without a separate button', async ({ browser }) => {
   test.setTimeout(90000);
   const context = await browser.newContext();
   const host = await context.newPage();
@@ -1566,13 +1576,91 @@ test('voice starts off and joins only after Connect voice, once the partner is v
   await host.goto(url({ ...shared, pid: 'vj-host', seat: 'host' }));
   await guest.goto(url({ ...shared, pid: 'vj-guest', seat: 'guest' }));
   await Promise.all([reachStore(host), reachStore(guest)]);
-  const join = host.locator('[data-mic]');
-  await expect(join).toBeVisible({ timeout: 15000 });
-  await expect(join).toContainText('Connect voice');
-  await expect(host.locator('[data-mic-toast]')).toBeHidden();
-  await join.click();
-  await expect(join).toContainText('Mic on');
+  const mic = host.locator('[data-mic]');
+  await expect(mic).toBeVisible({ timeout: 15000 });
+  await expect(mic).toContainText('Mic on');
+  await expect(host.locator('body')).not.toContainText('Connect voice');
   const types = await host.evaluate(() => window.__study4.events().map((event) => event.type));
   expect(types).toContain('voice_join');
   await context.close();
+});
+
+test('a pinch over the mic button does not mute it', async ({ browser }) => {
+  const context = await browser.newContext();
+  const host = await context.newPage();
+  const guest = await context.newPage();
+  await host.setViewportSize({ width: 1366, height: 720 });
+  await guest.setViewportSize({ width: 1366, height: 720 });
+  const shared = { cond: 'JH', partner: 'live', room: 'pinchmic', signal: 'local', audio: 'on', storeMs: '300000' };
+  await host.goto(url({ ...shared, pid: 'pinch-host', seat: 'host' }));
+  await guest.goto(url({ ...shared, pid: 'pinch-guest', seat: 'guest' }));
+  await reachStore(host);
+  const pos = await host.evaluate(() => {
+    const stage = document.querySelector('.stage')!.getBoundingClientRect();
+    const mic = document.querySelector('[data-mic]')!.getBoundingClientRect();
+    return {
+      x: (mic.left + mic.width / 2 - stage.left) / stage.width,
+      y: (mic.top + mic.height / 2 - stage.top) / stage.height,
+    };
+  });
+  await host.evaluate((point) => window.__study4.setHand({ rawX: point.x, rawY: point.y, pinch: 0.25 }), pos);
+  await host.waitForTimeout(800);
+  await host.evaluate((point) => window.__study4.setHand({ rawX: point.x, rawY: point.y, pinch: 0.01 }), pos);
+  await host.waitForTimeout(200);
+  await expect(host.locator('[data-mic]')).toContainText('Mic on');
+  await host.locator('[data-mic]').click();
+  await expect(host.locator('[data-mic]')).toContainText('Mic off');
+  await context.close();
+});
+
+test('entering the store and returning from the cart keeps two-way audio', async () => {
+  test.setTimeout(120000);
+  const tone = '/tmp/study4-tone.wav';
+  writeToneWav(tone);
+  const browser = await chromium.launch({
+    args: [
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      `--use-file-for-fake-audio-capture=${tone}`,
+    ],
+  });
+  const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const host = await context.newPage();
+  const guest = await context.newPage();
+  const room = 'voicecart';
+  const shared = { cond: 'JH', partner: 'live', room, sim: '0', audio: 'on', debug: '1', storeMs: '300000' };
+  await host.goto(url({ ...shared, pid: 'cart-host' }));
+  await host.locator('#connect-id').fill('cart-host');
+  await host.locator('#allow').click();
+  await guest.goto(url({ ...shared, pid: 'cart-guest' }));
+  await guest.locator('#connect-id').fill('cart-guest');
+  await guest.locator('#allow').click();
+  await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
+  for (const page of [host, guest]) {
+    await expect(page.locator('#webcam-next')).toBeEnabled({ timeout: 20000 });
+    await page.locator('#webcam-next').click();
+    await page.locator('[data-tutorial-video]').evaluate((node) => {
+      if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+      const next = document.querySelector<HTMLButtonElement>('#tutorial-video-next');
+      if (next) next.disabled = false;
+    });
+    await page.locator('#tutorial-video-next').click();
+    await expect(page.locator('#enter-store')).toBeEnabled({ timeout: 15000 });
+    await page.locator('#enter-store').click();
+    await expect(page.locator('[data-phase="store"]')).toBeVisible();
+    await expect(page.locator('[data-mic]')).toContainText('Mic on');
+    await expect(page.locator('body')).not.toContainText('Connect voice');
+  }
+  await expectInboundAudio(host);
+  await expectInboundAudio(guest);
+  await expect(host.locator('#finish-store')).toBeVisible({ timeout: 5000 });
+  await host.locator('#finish-store').click();
+  await host.locator('#finish-confirm').click();
+  await expect(host.locator('#cart-back')).toBeVisible();
+  await host.locator('#cart-back').click();
+  await expect(host.locator('[data-phase="store"]')).toBeVisible();
+  await expectInboundAudio(host);
+  await expectInboundAudio(guest);
+  await context.close();
+  await browser.close();
 });
