@@ -85,7 +85,7 @@ export class Session {
   /** Guest in a low-PSC room: when the host's decision for a shared effect last arrived. */
   private hostEffectSeen = 0;
   private micOn = true;
-  /** Joint rooms: voice starts off and joins only when this person presses Connect voice (after seeing the partner). */
+  /** Playback has been started from a click (Enter the store, or Back to the store). */
   private voiceJoined = false;
   /** What the participant did in the store (counted when the store shows the result). */
   private counts = { glassTry: 0, hatTry: 0, glassColor: 0, hatColor: 0, light: 0 };
@@ -247,6 +247,7 @@ export class Session {
             this.publishLook();
             this.link?.sendMic(this.micOn);
             this.startRtcWatch();
+            if (this.phase === 'store' || this.phase === 'cart') this.joinVoice();
           }
           this.updatePartnerWait();
           this.paintLiveStatus();
@@ -265,8 +266,10 @@ export class Session {
           }
           if (this.partner instanceof LivePartner) this.partner.attachStream(stream);
           this.watchPartnerAudio(stream);
-          if (stream) this.ensurePartnerAudio(stream);
-          else if (this.partnerAudio) {
+          if (stream) {
+            this.ensurePartnerAudio(stream);
+            if (this.phase === 'store' || this.phase === 'cart') this.joinVoice();
+          } else if (this.partnerAudio) {
             this.partnerAudio.srcObject = null;
             this.audioState.playing = false;
             this.audioState.blocked = false;
@@ -506,6 +509,7 @@ export class Session {
     else if (id === 'tutorial-skip') this.finishTutorial();
     else if (id === 'enter-store' && !this.storeDoorLocked()) {
       // Enter is the gesture that starts partner audio. There is no separate voice check.
+      this.joinVoice();
       this.playPartnerVoice();
       this.startStore();
     }
@@ -527,7 +531,11 @@ export class Session {
     else if (id === 'finish-store') this.askFinishStore();
     else if (id === 'finish-confirm') this.confirmFinishStore(event.isTrusted);
     else if (id === 'finish-cancel') this.cancelFinishStore();
-    else if (id === 'cart-back') this.backToStore();
+    else if (id === 'cart-back') {
+      this.joinVoice();
+      this.playPartnerVoice();
+      this.backToStore();
+    }
     else if (id === 'cart-buy') this.finishCart('buy');
     else if (id === 'cart-skip') this.finishCart('skip');
     else if (button?.dataset.cartSwatch) this.pickCartColor(button.dataset.cartSwatch);
@@ -696,10 +704,10 @@ export class Session {
         return;
       }
       this.log.push(performance.now(), { type: 'camera_granted', actor: 'system' });
-      if (this.liveAudio && !this.voiceJoined) {
-        // The track stays on the call (so no renegotiation later) but is silent until Connect voice.
-        this.micOn = false;
-        this.stream.getAudioTracks().forEach((track) => { track.enabled = false; });
+      if (this.liveAudio && this.stream.getAudioTracks().length > 0) {
+        this.micOn = true;
+        this.stream.getAudioTracks().forEach((track) => { track.enabled = true; });
+        this.log.push(performance.now(), { type: 'mic_on', actor: 'participant' });
       }
       if (this.link) this.link.setStream(this.noteOutgoing(this.outgoingStream(this.stream)));
       this.bindLocalMeter();
@@ -2726,7 +2734,7 @@ export class Session {
     this.onVoiceGesture();
     const el = this.partnerAudio;
     if (!el || !el.srcObject) return;
-    el.muted = !this.voiceJoined;
+    el.muted = false;
     el.volume = 1;
     if (!el.paused) {
       this.audioState.playing = true;
@@ -3122,8 +3130,6 @@ export class Session {
     const effectHit = point ? this.hitData(point, '[data-effect]', 'effect', 72) as EffectName | null : null;
     const swatchHit = point ? this.hitData(point, '[data-swatch]', 'swatch') : null;
     const removeHit = point ? this.hitData(point, '[data-remove]', 'remove') : null;
-    const micHit = point ? this.hitData(point, '[data-mic]', 'mic') : null;
-    if (!micHit) this.micHoverSince = performance.now();
     // Pinch presses the tutorial's Continue / Continue anyway, so the whole flow works by hand.
     const pressHit = point ? this.hitData(point, '[data-press]:not([hidden]):not([disabled])', 'press') : null;
     let blocked = false;
@@ -3139,11 +3145,6 @@ export class Session {
         blocked = true;
       } else if (removeHit === 'sunglasses' || removeHit === 'hats') {
         this.removeWorn(removeHit, 'chip');
-        this.suppressPinchFallback = true;
-        blocked = true;
-      } else if (micHit) {
-        // The mic button sits next to the partner window: only a pinch held over it on purpose (0.6 s) switches it.
-        if (performance.now() - this.micHoverSince >= 600) this.toggleMic();
         this.suppressPinchFallback = true;
         blocked = true;
       } else if (emojiHit) {
@@ -3163,7 +3164,7 @@ export class Session {
       if (!box || !id) return [];
       return [{ id, x: box.x, y: box.y, w: box.w, h: box.h }];
     });
-    const clear = !blocked && !emojiHit && !effectHit && !swatchHit && !removeHit && !micHit;
+    const clear = !blocked && !emojiHit && !effectHit && !swatchHit && !removeHit;
     const hit = point && clear ? hitShelf(point.x, point.y, this.shelfRects(), 0.05) : null;
     const wornHit = point && clear ? hitShelf(point.x, point.y, wornRects, 0.03) : null;
     const onFace = point ? overFace(point.x, point.y, faceReleaseZone(face)) : false;
@@ -3445,33 +3446,29 @@ export class Session {
   }
 
   private partnerMicOn = true;
-  private micHoverSince = 0;
 
   private paintMicState(): void {
     const button = this.q<HTMLElement>('[data-mic]');
     if (button) {
       setText(button, this.micLabel());
-      button.classList.toggle('is-off', this.voiceJoined && !this.micOn);
-      button.classList.toggle('is-join', !this.voiceJoined);
-      // Connect voice appears once the partner's picture is up.
-      button.hidden = !this.voiceJoined && !this.partnerMediaUp();
+      button.classList.toggle('is-off', !this.micOn);
+      button.classList.remove('is-join');
+      button.hidden = false;
     }
     const partner = this.q('[data-partner-mic]');
     if (partner) {
       partner.hidden = this.partnerMicOn || !this.partnerMediaUp();
-      setText(partner, bi(this.voiceJoined ? "Partner's mic is off" : 'Partner has not connected voice yet'));
+      setText(partner, bi("Partner's mic is off"));
     }
   }
 
   private micLabel(): string {
-    if (!this.voiceJoined) return bi('Connect voice');
     return bi(this.micOn ? 'Mic on' : 'Mic off');
   }
 
   private micControl(): string {
     if (!this.liveAudio) return '';
-    const off = this.voiceJoined && !this.micOn;
-    return `<button type="button" class="mic-toggle${off ? ' is-off' : ''}${this.voiceJoined ? '' : ' is-join'}" data-mic="1"${!this.voiceJoined && !this.partnerMediaUp() ? ' hidden' : ''}>${esc(this.micLabel())}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn || !this.partnerMediaUp() ? 'hidden' : ''}>${esc(bi(this.voiceJoined ? "Partner's mic is off" : 'Partner has not connected voice yet'))}</p>`;
+    return `<button type="button" class="mic-toggle${this.micOn ? '' : ' is-off'}" data-mic="1">${esc(this.micLabel())}</button><p class="speaking" data-speaking hidden>${esc(bi('Speaking'))}</p><p class="partner-mic-off" data-partner-mic ${this.partnerMicOn || !this.partnerMediaUp() ? 'hidden' : ''}>${esc(bi("Partner's mic is off"))}</p>`;
   }
 
   /** Meters, the microphone menu, and Hear partner live in the debug panel only. */
@@ -3496,33 +3493,31 @@ export class Session {
     </div>`;
   }
 
-  /** Connect voice: start sending the microphone and play the partner's voice. */
+  /** Start sending the microphone and keep partner audio unmuted. A later call does nothing. */
   private joinVoice(): void {
     if (!this.liveAudio || this.voiceJoined) return;
     this.voiceJoined = true;
     this.micOn = true;
-    const tracks = [...(this.stream?.getAudioTracks() ?? []), ...(this.outgoing?.getAudioTracks() ?? [])];
-    tracks.forEach((track) => { track.enabled = true; });
+    this.applyMicEnabled();
     this.link?.sendMic(true);
+    this.bindLocalMeter();
     this.kickPartnerAudio();
     this.log.push(performance.now(), { type: 'voice_join', actor: 'participant' });
-    this.log.push(performance.now(), { type: 'mic_on', actor: 'participant' });
     this.paintMicState();
     if (this.phase === 'store') this.syncStore();
   }
 
+  private applyMicEnabled(): void {
+    const tracks = [...(this.stream?.getAudioTracks() ?? []), ...(this.outgoing?.getAudioTracks() ?? [])];
+    tracks.forEach((track) => { track.enabled = this.micOn; });
+  }
+
   private toggleMic(): void {
     if (!this.liveAudio) return;
-    if (!this.voiceJoined) {
-      this.joinVoice();
-      return;
-    }
     this.micOn = !this.micOn;
     // Keep the same track on the call. enabled=false mutes it; removing it would drop m=audio.
-    const tracks = [...(this.stream?.getAudioTracks() ?? []), ...(this.outgoing?.getAudioTracks() ?? [])];
-    tracks.forEach((track) => {
-      track.enabled = this.micOn;
-    });
+    this.applyMicEnabled();
+    this.bindLocalMeter();
     this.link?.sendMic(this.micOn);
     this.paintMicState();
     this.log.push(performance.now(), { type: this.micOn ? 'mic_on' : 'mic_off', actor: 'participant' });

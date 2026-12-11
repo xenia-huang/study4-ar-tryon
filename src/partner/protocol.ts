@@ -34,7 +34,9 @@ export type LiveWire =
   | { type: 'cancel'; name: EffectName }
   | { type: 'finished' }
   /** Back from the cart: the person who pressed End is in the store again. */
-  | { type: 'resumed' };
+  | { type: 'resumed' }
+  /** The media call dropped. The other side should drop its call and let the host offer again. */
+  | { type: 'media_reset' };
 
 /** Room codes are short and safe to put in a PeerJS id. */
 export function sanitizeRoom(raw: string | null | undefined): string | null {
@@ -84,5 +86,6 @@ export function isLiveWire(value: unknown): value is LiveWire {
   const type = (value as { type?: unknown }).type;
   return type === 'hello' || type === 'welcome' || type === 'full' || type === 'bye'
     || type === 'ping' || type === 'pong' || type === 'look' || type === 'gesture' || type === 'emoji' || type === 'mic'
-    || type === 'attempt' || type === 'effect' || type === 'id' || type === 'cancel' || type === 'finished' || type === 'resumed';
+    || type === 'attempt' || type === 'effect' || type === 'id' || type === 'cancel' || type === 'finished' || type === 'resumed'
+    || type === 'media_reset';
 }

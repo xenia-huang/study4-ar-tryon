@@ -78,6 +78,9 @@ export class LiveLink {
   private rawChannel: RTCDataChannel | null = null;
   /** The one media call that carries both microphones. A second call drops the first direction. */
   private activeCall: import('peerjs').MediaConnection | null = null;
+  /** Close events caused by our own replace or give-up must not start another call. */
+  private ignoreClose: import('peerjs').MediaConnection | null = null;
+  private callTimer = 0;
   /** Host called before this browser had a microphone. Answer only after the mic stream exists. */
   private pendingIncoming: import('peerjs').MediaConnection | null = null;
   private dataReady = false;
@@ -111,21 +114,71 @@ export class LiveLink {
     if (this.stopped || this.bus) return;
     this.opts.onStatus({ state: 'connecting' });
     window.addEventListener('pagehide', this.onPageHide);
+    window.addEventListener('pageshow', this.onPageShow);
+    document.addEventListener('visibilitychange', this.onVisibility);
     if (this.opts.signal === 'local') this.startLocal();
     else void this.startPeer();
   }
 
-  private onPageHide = (): void => {
-    // A reload must tell the partner immediately, and free the host id so the new page can take the room.
+  private tornDown = false;
+
+  private onPageHide = (event: PageTransitionEvent): void => {
+    // A page kept in the back-forward cache is only frozen. Tearing the call down would drop the partner.
+    if (event.persisted) return;
+    this.tornDown = true;
     try { this.bus?.send({ type: 'bye' }, this.partnerId || null); } catch { /* Already closed. */ }
     try { this.peerRef?.destroy(); } catch { /* Already destroyed. */ }
   };
 
+  private onPageShow = (event: PageTransitionEvent): void => {
+    if (event.persisted || this.tornDown) this.recoverPeer();
+  };
+
+  private onVisibility = (): void => {
+    if (document.visibilityState !== 'visible' || !this.signalingReady || this.stopped) return;
+    const peer = this.peerRef as { destroyed?: boolean } | null;
+    // `disconnected` is a temporary signaling drop PeerJS reconnects by itself. Only rebuild a destroyed peer.
+    if (this.tornDown || (peer && peer.destroyed)) this.recoverPeer();
+  };
+
+  /** True after the first signaling start finishes, so a load-time pageshow does not open a second peer. */
+  private signalingReady = false;
+
+  /** Rebuild signaling after the page was discarded or the peer object was destroyed. */
+  private recoverPeer(): void {
+    if (this.stopped || !this.signalingReady) return;
+    const peer = this.peerRef as { destroyed?: boolean } | null;
+    const alive = !!peer && !peer.destroyed && !this.tornDown;
+    if (alive) return;
+    this.tornDown = false;
+    window.clearInterval(this.pingTimer);
+    window.clearTimeout(this.retryTimer);
+    window.clearTimeout(this.callTimer);
+    try { this.peerRef?.destroy(); } catch { /* Already destroyed. */ }
+    this.peerRef = null;
+    this.bus = null;
+    this.partnerConnection = null;
+    this.activeCall = null;
+    this.pendingIncoming = null;
+    this.sentLocal = false;
+    this.placing = false;
+    this.dataReady = false;
+    this.mediaReady = false;
+    this.connected = false;
+    this.role = null;
+    this.opts.onStatus({ state: 'reconnecting' });
+    if (this.opts.signal === 'local') this.startLocal();
+    else void this.startPeer();
+  }
+
   stop(): void {
     this.stopped = true;
     window.removeEventListener('pagehide', this.onPageHide);
+    window.removeEventListener('pageshow', this.onPageShow);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     window.clearInterval(this.pingTimer);
     window.clearTimeout(this.retryTimer);
+    window.clearTimeout(this.callTimer);
     if (this.probe) window.clearTimeout(this.probe.timer);
     try {
       this.bus?.send({ type: 'bye' }, this.partnerId || null);
@@ -268,6 +321,7 @@ export class LiveLink {
       this.onWire(data.body, data.from);
     };
     if (seat === 'host') this.opts.onStatus({ state: 'waiting', link: this.opts.shareLink });
+    this.signalingReady = true;
     bus.send({ type: 'hello', seat }, null);
   }
 
@@ -324,6 +378,7 @@ export class LiveLink {
     this.peerRef = peer;
     this.peerId = peer.id;
     this.diagnostics.role = this.role ?? '';
+    this.signalingReady = true;
     this.attachPeer(peer);
     if (this.role === 'guest') {
       this.ensureData();
@@ -354,15 +409,21 @@ export class LiveLink {
     peer.on('connection', (conn) => this.takeConnection(conn));
     peer.on('call', (call) => {
       this.notePartner(call.peer);
-      // A reload opens a new call. Drop the old one once its connection is dead, then answer the new one.
-      if (this.activeCall && this.activeCall !== call && this.callIsDead(this.activeCall)) {
-        try { this.activeCall.close(); } catch { /* Already closed. */ }
-        this.activeCall = null;
-        this.sentLocal = false;
-      }
+      // A new call from the person we are already talking to replaces the stale one.
+      // Closing the new call here used to leave one side with no voice until ICE timed out.
       if (this.activeCall && this.activeCall !== call) {
-        try { call.close(); } catch { /* The open call already has both microphones. */ }
-        return;
+        const fromPartner = !this.partnerId || call.peer === this.partnerId;
+        if (fromPartner || this.callIsDead(this.activeCall)) {
+          const stale = this.activeCall;
+          this.ignoreClose = stale;
+          this.activeCall = null;
+          this.sentLocal = false;
+          this.placing = false;
+          try { stale.close(); } catch { /* Already closed. */ }
+        } else {
+          try { call.close(); } catch { /* A stranger's call is refused. */ }
+          return;
+        }
       }
       this.activeCall = call;
       // PeerJS creates the connection inside answer(), so the channels are hooked only after answering.
@@ -408,6 +469,7 @@ export class LiveLink {
   private partnerLeft(): void {
     if (this.stopped) return;
     const was = this.connected || this.sawPartner;
+    this.notifyMediaReset();
     const call = this.activeCall;
     this.activeCall = null;
     this.pendingIncoming = null;
@@ -588,6 +650,26 @@ export class LiveLink {
     const call = peer.call(target, this.localStream!);
     this.activeCall = call;
     this.hookMedia(call, true);
+    window.clearTimeout(this.callTimer);
+    this.callTimer = window.setTimeout(() => this.giveUpCall(call), 15000);
+  }
+
+  /** An offer that never gets remote media must not sit forever and block the next call. */
+  private giveUpCall(call: import('peerjs').MediaConnection): void {
+    if (this.stopped || this.mediaReady || this.activeCall !== call) return;
+    this.ignoreClose = call;
+    this.activeCall = null;
+    this.sentLocal = false;
+    this.placing = false;
+    this.mediaReady = false;
+    this.diagnostics.media = false;
+    try { call.close(); } catch { /* Already closed. */ }
+    this.notifyMediaReset();
+    if (this.partnerId && this.peerRef && this.localStream) this.placeCall(this.peerRef, this.partnerId);
+  }
+
+  private notifyMediaReset(): void {
+    try { this.send({ type: 'media_reset' }); } catch { /* The data channel may already be closed. */ }
   }
 
   /**
@@ -627,6 +709,7 @@ export class LiveLink {
     }
     call.on('stream', (remote) => {
       if (this.stopped || this.activeCall !== call) return;
+      window.clearTimeout(this.callTimer);
       this.placing = false;
       this.mediaReady = true;
       this.diagnostics.media = true;
@@ -635,6 +718,11 @@ export class LiveLink {
       this.refresh();
     });
     call.on('close', () => {
+      window.clearTimeout(this.callTimer);
+      if (this.ignoreClose === call) {
+        this.ignoreClose = null;
+        return;
+      }
       if (this.activeCall !== call) return;
       this.placing = false;
       this.sentLocal = false;
@@ -644,8 +732,9 @@ export class LiveLink {
       if (this.pendingIncoming === call) this.pendingIncoming = null;
       this.remoteStream = null;
       this.opts.onRemoteStream(null);
+      this.notifyMediaReset();
       this.refresh();
-      if (!this.stopped && this.partnerId && this.peerRef && this.localStream) this.placeCall(this.peerRef, this.partnerId);
+      if (!this.stopped && this.role === 'host' && this.partnerId && this.peerRef && this.localStream) this.placeCall(this.peerRef, this.partnerId);
     });
   }
 
@@ -763,6 +852,21 @@ export class LiveLink {
     }
     if (body.type === 'bye') {
       this.partnerLeft();
+      return;
+    }
+    if (body.type === 'media_reset') {
+      const call = this.activeCall;
+      this.activeCall = null;
+      this.sentLocal = false;
+      this.placing = false;
+      this.mediaReady = false;
+      this.diagnostics.media = false;
+      if (call) this.ignoreClose = call;
+      try { call?.close(); } catch { /* Already closed. */ }
+      this.remoteStream = null;
+      this.opts.onRemoteStream(null);
+      this.refresh();
+      if (!this.stopped && this.role === 'host' && this.partnerId && this.peerRef && this.localStream) this.placeCall(this.peerRef, this.partnerId);
       return;
     }
     if (body.type === 'ping') {
