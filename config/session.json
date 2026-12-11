@@ -10,6 +10,7 @@
   "tutorialMode": "video",
   "tutorialVideo": "assets/tutorial/gesture_tutorial_individual.mp4",
   "tutorialVideoJoint": "assets/tutorial/gesture_tutorial_joint.mp4",
+  "tutorialHoldCue": { "individual": [{ "from": 13.6, "to": 21.7 }], "joint": [{ "from": 14.3, "to": 22.45 }] },
   "tutorialHelpMs": 90000,
   "tutorialSkipMs": 150000,
   "interstitialMs": 12000,

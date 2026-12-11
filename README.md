@@ -262,6 +262,16 @@ src/clips/              in-memory recorder and the 3-clip book
 
 The video is filmed from sim mode by `tools/tutorial-video/film.mjs` (dev server on port 4173, then encode each scene folder with ffmpeg).
 
+During the raise-one-hand-to-change-color scene, the page shows "Hold your hand up for 1 second / 手舉高停留 1 秒" over the video. The times are `tutorialHoldCue` in `config/session.json` (individual 13.6–21.7 s, joint 14.3–22.45 s); change them if a video is re-cut. The real hold for a one-hand raise is `max(raiseHoldMs, oneHandHoldMs)` = 450 ms, so 1 second leaves room.
+
+## End experience and Back from the cart
+
+End experience (結束體驗) in the store opens a confirmation (Cancel 取消 / Yes, end 確認結束). Cancel keeps the store running as it was. Yes goes to the cart, as before, and the partner is told at once.
+
+After an early end the store is paused rather than closed: the cart shows Back to the store (返回商店) at the bottom left while at least 3 s of store time was left. Back reopens the store with the same look and the time that was left, and the cart keeps what was in it. Time on the cart does not count as store time (`storeMs`, tracking-loss %, clip and prompt times). The live room stays open while the cart is up and closes when the cart is done. A store that runs out of time opens the cart without Back.
+
+New log events (not Sheet columns): `finish_confirm_open`, `finish_confirm`, `finish_cancel`, `cart_back`, `store_resume`, `partner_resumed`. The cart's `ms` adds up every visit to the cart.
+
 ## Store effects
 
 Pinch an effect option to start it. Individual: one pinch starts it. Joint: both people pinch the same effect within `effectWindowMs` (2000 ms); either person can pinch first. Raising hands never starts an effect. Logged as `effect_attempt` (you first), `effect_partner_attempt` (partner first), `effect_partner_match`, `effect_triggered` with `source` `solo` or `joint`.
