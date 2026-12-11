@@ -132,6 +132,11 @@ export interface SessionConfig {
   tutorialVideo?: string;
   /** Joint conditions: the same video plus the partner rule. */
   tutorialVideoJoint?: string;
+  /**
+   * Seconds in each tutorial video where the "hold your hand up for 1 second" caption shows
+   * (the raise-a-hand-to-change-color scene). Times match the video files; update them if a video is re-cut.
+   */
+  tutorialHoldCue?: { individual?: { from: number; to: number }[]; joint?: { from: number; to: number }[] };
   tutorialHelpMs: number;
   tutorialSkipMs: number;
   interstitialMs: number;

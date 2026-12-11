@@ -73,7 +73,8 @@ export class ClipRecorder {
     return this.running;
   }
 
-  start(canvas: HTMLCanvasElement, segmentMs = 8000, wanted?: (start: number, end: number) => boolean): boolean {
+  /** `continueSpan`: recording again after a pause (Back from the cart) keeps the original start, so earlier moments stay in the span. */
+  start(canvas: HTMLCanvasElement, segmentMs = 8000, wanted?: (start: number, end: number) => boolean, continueSpan = false): boolean {
     if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') return false;
     try {
       this.stream = canvas.captureStream(15);
@@ -84,7 +85,7 @@ export class ClipRecorder {
     this.segmentMs = segmentMs;
     if (wanted) this.wanted = wanted;
     this.running = true;
-    this.startedAt = performance.now();
+    if (!continueSpan || !this.startedAt) this.startedAt = performance.now();
     this.endedAt = 0;
     this.loop();
     this.timers.push(window.setTimeout(() => this.loop(), segmentMs / 2));

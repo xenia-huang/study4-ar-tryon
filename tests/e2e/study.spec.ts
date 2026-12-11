@@ -1065,10 +1065,61 @@ test('end experience goes to the cart in an individual session', async ({ page }
   await expect(page.locator('#finish-store')).toBeVisible();
   await expect(page.locator('#finish-store')).toBeEnabled();
   await page.locator('#finish-store').click();
+  await expect(page.locator('[data-confirm-end]')).toContainText('確定要結束體驗嗎？');
+  await page.locator('#finish-confirm').click();
   await expect(page.locator('[data-cart-product]').first()).toBeVisible();
   const types = await page.evaluate(() => window.__study4.events().map((event) => event.type));
   expect(types).toContain('store_end');
   expect(types).not.toContain('session_end');
+});
+
+test('end experience asks first, and Cancel keeps the store open', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'end-cancel', cond: 'IL', storeMs: '300000' }));
+  await reachStore(page);
+  await page.locator('#finish-store').click();
+  const dialog = page.locator('[data-confirm-end]');
+  await expect(dialog).toContainText('End the experience?');
+  await expect(dialog.locator('#finish-cancel')).toContainText('取消');
+  await expect(dialog.locator('#finish-confirm')).toContainText('確認結束');
+  await page.locator('#finish-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#finish-store')).toBeVisible();
+  await expect(page.locator('[data-cart-product]')).toHaveCount(0);
+  const types = await page.evaluate(() => window.__study4.events().map((event) => event.type));
+  expect(types).toContain('finish_confirm_open');
+  expect(types).toContain('finish_cancel');
+  expect(types).not.toContain('store_end');
+});
+
+test('back on the cart returns to the store with the time left and keeps the cart', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'cart-back', cond: 'IH', storeMs: '300000' }));
+  await reachStore(page);
+  await page.locator('#finish-store').click();
+  await page.locator('#finish-confirm').click();
+  const back = page.locator('#cart-back');
+  await expect(back).toContainText('返回商店');
+  await page.locator('[data-cart-product]').first().click();
+  await expect(page.locator('[data-cart-lines] .cart-line')).toHaveCount(1);
+  await back.click();
+  await expect(page.locator('#finish-store')).toBeVisible();
+  await expect(page.locator('[data-cart-product]')).toHaveCount(0);
+  await page.locator('#finish-store').click();
+  await page.locator('#finish-confirm').click();
+  await expect(page.locator('[data-cart-lines] .cart-line')).toHaveCount(1);
+  const types = await page.evaluate(() => window.__study4.events().map((event) => event.type));
+  expect(types).toContain('cart_back');
+  expect(types).toContain('store_resume');
+  expect(types.filter((type) => type === 'store_end')).toHaveLength(2);
+});
+
+test('a store that runs out of time opens the cart without Back', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await page.goto(url({ pid: 'no-back', cond: 'IH', storeMs: '4000' }));
+  await reachStore(page);
+  await expect(page.locator('[data-cart-product]').first()).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('#cart-back')).toHaveCount(0);
 });
 
 test('the host can end a live session and the joiner is told', async ({ browser }) => {
@@ -1106,13 +1157,18 @@ test('the host can end a live session and the joiner is told', async ({ browser 
   const box = await button.boundingBox();
   if (!box) throw new Error('End experience has no box on the host');
   await host.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await host.locator('#finish-confirm').click();
   await expect(host.locator('[data-cart-product]').first()).toBeVisible();
   const hostTypes = await host.evaluate(() => window.__study4.events().map((event) => event.type));
   expect(hostTypes).toContain('store_end');
   await expect(guest.locator('[data-partner-finished]')).toContainText('Your partner has finished');
   await expect(guest.locator('#finish-store')).toBeVisible();
   await expect(guest.locator('#finish-store')).toBeEnabled();
+  // Back on the host's cart clears the joiner's "partner has finished" note.
+  await host.locator('#cart-back').click();
+  await expect(guest.locator('[data-partner-finished]')).toBeHidden();
   await guest.locator('#finish-store').click();
+  await guest.locator('#finish-confirm').click();
   await expect(guest.locator('[data-cart-product]').first()).toBeVisible();
   await context.close();
 });

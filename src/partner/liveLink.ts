@@ -36,6 +36,7 @@ export interface LiveLinkOptions {
   onEffect: (name: EffectName, playAt: number, psc?: SharedEffectPsc) => void;
   onCancel?: (name: EffectName) => void;
   onFinished?: () => void;
+  onResumed?: () => void;
   /** Do not offer or answer until the microphone track is on the stream. */
   requireAudio?: boolean;
   onLog: (event: { type: string; actor?: 'system' | 'partner' } & Record<string, unknown>) => void;
@@ -178,6 +179,11 @@ export class LiveLink {
   /** Tell the partner this person pressed End, while the data channel is still open. */
   sendFinished(): void {
     this.send({ type: 'finished' });
+  }
+
+  /** Tell the partner this person came back to the store from the cart. */
+  sendResumed(): void {
+    this.send({ type: 'resumed' });
   }
 
   /** Sends on whichever path is open; the BroadcastChannel bus (tests) needs the address. */
@@ -810,6 +816,7 @@ export class LiveLink {
     }
     if (body.type === 'cancel') this.opts.onCancel?.(body.name);
     if (body.type === 'finished') this.opts.onFinished?.();
+    if (body.type === 'resumed') this.opts.onResumed?.();
   }
 
   private welcomePeer(from: string): void {

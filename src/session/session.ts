@@ -3,6 +3,7 @@ import { pickHighlights, type Highlight, type Moment } from '../clips/highlights
 import { addOne, cartRecord, freshCart, priceOf, stepQty, totals, type CartTotals } from '../cart/cart';
 import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
+import { canReturnToStore, cueActive, pauseStore, resumeStore, type StorePause } from './storePause';
 import { planCondition } from '../conditions';
 import { evaluateGate, readEnv, type GateResult } from '../gate';
 import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognizer';
@@ -132,6 +133,14 @@ export class Session {
   private loopRaf = 0;
   private storeStartedPerf = 0;
   private storeEndAt = 0;
+  /** Set while the cart is open after an early finish: the cart's Back button returns to the store for the time left. */
+  private storePause: StorePause | null = null;
+  /** The cart keeps its contents when the participant comes back to it from the store. */
+  private keepCart = false;
+  /** Cart time from earlier visits (before Back to the store), so the cart's ms covers every visit. */
+  private cartMsBefore = 0;
+  /** When the End experience confirmation opened (a pinch that opened it must not also confirm it). */
+  private finishAskedAt = 0;
   private storeTimer = 0;
   private tutorialStarted = 0;
   private tutorialIndex = 0;
@@ -286,6 +295,7 @@ export class Session {
         },
         onCancel: (name) => this.cancelEffect(name, 'partner'),
         onFinished: () => this.onPartnerFinished(),
+        onResumed: () => this.onPartnerResumed(),
         onLog: (event) => this.log.push(performance.now(), event),
       });
     }
@@ -514,7 +524,10 @@ export class Session {
     }
     else if (button?.dataset.remove === 'sunglasses' || button?.dataset.remove === 'hats') this.removeWorn(button.dataset.remove, 'chip');
     else if (button?.dataset.mic != null) this.toggleMic();
-    else if (id === 'finish-store') this.finishStoreEarly();
+    else if (id === 'finish-store') this.askFinishStore();
+    else if (id === 'finish-confirm') this.confirmFinishStore(event.isTrusted);
+    else if (id === 'finish-cancel') this.cancelFinishStore();
+    else if (id === 'cart-back') this.backToStore();
     else if (id === 'cart-buy') this.finishCart('buy');
     else if (id === 'cart-skip') this.finishCart('skip');
     else if (button?.dataset.cartSwatch) this.pickCartColor(button.dataset.cartSwatch);
@@ -833,10 +846,30 @@ export class Session {
             <button type="button" class="ghost" id="tutorial-video-replay" hidden>${esc(copy.tutorialVideoReplay)}</button>
           </div>
         </div>
-        <video data-tutorial-video src="${esc(src)}" playsinline muted autoplay disablepictureinpicture></video>
+        <div class="tutorial-media">
+          <video data-tutorial-video src="${esc(src)}" playsinline muted autoplay disablepictureinpicture></video>
+          <p class="hold-cue" data-hold-cue hidden>${esc(bi('Hold your hand up for 1 second'))}</p>
+        </div>
       </section>`);
     const video = this.q<HTMLVideoElement>('[data-tutorial-video]');
     if (!video) return;
+    const cues = this.config.session.tutorialHoldCue?.[joint ? 'joint' : 'individual'];
+    const cue = this.q<HTMLElement>('[data-hold-cue]');
+    const paintCue = () => {
+      if (!cue) return;
+      const on = cueActive(cues, video.currentTime);
+      cue.hidden = !on;
+      if (!on || !video.videoWidth || !video.videoHeight) return;
+      // Sit just above the video's own caption band (the bottom 18% of the picture), wherever object-fit puts the picture.
+      const w = video.offsetWidth;
+      const h = video.offsetHeight;
+      const fit = Math.min(w / video.videoWidth, h / video.videoHeight);
+      const pictureH = video.videoHeight * fit;
+      cue.style.bottom = `${Math.round((h - pictureH) / 2 + pictureH * 0.21)}px`;
+    };
+    video.addEventListener('timeupdate', paintCue);
+    video.addEventListener('seeked', paintCue);
+    video.addEventListener('ended', () => { if (cue) cue.hidden = true; });
     let furthest = 0;
     video.addEventListener('timeupdate', () => {
       // No skipping ahead: jumping past the furthest point watched snaps back.
@@ -1048,16 +1081,25 @@ export class Session {
     this.log.push(this.storeStartedPerf, { type: 'store_start', actor: 'system' });
     this.updatePrompts(0);
     this.partner.start(this.storeStartedPerf);
-    const canvas = this.canvas() ? this.recordSource() : null;
-    // Keep only video segments that hold a highlight moment (something worn, or an effect).
-    // Clips are recorded from a 960-px-wide copy: encoding the full-size picture twice made slower computers lag.
-    if (canvas) this.recorder.start(canvas, this.config.session.clipDurationMs, (start, end) =>
-      this.moments.some((moment) => (moment.kind === 'effect' || moment.worn) && moment.perf >= start + 300 && moment.perf <= end - 1500));
+    this.startClipRecorder(false);
     if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
     window.clearTimeout(this.storeTimer);
     this.storeTimer = window.setTimeout(() => this.endStore(), duration);
     // After the minimum time a Finish button lets the participant end the store early.
-    const minimum = Math.min(duration, this.config.session.minStoreMs ?? 0);
+    this.armFinishButton(Math.min(duration, this.config.session.minStoreMs ?? 0), true);
+    this.syncStore();
+    this.startLoop();
+  }
+
+  /** Keep only video segments that hold a highlight moment (something worn, or an effect). */
+  private startClipRecorder(continueSpan: boolean): void {
+    // Clips are recorded from a 960-px-wide copy: encoding the full-size picture twice made slower computers lag.
+    const canvas = this.canvas() ? this.recordSource() : null;
+    if (canvas) this.recorder.start(canvas, this.config.session.clipDurationMs, (start, end) =>
+      this.moments.some((moment) => (moment.kind === 'effect' || moment.worn) && moment.perf >= start + 300 && moment.perf <= end - 1500), continueSpan);
+  }
+
+  private armFinishButton(delayMs: number, logOffer: boolean): void {
     window.clearTimeout(this.finishTimer);
     this.finishTimer = window.setTimeout(() => {
       const finish = this.q<HTMLButtonElement>('#finish-store');
@@ -1065,11 +1107,65 @@ export class Session {
         finish.hidden = false;
         finish.style.zIndex = '40';
         finish.style.pointerEvents = 'auto';
-        this.log.push(performance.now(), { type: 'finish_offered', actor: 'system' });
+        if (logOffer) this.log.push(performance.now(), { type: 'finish_offered', actor: 'system' });
       }
-    }, minimum);
-    this.syncStore();
-    this.startLoop();
+    }, Math.max(0, delayMs));
+  }
+
+  /**
+   * End experience in the store asks first (a stray pinch near the button used to end the store at once).
+   * The dialog is added only while open, so its buttons are never hit while hidden.
+   */
+  private askFinishStore(): void {
+    if (this.phase !== 'store') {
+      this.finishStoreEarly();
+      return;
+    }
+    if (this.handedOff || this.endingStore || this.q('[data-confirm-end]')) return;
+    const store = this.q('.store');
+    if (!store) {
+      this.finishStoreEarly();
+      return;
+    }
+    const dialog = document.createElement('div');
+    dialog.className = 'confirm-end';
+    dialog.dataset.confirmEnd = '';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.innerHTML = `
+      <div class="confirm-card">
+        <h2>${esc(bi('End the experience?'))}</h2>
+        <p>${esc(bi('You will go to the shopping cart.'))}</p>
+        <div class="confirm-actions">
+          <button type="button" id="finish-cancel" data-press="finish-cancel">${esc(bi('Cancel'))}</button>
+          <button type="button" class="primary" id="finish-confirm" data-press="finish-confirm">${esc(bi('Yes, end'))}</button>
+        </div>
+      </div>`;
+    store.appendChild(dialog);
+    this.finishAskedAt = performance.now();
+    this.log.push(this.finishAskedAt, { type: 'finish_confirm_open', actor: 'participant' });
+  }
+
+  private closeFinishDialog(): boolean {
+    const dialog = this.q('[data-confirm-end]');
+    if (!dialog) return false;
+    dialog.remove();
+    return true;
+  }
+
+  /** `byPointer`: a real mouse or touch press. Hand pinches press buttons through a synthetic click. */
+  private confirmFinishStore(byPointer: boolean): void {
+    if (!this.q('[data-confirm-end]')) return;
+    // The pinch that opened the dialog can land on its button a moment later: ignore pinch presses in the first second.
+    if (!byPointer && performance.now() - this.finishAskedAt < 1000) return;
+    this.closeFinishDialog();
+    this.log.push(performance.now(), { type: 'finish_confirm', actor: 'participant' });
+    this.finishStoreEarly();
+  }
+
+  private cancelFinishStore(): void {
+    if (!this.closeFinishDialog()) return;
+    this.log.push(performance.now(), { type: 'finish_cancel', actor: 'participant' });
   }
 
   private finishTimer = 0;
@@ -1080,8 +1176,9 @@ export class Session {
     this.log.push(performance.now(), { type: 'store_finish_early', actor: 'participant', msLeft: this.phase === 'store' ? Math.max(0, Math.round(this.storeEndAt - performance.now())) : 0 });
     if (this.phase === 'store') {
       // End experience goes to the cart and the highlight clips, as when time runs out (all four conditions).
-      try { this.link?.sendFinished(); } catch { /* The channel may already be closed. */ }
-      this.endStore();
+      // The store is paused, not closed, so the cart's Back button can return to it. The partner is told now;
+      // the room is closed once the cart is done (settlePausedStore).
+      this.endStore('early');
       return;
     }
     this.leaveToSurvey();
@@ -1128,6 +1225,13 @@ export class Session {
   private onPartnerFinished(): void {
     this.partnerFinished = true;
     this.log.push(performance.now(), { type: 'partner_finished', actor: 'partner' });
+    this.paintPartnerFinished();
+  }
+
+  private onPartnerResumed(): void {
+    if (!this.partnerFinished) return;
+    this.partnerFinished = false;
+    this.log.push(performance.now(), { type: 'partner_resumed', actor: 'partner' });
     this.paintPartnerFinished();
   }
 
@@ -1518,13 +1622,23 @@ export class Session {
     this.syncStore();
   }
 
-  private endStore(kind?: 'researcher'): void {
+  private endStore(kind?: 'researcher' | 'early'): void {
     if (this.phase !== 'store' || this.endingStore) return;
-    this.endingStore = true;
+    const early = kind === 'early';
     window.clearTimeout(this.storeTimer);
+    window.clearTimeout(this.finishTimer);
+    this.closeFinishDialog();
     this.partner.tick(performance.now());
-    this.partner.stop();
-    this.link?.stop();
+    if (early) {
+      // Paused: the partner is told now, as before, but the room stays open while the participant is on the cart.
+      try { this.link?.sendFinished(); } catch { /* The channel may already be closed. */ }
+      this.storePause = pauseStore(performance.now(), this.storeEndAt);
+    } else {
+      this.endingStore = true;
+      this.storePause = null;
+      this.partner.stop();
+      this.link?.stop();
+    }
     const now = performance.now();
     if (this.faceClock.update(true, now) === 'end') {
       this.log.push(now, { type: 'tracking_lost_end', actor: 'system', quality: 1 });
@@ -1539,6 +1653,56 @@ export class Session {
     // The camera keeps tracking on the cart page, so products can be pinched into the cart.
     this.recorderDone = this.recorder.stop().catch(() => undefined);
     this.renderCart();
+  }
+
+  /** Back on the cart: the store reopens with the time that was left and the same look; the cart keeps its contents. */
+  private backToStore(): void {
+    const pause = this.storePause;
+    if (this.phase !== 'cart' || this.handedOff || !canReturnToStore(pause) || !pause) return;
+    const now = performance.now();
+    const resumed = resumeStore(pause, now, this.storeStartedPerf);
+    this.cartMsBefore += Math.round(now - this.cartStartedPerf);
+    this.log.push(now, { type: 'cart_back', actor: 'participant', msOnCart: Math.round(now - this.cartStartedPerf), msLeft: pause.remainingMs });
+    this.storePause = null;
+    this.keepCart = true;
+    this.cartCarry = null;
+    this.cartPinch = false;
+    this.cartPoint = null;
+    this.cartHover = [];
+    this.cartHoverSince.clear();
+    this.storeStartedPerf = resumed.storeStartedPerf;
+    this.storeEndAt = resumed.storeEndAt;
+    this.storeEndedAt = null;
+    this.setPhase('store');
+    // Store-relative event times (tMs) leave out the time on the cart, like the store clock.
+    this.log.setPhase('store', this.storeStartedPerf);
+    this.log.push(now, { type: 'store_resume', actor: 'system', pausedMs: Math.round(resumed.pausedMs), msLeft: pause.remainingMs });
+    try { this.link?.sendResumed(); } catch { /* The channel may already be closed. */ }
+    this.pinchHeld = false;
+    this.carrying = null;
+    this.mountChrome('store');
+    this.tracker.handsOnly = false;
+    if (!this.inbound.sim && this.video) this.tracker.start(this.video, (frame) => this.onTrack(frame));
+    // The recorder is restarted once its last segment from before the cart is saved (restarting earlier would cut it off).
+    void this.recorderDone.then(() => {
+      if (this.phase === 'store' && !this.endingStore && !this.storePause && !this.recorder.isRunning) this.startClipRecorder(true);
+    });
+    window.clearTimeout(this.storeTimer);
+    this.storeTimer = window.setTimeout(() => this.endStore(), pause.remainingMs);
+    this.armFinishButton(Math.min(this.storeEndAt - now, (this.config.session.minStoreMs ?? 0) - this.storeNow()), false);
+    this.paintPartnerFinished();
+    this.updatePrompts(this.storeNow());
+    this.syncStore();
+    this.startLoop();
+  }
+
+  /** The cart is done after an early finish: close the room, as ending the store did before. The partner was told at End. */
+  private settlePausedStore(): void {
+    if (!this.storePause) return;
+    this.storePause = null;
+    this.endingStore = true;
+    this.partner.stop();
+    this.link?.stop();
   }
 
   private markClip(): void {
@@ -1580,7 +1744,12 @@ export class Session {
   private renderCart(): void {
     this.setPhase('cart');
     this.looping = false;
-    this.cart = freshCart();
+    // Coming back from the store keeps what was already in the cart.
+    if (!this.keepCart) {
+      this.cart = freshCart();
+      this.cartMsBefore = 0;
+    }
+    this.keepCart = false;
     this.cartCarry = null;
     this.cartStartedPerf = performance.now();
     this.log.push(this.cartStartedPerf, { type: 'cart_open', actor: 'system' });
@@ -1600,7 +1769,7 @@ export class Session {
       </div>`;
     };
     this.shell.stage.innerHTML = this.frame(`
-      <section class="cart-page">
+      <section class="cart-page${canReturnToStore(this.storePause) ? ' has-back' : ''}">
         <header class="cart-head">
           <h1>${esc(bi('Shopping cart'))}</h1>
           <p>${esc(bi('Would you like to buy any of these? Pinch a color, then pinch a product and drop it in the cart. Add as many as you like.'))}</p>
@@ -1617,6 +1786,7 @@ export class Session {
         </aside>
         <div class="cart-shelf">${this.config.catalog.hats.map((item) => card(item.id)).join('')}</div>
         <div class="cart-cam" data-cart-cam></div>
+        ${canReturnToStore(this.storePause) ? `<button type="button" class="cart-back" id="cart-back" data-press="cart-back">${esc(bi('Back to the store'))}</button>` : ''}
         <div class="hand-cursor" data-cart-cursor hidden></div>
         <div class="grab-ghost" data-cart-ghost hidden><canvas width="160" height="100"></canvas></div>
       </section>`);
@@ -1835,8 +2005,9 @@ export class Session {
     if (this.phase !== 'cart') return;
     const now = performance.now();
     const sum = totals(this.cart, this.config.catalog);
-    const ms = Math.round(now - this.cartStartedPerf);
+    const ms = this.cartMsBefore + Math.round(now - this.cartStartedPerf);
     if (decision === 'buy' && sum.units === 0) return;
+    this.settlePausedStore();
     this.cartResult = { decision, totals: sum, ms };
     this.log.push(now, {
       type: decision === 'buy' ? 'cart_checkout' : 'cart_skip', actor: 'participant',
