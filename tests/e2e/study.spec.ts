@@ -816,7 +816,8 @@ test('fake cameras connect over PeerJS and leave Connecting', async () => {
     return { muted: el.muted, count: tracks.length, enabled: tracks.every((track) => track.enabled) };
   });
   expect(audio).not.toBeNull();
-  expect(audio?.muted).toBe(false);
+  // Still on the webcam page: the partner's voice stays silent until both are in the try-on store.
+  expect(audio?.muted).toBe(true);
   expect(audio?.count).toBeGreaterThan(0);
   expect(audio?.enabled).toBe(true);
   // The on-screen camera is video-only. The microphone rides the outgoing call, reported in the debug panel.
@@ -1076,6 +1077,29 @@ test('popular sunglasses are on the shelf and can be worn', async ({ page }) => 
   await expect(page.locator('[data-item-id="sunglass-square"]')).toContainText('Square');
 });
 
+/** True when the partner's voice element is muted (or missing), false when it is audible. */
+async function partnerVoiceMuted(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const el = document.querySelector('[data-partner-audio]');
+    return el instanceof HTMLAudioElement ? el.muted : true;
+  });
+}
+
+/** Fake-camera page that already allowed the camera: webcam check, tutorial video, then the store. */
+async function walkToStore(page: Page): Promise<void> {
+  await expect(page.locator('#webcam-next')).toBeEnabled({ timeout: 20000 });
+  await page.locator('#webcam-next').click();
+  await page.locator('[data-tutorial-video]').evaluate((node) => {
+    if (node instanceof HTMLVideoElement) node.dispatchEvent(new Event('ended'));
+    const next = document.querySelector<HTMLButtonElement>('#tutorial-video-next');
+    if (next) next.disabled = false;
+  });
+  await page.locator('#tutorial-video-next').click();
+  await expect(page.locator('#enter-store')).toBeEnabled({ timeout: 15000 });
+  await page.locator('#enter-store').click();
+  await expect(page.locator('[data-phase="store"]')).toBeVisible();
+}
+
 async function remoteAudio(page: Page): Promise<{ count: number; live: boolean; enabled: boolean; trackMuted: boolean; elementMuted: boolean; paused: boolean; volume: number } | null> {
   return page.evaluate(() => {
     const el = document.querySelector('[data-partner-audio]');
@@ -1231,7 +1255,13 @@ test('a joiner who types the room code hears the host, and the host hears the jo
   await expect(joiner.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 25000 });
   await host.locator('#allow').click({ timeout: 1000 }).catch(() => undefined);
   await joiner.locator('body').click({ position: { x: 8, y: 8 } });
-  const heard = { count: 1, live: true, enabled: true, trackMuted: false, elementMuted: false, paused: false, volume: 1 };
+  // Before the store the voice arrives but is not played out loud.
+  const silent = { count: 1, live: true, enabled: true, trackMuted: false, elementMuted: true, paused: false, volume: 1 };
+  await expect.poll(() => remoteAudio(joiner), { timeout: 15000 }).toEqual(silent);
+  await expect.poll(() => remoteAudio(host), { timeout: 15000 }).toEqual(silent);
+  await walkToStore(host);
+  await walkToStore(joiner);
+  const heard = { ...silent, elementMuted: false };
   await expect.poll(() => remoteAudio(joiner), { timeout: 15000 }).toEqual(heard);
   await expect.poll(() => remoteAudio(host), { timeout: 15000 }).toEqual(heard);
   await expect(joiner.locator('[data-debug-audio]')).toContainText('Remote audio: playing');
@@ -1327,7 +1357,8 @@ test('a tone file is audible energy both ways, including a code-entry guest', as
       hidden: audio instanceof HTMLAudioElement ? getComputedStyle(audio).display === 'none' : null,
     };
   });
-  expect(videoMuted.audio).toBe(false);
+  // Still before the store, so the voice element is muted; it is never hidden.
+  expect(videoMuted.audio).toBe(true);
   expect(videoMuted.hidden).toBe(false);
   // The partner picture is mounted with the store. When it is on screen it stays muted so voice is not doubled.
   if (videoMuted.video !== null) expect(videoMuted.video).toBe(true);
@@ -1676,15 +1707,24 @@ test('entering the store and returning from the cart keeps two-way audio', async
     await expect(page.locator('[data-phase="store"]')).toBeVisible();
     await expect(page.locator('[data-mic]')).toContainText('Mic on');
     await expect(page.locator('body')).not.toContainText('Connect voice');
+    // The host is in the store first: silent until the guest arrives.
+    if (page === host) expect(await partnerVoiceMuted(host)).toBe(true);
   }
+  await expect.poll(() => partnerVoiceMuted(host)).toBe(false);
+  await expect.poll(() => partnerVoiceMuted(guest)).toBe(false);
   await expectInboundAudio(host);
   await expectInboundAudio(guest);
   await expect(host.locator('#finish-store')).toBeVisible({ timeout: 5000 });
   await host.locator('#finish-store').click();
   await host.locator('#finish-confirm').click();
   await expect(host.locator('#cart-back')).toBeVisible();
+  // One person on the cart: both are silent, including the one still in the store.
+  await expect.poll(() => partnerVoiceMuted(host)).toBe(true);
+  await expect.poll(() => partnerVoiceMuted(guest)).toBe(true);
   await host.locator('#cart-back').click();
   await expect(host.locator('[data-phase="store"]')).toBeVisible();
+  await expect.poll(() => partnerVoiceMuted(host)).toBe(false);
+  await expect.poll(() => partnerVoiceMuted(guest)).toBe(false);
   await expectInboundAudio(host);
   await expectInboundAudio(guest);
   await context.close();

@@ -40,6 +40,8 @@ export interface LiveLinkOptions {
   onCancel?: (name: EffectName) => void;
   onFinished?: () => void;
   onResumed?: () => void;
+  /** The partner entered (true) or left (false) the try-on store. */
+  onStage?: (store: boolean) => void;
   /** Do not offer or answer until the microphone track is on the stream. */
   requireAudio?: boolean;
   onLog: (event: { type: string; actor?: 'system' | 'partner' } & Record<string, unknown>) => void;
@@ -240,6 +242,11 @@ export class LiveLink {
   /** Tell the partner this person came back to the store from the cart. */
   sendResumed(): void {
     this.send({ type: 'resumed' });
+  }
+
+  /** Tell the partner whether this person is in the try-on store now. */
+  sendStage(store: boolean): void {
+    this.send({ type: 'stage', store });
   }
 
   /** Sends on whichever path is open; the BroadcastChannel bus (tests) needs the address. */
@@ -920,6 +927,7 @@ export class LiveLink {
     if (body.type === 'cancel') this.opts.onCancel?.(body.name);
     if (body.type === 'finished') this.opts.onFinished?.();
     if (body.type === 'resumed') this.opts.onResumed?.();
+    if (body.type === 'stage') this.opts.onStage?.(!!body.store);
   }
 
   private welcomePeer(from: string): void {
