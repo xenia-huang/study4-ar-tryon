@@ -10,6 +10,7 @@ var SHEETS = {
   IH: '1sGY2aymEW4dmbWdKFUzOTrho7_gOLMouyZn3lGC7Ozg',
   IL: '1kjkE8jWsqtUBMToYALf12eK6VC62PV12STGeKzn7Rn4',
   JH: '14PQt0yxeOwioR3HTLd2UAdZVC7O1GNe_Y8yynjW1kFA',
+  'JH-EN': '1kndtQHulbwhoo_oL4Oc6d_dnvz4wMkSdTQx2BE0iQxg', // English joint site, high PSC
   JL: '1-dcm1cAdDzmQxji5L6mA3C310f7aDOBlwMxFPHc_qO4',
 };
 var DATA_TAB = '受試者資料';
@@ -75,7 +76,7 @@ function reply(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/** Run this once from the editor to check the script can open all four sheets. */
+/** Run this once from the editor to check the script can open every sheet. */
 function testAccess() {
   Object.keys(SHEETS).forEach(function (cond) {
     Logger.log(cond + ': ' + SpreadsheetApp.openById(SHEETS[cond]).getName());

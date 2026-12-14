@@ -36,6 +36,10 @@ describe('hold-for-1-second caption on the tutorial videos', () => {
     // The individual video has the cue burned in, so the site adds none on top of it.
     expect(session.tutorialHoldCue.individual).toBeUndefined();
     expect(cueActive(session.tutorialHoldCue.individual, 15)).toBe(false);
+    // So does the English joint video (JH-EN).
+    expect(session.tutorialHoldCue.jointEn).toBeUndefined();
+    expect(session.tutorialVideoJointEn).toBe('assets/tutorial/gesture_tutorial_joint_en.mp4');
+    expect(session.tutorialVideoJoint).toBe('assets/tutorial/gesture_tutorial_joint.mp4');
     const joint = session.tutorialHoldCue.joint;
     expect(cueActive(joint, 14)).toBe(false);
     expect(cueActive(joint, 18)).toBe(true);

@@ -840,7 +840,10 @@ export class Session {
     this.log.push(this.tutorialStarted, { type: 'tutorial_start', actor: 'system', mode: 'video' });
     const copy = this.config.copy;
     const joint = this.plan.participation === 'joint';
-    const file = (joint ? this.config.session.tutorialVideoJoint : undefined) ?? this.config.session.tutorialVideo ?? 'assets/tutorial/gesture_tutorial_individual.mp4';
+    // English-only joint sites (JH-EN, JL) get the English joint video, which has the hold cue built in.
+    const jointEn = joint && isEnglishOnly();
+    const jointFile = jointEn ? this.config.session.tutorialVideoJointEn : this.config.session.tutorialVideoJoint;
+    const file = (joint ? jointFile : undefined) ?? this.config.session.tutorialVideo ?? 'assets/tutorial/gesture_tutorial_individual.mp4';
     const src = assetUrl(file);
     this.shell.stage.innerHTML = this.frame(`
       <section class="card wide tutorial-video">
@@ -861,7 +864,7 @@ export class Session {
       </section>`);
     const video = this.q<HTMLVideoElement>('[data-tutorial-video]');
     if (!video) return;
-    const cues = this.config.session.tutorialHoldCue?.[joint ? 'joint' : 'individual'];
+    const cues = this.config.session.tutorialHoldCue?.[jointEn ? 'jointEn' : joint ? 'joint' : 'individual'];
     const cue = this.q<HTMLElement>('[data-hold-cue]');
     const paintCue = () => {
       if (!cue) return;

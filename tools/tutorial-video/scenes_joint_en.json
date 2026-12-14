@@ -1,0 +1,42 @@
+{
+  "title": {
+    "start": 0.0,
+    "end": 4.2
+  },
+  "pinch": {
+    "start": 4.2,
+    "end": 13.682
+  },
+  "color": {
+    "start": 13.682,
+    "end": 21.785
+  },
+  "light": {
+    "start": 21.785,
+    "end": 28.484
+  },
+  "partner": {
+    "start": 28.484,
+    "end": 32.983
+  },
+  "effects": {
+    "start": 32.983,
+    "end": 49.815
+  },
+  "remove": {
+    "start": 49.815,
+    "end": 55.044
+  },
+  "mic": {
+    "start": 55.044,
+    "end": 61.841
+  },
+  "emoji": {
+    "start": 61.841,
+    "end": 72.209
+  },
+  "end": {
+    "start": 72.209,
+    "end": 76.407
+  }
+}

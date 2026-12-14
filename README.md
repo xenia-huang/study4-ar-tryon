@@ -76,7 +76,8 @@ Randomization stays in the survey. The app runs the code it is given.
 | Code | Alias | What this build runs |
 | --- | --- | --- |
 | `JH` | `1` | Joint, scripted partner, high PSC |
-| `JL` | `2` | Joint, same script, **high PSC** (low PSC is deferred) |
+| `JH-EN` | `JHEN` | Joint, same as `JH`, English only (text and tutorial video). Writes to its own Sheet. `JH` stays bilingual |
+| `JL` | `2` | Joint, same script, low PSC, English only (text and tutorial video) |
 | `IH` | `3` | Individual, high PSC |
 | `IL` | `4` | Individual, **high PSC** (low PSC is deferred) |
 | `WH` | — | Watch-only partner, emoji, cannot change the store, one-pinch effects, high PSC |
