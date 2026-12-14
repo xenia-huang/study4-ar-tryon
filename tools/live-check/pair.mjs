@@ -40,6 +40,30 @@ async function openSide(browser, url, name) {
   return { ctx, p, logs, name };
 }
 
+async function toStore(p) {
+  const click = async (sel) => { const l = p.locator(sel); if (await l.count() && await l.isVisible() && await l.isEnabled()) { await l.click().catch(() => {}); return true; } return false; };
+  for (let i = 0; i < 60; i++) {
+    if (await p.locator('[data-phase="store"]').count()) return;
+    await click('#webcam-next');
+    if (await p.locator('[data-tutorial-video]').count()) await p.keyboard.press('Control+s').catch(() => {});
+    await click('#tutorial-video-next'); await click('#tutorial-next'); await click('#enter-store');
+    await p.waitForTimeout(1000);
+  }
+}
+
+async function videoInfo(p) {
+  return p.evaluate(async () => {
+    const v = document.querySelector('[data-partner-video]');
+    if (!(v instanceof HTMLVideoElement)) return { present: false };
+    const f0 = v.getVideoPlaybackQuality?.().totalVideoFrames ?? -1;
+    await new Promise((r) => setTimeout(r, 4000));
+    const f1 = v.getVideoPlaybackQuality?.().totalVideoFrames ?? -1;
+    const s = v.srcObject;
+    return { present: true, hidden: v.hidden, w: v.videoWidth, h: v.videoHeight, paused: v.paused, framesIn4s: f1 - f0,
+      tracks: s instanceof MediaStream ? s.getVideoTracks().map((t) => `${t.readyState}${t.muted ? ' muted' : ''}`) : 'none' };
+  });
+}
+
 async function status(p) {
   return p.evaluate(() => [...document.querySelectorAll('[data-live-status]')].map((e) => e.innerText.split('\n')[0]).join(' / ')).catch(() => '?');
 }
@@ -66,6 +90,10 @@ async function tryCond(cond, browserA, browserB) {
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   console.log(`${cond}: ${ok ? 'CONNECTED' : 'NOT CONNECTED'} after ${secs}s; host="${await status(host.p)}" guest="${await status(guest.p)}" room=${share.searchParams.get('room')} shareCond=${share.searchParams.get('cond')}`);
   if (!ok) for (const s of [host, guest]) console.log(`  ${s.name} logs:`, s.logs.slice(-15).join(' | '));
+  if (ok) {
+    await Promise.all([host, guest].map((s) => toStore(s.p)));
+    for (const s of [host, guest]) console.log(`  ${cond} ${s.name} phase=${await s.p.evaluate(() => document.querySelector('[data-phase]')?.getAttribute('data-phase'))} partnerVideo=${JSON.stringify(await videoInfo(s.p))}`);
+  }
   await host.ctx.close();
   await guest.ctx.close();
 }
@@ -75,7 +103,7 @@ await turnCheck();
 const A = await chromium.launch({ args });
 const B = await chromium.launch({ args });
 for (const cond of CONDS) {
-  for (let i = 0; i < 2; i++) await tryCond(cond, A, B);
+  for (let i = 0; i < 1; i++) await tryCond(cond, A, B);
 }
 await A.close();
 await B.close();
