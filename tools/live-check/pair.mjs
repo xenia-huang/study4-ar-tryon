@@ -2,7 +2,7 @@
 // Nothing reaches the Google Sheet: every request to script.google.com is aborted.
 import { chromium } from 'playwright';
 
-const BASE = 'https://xenia-huang.github.io/study4-ar-tryon/';
+const BASE = process.env.BASE || 'https://xenia-huang.github.io/study4-ar-tryon/';
 const KEY = '58xq5vbeut';
 const CONDS = (process.env.CONDS || 'JH,JH-EN,JL').split(',');
 const args = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
@@ -98,12 +98,12 @@ async function tryCond(cond, browserA, browserB) {
   await guest.ctx.close();
 }
 
-await turnCheck();
+if (!process.env.SKIP_TURN) await turnCheck();
 // Two separate browser processes, like two computers on one network.
 const A = await chromium.launch({ args });
 const B = await chromium.launch({ args });
 for (const cond of CONDS) {
-  for (let i = 0; i < 1; i++) await tryCond(cond, A, B);
+  for (let i = 0; i < Number(process.env.REPEAT || 1); i++) await tryCond(cond, A, B);
 }
 await A.close();
 await B.close();

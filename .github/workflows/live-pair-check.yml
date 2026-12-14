@@ -1,6 +1,7 @@
 name: Live pairing check (diagnostic)
 
-# Pairs two browsers on the live site for JH, JH-EN and JL. Reads only; Sheet requests are aborted.
+# Pairs two browsers for JH, JH-EN and JL. Reads only; Sheet requests are aborted.
+# Also compares partner video frame rate on last week's build (aef885b) with today's main, served locally.
 on:
   push:
     branches: [claude-live-check]
@@ -15,13 +16,31 @@ permissions:
 jobs:
   pair:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: node tools/live-check/pair.mjs
+      - name: Build last week's site (aef885b) and today's main
+        run: |
+          cp tools/live-check/pair.mjs "$RUNNER_TEMP/pair.mjs"
+          for ref in aef885b origin/main; do
+            name=$(echo $ref | tr '/' '_')
+            git worktree add "$RUNNER_TEMP/$name" $ref
+            (cd "$RUNNER_TEMP/$name" && npm ci --silent && npx vite build --base=/ --outDir "$RUNNER_TEMP/dist_$name" > /dev/null)
+          done
+          nohup npx vite preview --outDir "$RUNNER_TEMP/dist_aef885b" --port 5001 --strictPort > /dev/null 2>&1 &
+          nohup npx vite preview --outDir "$RUNNER_TEMP/dist_origin_main" --port 5002 --strictPort > /dev/null 2>&1 &
+          sleep 5; curl -sf http://127.0.0.1:5001/ > /dev/null; curl -sf http://127.0.0.1:5002/ > /dev/null
+      - name: Old build, JH
+        run: BASE=http://127.0.0.1:5001/ CONDS=JH REPEAT=2 SKIP_TURN=1 node "$RUNNER_TEMP/pair.mjs"
+      - name: Today's build, JH
+        run: BASE=http://127.0.0.1:5002/ CONDS=JH REPEAT=2 SKIP_TURN=1 node "$RUNNER_TEMP/pair.mjs"
+      - name: Live site, all duo sites
+        run: node tools/live-check/pair.mjs
