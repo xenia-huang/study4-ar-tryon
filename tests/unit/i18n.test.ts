@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ZH, bi } from '../../src/i18n';
+import { ENGLISH_ONLY_CONDS, ZH, bi, biDeep, biInline, biJoin, hasChinese, setEnglishOnly } from '../../src/i18n';
 
 const read = (name: string) => JSON.parse(readFileSync(new URL(`../../config/${name}`, import.meta.url), 'utf8'));
 
@@ -27,5 +27,21 @@ describe('bilingual interface', () => {
   it('puts English first and Chinese on the next line', () => {
     expect(bi('Continue')).toBe('Continue\n繼續');
     expect(bi('no translation here')).toBe('no translation here');
+  });
+
+  it('shows English only on the single-person sites and keeps both languages on the joint sites', () => {
+    expect([...ENGLISH_ONLY_CONDS].sort()).toEqual(['IH', 'IL']);
+    expect(ENGLISH_ONLY_CONDS.has('JH') || ENGLISH_ONLY_CONDS.has('JL')).toBe(false);
+    setEnglishOnly(true);
+    try {
+      expect(bi('Continue')).toBe('Continue');
+      expect(biInline('Aviator')).toBe('Aviator');
+      expect(biJoin(['Browse the rails and try items on.', 'Join your partner when prompted.'])).toBe('Browse the rails and try items on. Join your partner when prompted.');
+      const copy = biDeep(read('copy.json'));
+      expect(strings(copy).filter(hasChinese)).toEqual([]);
+    } finally {
+      setEnglishOnly(false);
+    }
+    expect(bi('Continue')).toBe('Continue\n繼續');
   });
 });

@@ -561,6 +561,32 @@ test('hats sit on the crown and a worn item can be removed', async ({ page }) =>
   await page.screenshot({ path: `${shots}/remove-after-drag.png` });
 });
 
+test('single-person sites show no Chinese; joint sites keep it', async ({ page }) => {
+  test.setTimeout(120000);
+  const cjk = /[\u3400-\u9fff]/;
+  const noChinese = async (where: string) => {
+    const text = (await page.locator('#app').textContent()) ?? '';
+    expect(text.match(cjk), `${where}: ${text.slice(0, 200)}`).toBeNull();
+  };
+  for (const cond of ['IH', 'IL'] as const) {
+    await page.goto(url({ pid: `en-${cond}`, cond, storeMs: '300000' }));
+    await expect(page.locator('#allow')).toBeVisible();
+    await noChinese(`${cond} consent`);
+    await page.locator('#allow').click();
+    await expect(page.locator('#webcam-next')).toBeEnabled();
+    await noChinese(`${cond} camera`);
+    await page.locator('#webcam-next').click();
+    await expect(page.locator('[data-phase="tutorial"]')).toBeVisible();
+    await noChinese(`${cond} tutorial`);
+  }
+  await page.goto(url({ pid: 'en-store', cond: 'IH', storeMs: '300000' }));
+  await practice(page);
+  await noChinese('IH store');
+  await page.goto(url({ pid: 'zh-JH', cond: 'JH', storeMs: '300000' }));
+  await expect(page.locator('#allow')).toBeVisible();
+  expect((await page.locator('#app').textContent()) ?? '').toMatch(cjk);
+});
+
 test('individual window display is a two-step pinch with no partner language', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 640 });
   await page.goto(url({ pid: 'ih-effect', cond: 'IH', storeMs: '300000' }));
