@@ -1,0 +1,27 @@
+name: Live pairing check (diagnostic)
+
+# Pairs two browsers on the live site for JH, JH-EN and JL. Reads only; Sheet requests are aborted.
+on:
+  push:
+    branches: [claude-live-check]
+    paths:
+      - tools/live-check/**
+      - .github/workflows/live-pair-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tools/live-check/pair.mjs
