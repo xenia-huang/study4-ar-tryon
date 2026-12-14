@@ -20,6 +20,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: throwaway test key for this run only
+        run: echo "{\"researcherKey\": \"ci-$RANDOM$RANDOM\"}" > config/local.json
       - name: e2e
         run: npx playwright test --reporter=list --retries=1 2>&1 | tee e2e.log
         continue-on-error: true
