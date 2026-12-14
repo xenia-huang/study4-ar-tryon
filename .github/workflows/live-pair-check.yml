@@ -1,7 +1,7 @@
 name: Live pairing check (diagnostic)
 
 # Pairs two browsers for JH, JH-EN and JL. Reads only; Sheet requests are aborted.
-# Also compares partner video frame rate on last week's build (aef885b) with today's main, served locally.
+# Second run forces every connection through the Cloudflare relay.
 on:
   push:
     branches: [claude-live-check]
@@ -27,21 +27,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Build last week's site (aef885b) and today's main
-        run: |
-          cp tools/live-check/pair.mjs "$RUNNER_TEMP/pair.mjs"
-          for ref in aef885b origin/main; do
-            name=$(echo $ref | tr '/' '_')
-            git worktree add "$RUNNER_TEMP/$name" $ref
-            (cd "$RUNNER_TEMP/$name" && npm ci --silent && npx vite build --base=/ --outDir "$RUNNER_TEMP/dist_$name" > /dev/null)
-          done
-          ls "$RUNNER_TEMP/dist_aef885b" "$RUNNER_TEMP/dist_origin_main" | head
-          nohup python3 -m http.server 5001 --bind 127.0.0.1 --directory "$RUNNER_TEMP/dist_aef885b" > /dev/null 2>&1 &
-          nohup python3 -m http.server 5002 --bind 127.0.0.1 --directory "$RUNNER_TEMP/dist_origin_main" > /dev/null 2>&1 &
-          sleep 3; curl -sf http://127.0.0.1:5001/ > /dev/null; curl -sf http://127.0.0.1:5002/ > /dev/null
-      - name: Old build, JH
-        run: BASE=http://127.0.0.1:5001/ CONDS=JH REPEAT=2 SKIP_TURN=1 node tools/live-check/pair.mjs
-      - name: Today's build, JH
-        run: BASE=http://127.0.0.1:5002/ CONDS=JH REPEAT=2 SKIP_TURN=1 node tools/live-check/pair.mjs
-      - name: Live site, all duo sites
+      - name: Live site, normal
         run: node tools/live-check/pair.mjs
+      - name: Live site, forced through the relay
+        if: always()
+        run: RELAY_ONLY=1 node tools/live-check/pair.mjs

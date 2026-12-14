@@ -31,7 +31,22 @@ async function turnCheck() {
 
 async function openSide(browser, url, name) {
   const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1366, height: 768 } });
-  await ctx.route('**/script.google.com/**', (r) => r.abort());
+  // Relay credentials (GET ?action=turn) may load; every write (POST, beacon) to the Sheet is blocked.
+  await ctx.route('**/script.google.com/**', (r) => (r.request().method() === 'GET' ? r.continue() : r.abort()));
+  await ctx.addInitScript((relayOnly) => {
+    navigator.sendBeacon = () => true;
+    const Orig = window.RTCPeerConnection;
+    window.__pcs = [];
+    window.RTCPeerConnection = function (cfg, ...rest) {
+      const c = { ...(cfg || {}) };
+      if (relayOnly) c.iceTransportPolicy = 'relay';
+      const pc = new Orig(c, ...rest);
+      window.__pcs.push(pc);
+      return pc;
+    };
+    window.RTCPeerConnection.prototype = Orig.prototype;
+    Object.setPrototypeOf(window.RTCPeerConnection, Orig);
+  }, !!process.env.RELAY_ONLY);
   const p = await ctx.newPage();
   const logs = [];
   p.on('console', (m) => { if (/peer|live|rtc|ice|signal/i.test(m.text())) logs.push(m.text().slice(0, 200)); });
@@ -64,12 +79,27 @@ async function videoInfo(p) {
   });
 }
 
+async function pathInfo(p) {
+  return p.evaluate(async () => {
+    const out = [];
+    for (const pc of window.__pcs || []) {
+      if (pc.connectionState === 'closed') continue;
+      const stats = await pc.getStats();
+      let pair = null;
+      stats.forEach((r) => { if (r.type === 'candidate-pair' && r.state === 'succeeded' && (r.nominated || r.selected)) pair = r; });
+      const local = pair && stats.get(pair.localCandidateId);
+      out.push(`${pc.connectionState}:${local ? local.candidateType + '/' + (local.relayProtocol || local.protocol) : 'none'}`);
+    }
+    return out.join(',');
+  });
+}
+
 async function status(p) {
   return p.evaluate(() => [...document.querySelectorAll('[data-live-status]')].map((e) => e.innerText.split('\n')[0]).join(' / ')).catch(() => '?');
 }
 
 async function tryCond(cond, browserA, browserB) {
-  const host = await openSide(browserA, `${BASE}?k=${KEY}&cond=${encodeURIComponent(cond)}`, 'host');
+  const host = await openSide(browserA, `${BASE}?v=${Date.now()}&k=${KEY}&cond=${encodeURIComponent(cond)}`, 'host');
   await host.p.waitForURL(/room=/, { timeout: 20000 });
   const share = new URL(host.p.url());
   share.searchParams.delete('pid');
@@ -91,14 +121,16 @@ async function tryCond(cond, browserA, browserB) {
   console.log(`${cond}: ${ok ? 'CONNECTED' : 'NOT CONNECTED'} after ${secs}s; host="${await status(host.p)}" guest="${await status(guest.p)}" room=${share.searchParams.get('room')} shareCond=${share.searchParams.get('cond')}`);
   if (!ok) for (const s of [host, guest]) console.log(`  ${s.name} logs:`, s.logs.slice(-15).join(' | '));
   if (ok) {
+    for (const s of [host, guest]) console.log(`  ${cond} ${s.name} startPath=${await pathInfo(s.p)} consentMentionsRelay=${await s.p.evaluate(() => document.body.innerText.includes('encrypted relay server (Cloudflare)'))} zh=${await s.p.evaluate(() => document.body.innerText.includes('中繼伺服器'))}`);
     await Promise.all([host, guest].map((s) => toStore(s.p)));
+    for (const s of [host, guest]) console.log(`  ${cond} ${s.name} path=${await pathInfo(s.p)}`);
     for (const s of [host, guest]) console.log(`  ${cond} ${s.name} phase=${await s.p.evaluate(() => document.querySelector('[data-phase]')?.getAttribute('data-phase'))} partnerVideo=${JSON.stringify(await videoInfo(s.p))}`);
   }
   await host.ctx.close();
   await guest.ctx.close();
 }
 
-if (!process.env.SKIP_TURN) await turnCheck();
+console.log(`RELAY_ONLY=${!!process.env.RELAY_ONLY}`);
 // Two separate browser processes, like two computers on one network.
 const A = await chromium.launch({ args });
 const B = await chromium.launch({ args });
