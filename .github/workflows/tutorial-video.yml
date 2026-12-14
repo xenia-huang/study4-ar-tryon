@@ -1,0 +1,58 @@
+name: Film individual tutorial video
+
+# Films the English-only individual gesture tutorial from sim mode and commits it back to this branch.
+# Runs only on the video-english branch; nothing here deploys the site.
+on:
+  push:
+    branches: [video-english]
+    paths:
+      - tools/tutorial-video/**
+      - .github/workflows/tutorial-video.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tutorial-video
+  cancel-in-progress: true
+
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core
+      - name: Start the dev server
+        run: |
+          RESEARCHER_KEY=testkey123 nohup npm run dev -- --host 127.0.0.1 --port 4173 > "$RUNNER_TEMP/dev.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:4173/ > /dev/null
+      - name: Film (sim mode, cond=IH; sim never writes to the Sheet)
+        run: MODE=individual node tools/tutorial-video/film.mjs "$RUNNER_TEMP/frames"
+      - name: Encode
+        run: |
+          mkdir -p "$RUNNER_TEMP/video"
+          FONT_B=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf
+          FONT_R=/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf
+          test -f "$FONT_B" || FONT_B=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+          test -f "$FONT_R" || FONT_R=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+          FR="$RUNNER_TEMP/frames" OUT="$RUNNER_TEMP/video" MODE=individual FONT_B="$FONT_B" FONT_R="$FONT_R" python3 tools/tutorial-video/encode.py
+      - name: Commit the video to this branch
+        run: |
+          cp "$RUNNER_TEMP/video/gesture_tutorial_individual.mp4" public/assets/tutorial/gesture_tutorial_individual.mp4
+          cp "$RUNNER_TEMP/video/scenes_individual.json" tools/tutorial-video/scenes_individual.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
+          git add public/assets/tutorial/gesture_tutorial_individual.mp4 tools/tutorial-video/scenes_individual.json
+          git commit -m "Film English-only individual tutorial video"
+          git push origin HEAD:video-english
+      - if: failure()
+        run: tail -50 "$RUNNER_TEMP/dev.log" || true

@@ -1,13 +1,15 @@
 // Films the Studio Store gesture tutorial from the app's sim mode (the dummy is the sim figure).
 // Usage: node film.mjs <outDir> [sceneName ...]   (no names = all scenes)
-import { chromium } from '/home/claude/study4-ar-tryon/node_modules/playwright/index.mjs';
+import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'fs';
 
-const OUT = process.argv[2] || '/home/claude/video/frames';
+const OUT = process.argv[2] || process.env.FR || '/home/claude/video/frames';
 const ONLY = process.argv.slice(3);
 const W = 1280, H = 720;
 
 const JOINT = process.env.MODE === 'joint';
+// The individual sites (IH, IL) are English only, so the individual video carries no Chinese.
+const EN_ONLY = !JOINT;
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: W, height: H } });
 // The film does not need highlight recording; MediaRecorder off keeps the frame rate up.
@@ -74,7 +76,7 @@ await p.evaluate(() => {
 const captions = {};
 let currentScene = '';
 const ui = {
-  cap: (title, text, zhTitle = '', zhText = '') => (title && !captions[currentScene] ? (captions[currentScene] = { title, text, zhTitle, zhText }) : null, p.evaluate(([t, x, zt, zx]) => {
+  cap: (title, text, zhTitle = '', zhText = '') => (EN_ONLY && (zhTitle = '', zhText = ''), title && !captions[currentScene] ? (captions[currentScene] = { title, text, zhTitle, zhText }) : null, p.evaluate(([t, x, zt, zx]) => {
     const c = document.querySelector('#demo .cap');
     c.querySelector('h2').innerHTML = '';
     c.querySelector('h2').append(t);
@@ -88,7 +90,7 @@ const ui = {
     e.textContent = em; e.style.left = `${x * 100}%`; e.style.top = `${y * 100}%`; e.classList.toggle('hide', !s);
     if (inst) { void e.offsetWidth; e.style.transition = ''; }
   }, [which, emoji, x, y, show, instant]),
-  card: (html) => p.evaluate((h) => { const e = document.querySelector('#demo .dcard'); if (h) e.innerHTML = h; e.classList.toggle('hide', !h); }, html),
+  card: (html) => (EN_ONLY && (html = html.replace(/<p class="zh">[^<]*<\/p>/g, '')), p.evaluate((h) => { const e = document.querySelector('#demo .dcard'); if (h) e.innerHTML = h; e.classList.toggle('hide', !h); }, html)),
 };
 const st = await p.locator('.store').boundingBox();
 const norm = async (sel) => { const bb = await p.locator(sel).boundingBox(); return [(bb.x + bb.width / 2 - st.x) / st.width, (bb.y + bb.height / 2 - st.y) / st.height]; };
