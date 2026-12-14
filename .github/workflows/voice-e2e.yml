@@ -1,0 +1,27 @@
+name: voice-e2e (diagnostic, never merge)
+on:
+  push:
+    branches: [claude-voice-e2e]
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [claude-voice-e2e, main]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: e2e
+        run: npx playwright test --reporter=list --retries=1 2>&1 | tee e2e.log
+        continue-on-error: true
+      - name: summary
+        run: grep -E "✘|failed|flaky|passed|skipped" e2e.log | tail -80
