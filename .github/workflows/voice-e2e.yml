@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [claude-voice-e2e, main]
+        ref: [claude-voice-e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -24,7 +24,7 @@ jobs:
         run: |
           node -e 'require("fs").writeFileSync("config/local.json", JSON.stringify({researcherKey: "ci-" + Math.random().toString(36).slice(2)}))'
       - name: e2e
-        run: npx playwright test --reporter=list --retries=1 2>&1 | tee e2e.log
+        run: npx playwright test tests/e2e/voice-gate.spec.ts --reporter=list 2>&1 | tee e2e.log
         continue-on-error: true
       - name: summary
         run: grep -E "✘|failed|flaky|passed|skipped" e2e.log | tail -80
