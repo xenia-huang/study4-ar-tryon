@@ -1,3 +1,4 @@
+import { partnerVoiceOpen } from './voiceGate';
 import { ZH, bi, biJoin, biName, hasChinese, isEnglishOnly } from '../i18n';
 import { pickHighlights, type Highlight, type Moment } from '../clips/highlights';
 import { addOne, cartRecord, freshCart, priceOf, stepQty, totals, type CartTotals } from '../cart/cart';
@@ -87,6 +88,12 @@ export class Session {
   private micOn = true;
   /** Playback has been started from a click (Enter the store, or Back to the store). */
   private voiceJoined = false;
+  /** Last stage the partner reported: true while they are in the try-on store. */
+  private partnerInStore = false;
+  /** Last store state sent to the partner, so a phase change sends it once. */
+  private sentInStore: boolean | null = null;
+  /** Whether the partner's voice is audible now (logged when it changes). */
+  private voiceOpenNow: boolean | null = null;
   /** What the participant did in the store (counted when the store shows the result). */
   private counts = { glassTry: 0, hatTry: 0, glassColor: 0, hatColor: 0, light: 0 };
   private lastSamplePerf = -Infinity;
@@ -247,6 +254,8 @@ export class Session {
           if (status.state === 'connected') {
             this.publishLook();
             this.link?.sendMic(this.micOn);
+            this.sentInStore = this.phase === 'store';
+            this.link?.sendStage(this.sentInStore);
             this.startRtcWatch();
             if (this.phase === 'store' || this.phase === 'cart') this.joinVoice();
           }
@@ -300,6 +309,11 @@ export class Session {
         onCancel: (name) => this.cancelEffect(name, 'partner'),
         onFinished: () => this.onPartnerFinished(),
         onResumed: () => this.onPartnerResumed(),
+        onStage: (store) => {
+          this.partnerInStore = store;
+          this.log.push(performance.now(), { type: 'partner_stage', actor: 'partner', store });
+          this.applyVoiceGate();
+        },
         onLog: (event) => this.log.push(performance.now(), event),
       });
     }
@@ -2714,7 +2728,7 @@ export class Session {
       el.setAttribute('playsinline', '');
       el.dataset.partnerAudio = '1';
       el.className = 'partner-audio';
-      el.muted = false;
+      el.muted = !this.voiceOpen();
       el.volume = 1;
       // Chrome's built-in style is `audio:not([controls]) { display: none !important }`.
       // An element hidden that way can stay silent, so the controls stay on and the element stays in the page.
@@ -2738,7 +2752,8 @@ export class Session {
     this.onVoiceGesture();
     const el = this.partnerAudio;
     if (!el || !el.srcObject) return;
-    el.muted = false;
+    // The element keeps playing muted outside the store, so the voice can open without a new start.
+    el.muted = !this.voiceOpen();
     el.volume = 1;
     if (!el.paused) {
       this.audioState.playing = true;
@@ -3579,7 +3594,7 @@ export class Session {
     this.paintSilentMic(local);
     const badge = this.q('[data-speaking]');
     if (badge) {
-      const on = remote >= 0.06;
+      const on = remote >= 0.06 && this.voiceOpen();
       badge.hidden = !on;
       if (on) setText(badge, bi('Speaking'));
     }
@@ -3590,7 +3605,7 @@ export class Session {
     this.onVoiceGesture();
     const el = this.partnerAudio;
     if (el?.srcObject) {
-      el.muted = false;
+      el.muted = !this.voiceOpen();
       el.volume = 1;
       this.audioState.kicks += 1;
       void el.play().then(() => {
@@ -4063,6 +4078,40 @@ export class Session {
     this.shell.stage.dataset.phase = phase;
     this.shell.stage.dataset.cond = this.plan.code;
     this.shell.stage.dataset.participation = this.plan.participation;
+    this.noteStage();
+  }
+
+  /** Tell the partner when this person enters or leaves the try-on store, then mute or unmute their voice. */
+  private noteStage(): void {
+    const inStore = this.phase === 'store';
+    if (this.link && this.sentInStore !== inStore) {
+      this.sentInStore = inStore;
+      try { this.link.sendStage(inStore); } catch { /* The channel may already be closed. */ }
+    }
+    this.applyVoiceGate();
+  }
+
+  /** Duo rooms: the partner's voice is heard only while both people are in the try-on store. */
+  private voiceOpen(): boolean {
+    return partnerVoiceOpen(this.phase, this.partnerInStore);
+  }
+
+  private applyVoiceGate(): void {
+    if (!this.liveAudio) return;
+    const open = this.voiceOpen();
+    const el = this.partnerAudio;
+    if (el) {
+      el.muted = !open;
+      if (open && el.srcObject && el.paused) this.kickPartnerAudio();
+    }
+    if (!open) {
+      const badge = this.q('[data-speaking]');
+      if (badge) badge.hidden = true;
+    }
+    if (this.voiceOpenNow !== open) {
+      this.voiceOpenNow = open;
+      this.log.push(performance.now(), { type: 'partner_voice', actor: 'system', open });
+    }
   }
 
   private storeNow(): number {
