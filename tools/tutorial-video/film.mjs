@@ -9,7 +9,9 @@ const W = 1280, H = 720;
 
 const JOINT = process.env.MODE === 'joint';
 // The individual sites (IH, IL) are English only, so the individual video carries no Chinese.
-const EN_ONLY = !JOINT;
+// LANG_EN=1 with MODE=joint films the English joint video for JH-EN (English captions, hold cue built in).
+const EN_ONLY = !JOINT || process.env.LANG_EN === '1';
+const JOINT_COND = EN_ONLY ? 'JH-EN' : 'JH';
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: W, height: H } });
 // The film does not need highlight recording; MediaRecorder off keeps the frame rate up.
@@ -18,7 +20,7 @@ const p = await ctx.newPage();
 p.on('pageerror', (e) => console.log('err:', e.message));
 const BASE = 'http://127.0.0.1:4173/?key=testkey123&sim=1&stableMs=200&storeMs=900000';
 const ROOM = `demo${Date.now() % 100000}`;
-await p.goto(JOINT ? `${BASE}&pid=DEMO&cond=JH&partner=live&signal=local&room=${ROOM}` : `${BASE}&pid=DEMO&cond=IH`);
+await p.goto(JOINT ? `${BASE}&pid=DEMO&cond=${JOINT_COND}&partner=live&signal=local&room=${ROOM}` : `${BASE}&pid=DEMO&cond=IH`);
 // Swipe-to-browse was removed from the study, so the videos skip it.
 const BADGE = JOINT
   ? { pinch: '1 / 7', color: '2 / 7', light: '3 / 7', partner: '4 / 7', effects: '4 / 7', remove: '5 / 7', mic: '6 / 7', emoji: '7 / 7' }
@@ -42,7 +44,7 @@ let q = null;
 if (JOINT) {
   // The partner joins from a second tab through the share link (same browser, local signaling).
   q = await ctx.newPage();
-  await q.goto(`${BASE}&pid=DEMO-b&cond=JH&partner=live&signal=local&room=${ROOM}`);
+  await q.goto(`${BASE}&pid=DEMO-b&cond=${JOINT_COND}&partner=live&signal=local&room=${ROOM}`);
   await enterStore(q);
   await p.waitForFunction(() => !document.querySelector('[data-live-share]') || document.querySelector('[data-live-share]').hidden || !document.querySelector('[data-live-share]').offsetParent, null, { timeout: 30000 }).catch(() => console.log('still waiting for partner'));
 }
@@ -84,7 +86,7 @@ const ui = {
     if (zt) { const sm = document.createElement('small'); sm.textContent = zt; c.querySelector('h2').append(sm); }
     c.querySelector('p.en').textContent = x; c.querySelector('p.zh').textContent = zx; c.classList.toggle('hide', !t);
   }, [title, text, zhTitle, zhText])),
-  // The individual video carries the "hold 1 second" cue itself (the site overlays it only on the joint video).
+  // The English videos carry the "hold 1 second" cue themselves (the site overlays it only on the bilingual joint video).
   holdCue: (on) => p.evaluate((o) => document.querySelector('#demo .holdcue').classList.toggle('hide', !o), on && EN_ONLY),
   badge: (text) => p.evaluate((t) => { const e = document.querySelector('#demo .badge'); e.textContent = t; e.classList.toggle('hide', !t); }, text),
   hand: (which, emoji, x, y, show = true, instant = false) => p.evaluate(([w, em, x, y, s, inst]) => {

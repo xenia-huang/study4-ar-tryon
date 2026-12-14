@@ -186,7 +186,8 @@ export function fillSurveySlots(href: string, pid: string, cond?: string, connec
 
 /** The survey link with the participant code filled in; other surveys also get the summary numbers. */
 export function buildHandoffUrl(returnUrl: string, summary: SummaryParams): { url: string } {
-  const cond = `${summary.mode === 1 ? 'I' : 'J'}${summary.psc === 1 ? 'H' : 'L'}`;
+  // The English joint site keeps its own code in the survey (JH-EN), so its answers are not mixed with JH.
+  const cond = summary.cond === 'JH-EN' ? 'JH-EN' : `${summary.mode === 1 ? 'I' : 'J'}${summary.psc === 1 ? 'H' : 'L'}`;
   const filled = fillSurveySlots(returnUrl, summary.pid, cond, summary.connectid);
   // Google Forms ignore extra fields, so only the pre-filled answers go along (a shorter, cleaner link).
   if (isGoogleForm(filled)) return { url: filled };

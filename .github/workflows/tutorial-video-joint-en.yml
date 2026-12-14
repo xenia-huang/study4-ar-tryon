@@ -1,0 +1,60 @@
+name: Film English joint tutorial video
+
+# Films the English-only joint gesture tutorial (for JH-EN) from sim mode with two local tabs,
+# and commits it back to the branch it ran on. Nothing here deploys the site.
+on:
+  push:
+    branches: [duo-english]
+    paths:
+      - tools/tutorial-video/**
+      - .github/workflows/tutorial-video-joint-en.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tutorial-video-joint-en
+  cancel-in-progress: true
+
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core
+      - name: Placeholder video so the filming run can get past the tutorial page
+        run: test -f public/assets/tutorial/gesture_tutorial_joint_en.mp4 || cp public/assets/tutorial/gesture_tutorial_joint.mp4 public/assets/tutorial/gesture_tutorial_joint_en.mp4
+      - name: Start the dev server
+        run: |
+          RESEARCHER_KEY=testkey123 nohup npm run dev -- --host 127.0.0.1 --port 4173 > "$RUNNER_TEMP/dev.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:4173/ > /dev/null
+      - name: Film (sim mode, cond=JH-EN, two tabs on local signaling; sim never writes to the Sheet)
+        run: MODE=joint LANG_EN=1 node tools/tutorial-video/film.mjs "$RUNNER_TEMP/frames"
+      - name: Encode
+        run: |
+          mkdir -p "$RUNNER_TEMP/video"
+          FONT_B=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf
+          FONT_R=/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf
+          test -f "$FONT_B" || FONT_B=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+          test -f "$FONT_R" || FONT_R=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+          FR="$RUNNER_TEMP/frames" OUT="$RUNNER_TEMP/video" MODE=joint LANG_EN=1 FONT_B="$FONT_B" FONT_R="$FONT_R" python3 tools/tutorial-video/encode.py
+      - name: Commit the video to this branch
+        run: |
+          cp "$RUNNER_TEMP/video/gesture_tutorial_joint_en.mp4" public/assets/tutorial/gesture_tutorial_joint_en.mp4
+          cp "$RUNNER_TEMP/video/scenes_joint_en.json" tools/tutorial-video/scenes_joint_en.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
+          git add public/assets/tutorial/gesture_tutorial_joint_en.mp4 tools/tutorial-video/scenes_joint_en.json
+          git commit -m "Film English joint tutorial video"
+          git push origin HEAD:${{ github.ref_name }}
+      - if: failure()
+        run: tail -50 "$RUNNER_TEMP/dev.log" || true

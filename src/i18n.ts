@@ -253,8 +253,8 @@ export const ZH: Record<string, string> = {
   'The study files could not be loaded.': '實驗檔案無法載入。',
 };
 
-/** Single-person conditions (IH, IL) show English only; joint conditions keep both languages. */
-export const ENGLISH_ONLY_CONDS: ReadonlySet<string> = new Set(['IH', 'IL']);
+/** English-only sites: the single-person conditions (IH, IL) and the English joint site (JH-EN). JH and JL keep both languages. */
+export const ENGLISH_ONLY_CONDS: ReadonlySet<string> = new Set(['IH', 'IL', 'JH-EN']);
 
 let englishOnly = false;
 

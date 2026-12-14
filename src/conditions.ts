@@ -3,6 +3,9 @@ import type { ConditionPlan, PscProfileId } from './types';
 const ALIAS: Record<string, string> = {
   '1': 'JH',
   JH: 'JH',
+  // Joint, high PSC, English only (text and tutorial video). Its own Sheet; JH keeps the bilingual site.
+  'JH-EN': 'JH-EN',
+  JHEN: 'JH-EN',
   '2': 'JL',
   JL: 'JL',
   '3': 'IH',
@@ -39,7 +42,7 @@ export function planCondition(raw: string | null | undefined, lowProfile: PscPro
   if (PSC_DISABLED.has(code)) {
     return { code, participation: 'individual', assignedProfile: code.slice(1) as PscProfileId, runnable: false, block: 'psc_disabled' };
   }
-  const joint = code === 'JH' || code === 'JL' || code === 'PJSMOKE';
+  const joint = code === 'JH' || code === 'JH-EN' || code === 'JL' || code === 'PJSMOKE';
   const watch = code === 'WH' || code === 'WL';
   const participation = joint ? 'joint' : watch ? 'watch' : 'individual';
   const low = code === 'JL' || code === 'IL' || code === 'WL';

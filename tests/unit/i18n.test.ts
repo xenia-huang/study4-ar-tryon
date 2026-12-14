@@ -29,8 +29,8 @@ describe('bilingual interface', () => {
     expect(bi('no translation here')).toBe('no translation here');
   });
 
-  it('shows English only on the single-person sites and keeps both languages on the joint sites', () => {
-    expect([...ENGLISH_ONLY_CONDS].sort()).toEqual(['IH', 'IL']);
+  it('shows English only on the single-person sites and JH-EN, and keeps both languages on JH and JL', () => {
+    expect([...ENGLISH_ONLY_CONDS].sort()).toEqual(['IH', 'IL', 'JH-EN']);
     expect(ENGLISH_ONLY_CONDS.has('JH') || ENGLISH_ONLY_CONDS.has('JL')).toBe(false);
     setEnglishOnly(true);
     try {

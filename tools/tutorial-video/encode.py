@@ -4,7 +4,9 @@ FR = os.environ.get('FR', '/home/claude/video/frames')
 MODE = os.environ.get('MODE', 'both')
 OUT = os.environ.get('OUT', '/home/claude/video')
 # The individual sites (IH, IL) are English only, so the individual video carries no Chinese.
-EN_ONLY = MODE != 'joint'
+# LANG_EN=1 with MODE=joint makes the English joint video (gesture_tutorial_joint_en.mp4) for JH-EN.
+EN_ONLY = MODE != 'joint' or os.environ.get('LANG_EN') == '1'
+JOINT_NAME = 'joint_en' if EN_ONLY else 'joint'
 caps = json.load(open(f'{FR}/captions.json'))
 caps.setdefault('title', {'title': 'Studio Store', 'zhTitle': '手勢教學', 'text': 'How to shop with your hands', 'zhText': '用雙手在鏡頭前購物'})
 caps.setdefault('end', {'title': 'Ready?', 'zhTitle': '準備好了嗎？', 'text': 'Your 5 minutes start in the store.', 'zhText': '進入商店後開始計時 5 分鐘。'})
@@ -43,7 +45,7 @@ for s in scenes:
     if r.returncode: sys.exit(f'failed {s}')
     os.replace(tmp, f'{OUT}/scene_{MODE}_{s}.mp4')
     durations[s] = d
-for name, lst in ([('joint', scenes)] if MODE == 'joint' else [('individual', [x for x in scenes if x != 'partner'])]):
+for name, lst in ([(JOINT_NAME, scenes)] if MODE == 'joint' else [('individual', [x for x in scenes if x != 'partner'])]):
     listfile = f'{OUT}/{name}.txt'
     open(listfile, 'w').write(''.join(f"file 'scene_{MODE}_{x}.mp4'\n" for x in lst))
     tmp = f'{OUT}/tmp_{name}.mp4'

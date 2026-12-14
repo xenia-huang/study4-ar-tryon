@@ -132,11 +132,13 @@ export interface SessionConfig {
   tutorialVideo?: string;
   /** Joint conditions: the same video plus the partner rule. */
   tutorialVideoJoint?: string;
+  /** English-only joint sites (JH-EN): the English joint video, hold cue burned in. */
+  tutorialVideoJointEn?: string;
   /**
    * Seconds in each tutorial video where the "hold your hand up for 1 second" caption shows
    * (the raise-a-hand-to-change-color scene). Times match the video files; update them if a video is re-cut.
    */
-  tutorialHoldCue?: { individual?: { from: number; to: number }[]; joint?: { from: number; to: number }[] };
+  tutorialHoldCue?: { individual?: { from: number; to: number }[]; joint?: { from: number; to: number }[]; jointEn?: { from: number; to: number }[] };
   tutorialHelpMs: number;
   tutorialSkipMs: number;
   interstitialMs: number;

@@ -38,7 +38,7 @@ async function render(host: HTMLElement): Promise<void> {
 }
 
 function page(config: AppConfig): string {
-  const conds = ['JH', 'JL', 'IH', 'IL', 'WH', 'WL', 'PA', 'PJSMOKE'];
+  const conds = ['JH', 'JH-EN', 'JL', 'IH', 'IL', 'WH', 'WL', 'PA', 'PJSMOKE'];
   return `<main class="debug">
     <header><p class="brand">${escapeHtml(config.brand.name)}</p><h1>Researcher debug</h1></header>
     <p class="note">Low PSC is not applied in this build. Sliders are stored on the session and written into the log as configured values. The store still responds immediately, on target, and consistently.</p>

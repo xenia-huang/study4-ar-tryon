@@ -46,6 +46,12 @@ describe('conditions', () => {
     expect(canonicalizeCond('A')).toBe('PA');
     expect(canonicalizeCond('pjsMOKE')).toBe('PJSMOKE');
     expect(canonicalizeCond('nope')).toBeNull();
+    expect(canonicalizeCond('jh-en')).toBe('JH-EN');
+    expect(canonicalizeCond('JHEN')).toBe('JH-EN');
+  });
+
+  it('runs JH-EN as joint high PSC, like JH', () => {
+    expect(planCondition('JH-EN', 'C')).toMatchObject({ code: 'JH-EN', participation: 'joint', assignedProfile: 'A', runnable: true, block: null });
   });
 
   it('maps the 2x2 and blocks unimplemented pretest profiles', () => {
@@ -707,6 +713,12 @@ describe('Google Form pre-filled participant code', () => {
     expect(q.get('entry.222')).toBe('JL');
     expect(q.get('usp')).toBe('pp_url');
     expect(q.has('psc')).toBe(false);
+  });
+  it('fills COND with JH-EN on the English joint site, so its answers stay apart from JH', () => {
+    const url = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=PID&entry.222=COND', { ...summary, psc: 1, cond: 'JH-EN' } as never).url;
+    expect(new URL(url).searchParams.get('entry.222')).toBe('JH-EN');
+    const jh = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=PID&entry.222=COND', { ...summary, psc: 1, cond: 'JH' } as never).url;
+    expect(new URL(jh).searchParams.get('entry.222')).toBe('JH');
   });
   it('accepts {pid} written in the link', () => {
     const url = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=%7Bpid%7D', summary as never).url;
