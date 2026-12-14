@@ -840,7 +840,7 @@ export class Session {
     this.log.push(this.tutorialStarted, { type: 'tutorial_start', actor: 'system', mode: 'video' });
     const copy = this.config.copy;
     const joint = this.plan.participation === 'joint';
-    // English-only joint sites (JH-EN) get the English joint video, which has the hold cue built in.
+    // English-only joint sites (JH-EN, JL) get the English joint video, which has the hold cue built in.
     const jointEn = joint && isEnglishOnly();
     const jointFile = jointEn ? this.config.session.tutorialVideoJointEn : this.config.session.tutorialVideoJoint;
     const file = (joint ? jointFile : undefined) ?? this.config.session.tutorialVideo ?? 'assets/tutorial/gesture_tutorial_individual.mp4';

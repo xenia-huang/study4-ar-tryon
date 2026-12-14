@@ -132,7 +132,7 @@ export interface SessionConfig {
   tutorialVideo?: string;
   /** Joint conditions: the same video plus the partner rule. */
   tutorialVideoJoint?: string;
-  /** English-only joint sites (JH-EN): the English joint video, hold cue burned in. */
+  /** English-only joint sites (JH-EN, JL): the English joint video, hold cue burned in. */
   tutorialVideoJointEn?: string;
   /**
    * Seconds in each tutorial video where the "hold your hand up for 1 second" caption shows
