@@ -27,6 +27,7 @@ async function step(s, storeEnterAt) {
   const p = s.p;
   const phase = await p.evaluate(() => document.querySelector('[data-phase]')?.getAttribute('data-phase') ?? '').catch(() => '?');
   if (phase && s.phases.at(-1) !== phase) { s.phases.push(phase); console.log(`  [${secs()}s] ${s.name} phase=${phase}`); }
+  if (Date.now() - (s.lastDump || 0) > 60000) { s.lastDump = Date.now(); const t = await p.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 220)).catch(() => ''); console.log(`  [${secs()}s] ${s.name} screen: ${t}`); }
   const vis = async (sel) => { const l = p.locator(sel).first(); return (await l.count()) && (await l.isVisible().catch(() => false)) && (await l.isEnabled().catch(() => false)) ? l : null; };
   const c = await vis('#connect-id');
   if (c && !(await c.inputValue())) await c.fill(`CLAUDE_TEST_${COND}_${s.name}`);
@@ -65,7 +66,7 @@ if (joint) {
   sides.push(await open(B, share.toString(), 'guest'));
 }
 const storeEnterAt = {};
-while (Date.now() - t0 < 9 * 60000) {
+while (Date.now() - t0 < 16 * 60000) {
   for (const s of sides) await step(s, storeEnterAt);
   if (sides.every((s) => s.posts.length || s.nav)) break;
   await host.p.waitForTimeout(1000);

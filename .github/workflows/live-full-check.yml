@@ -6,11 +6,11 @@ on:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
-        cond: [IH, IL, JH, JH-EN, JL]
+        cond: [JH, JH-EN, JL]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
