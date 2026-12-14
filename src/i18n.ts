@@ -253,14 +253,37 @@ export const ZH: Record<string, string> = {
   'The study files could not be loaded.': '實驗檔案無法載入。',
 };
 
+/** Single-person conditions (IH, IL) show English only; joint conditions keep both languages. */
+export const ENGLISH_ONLY_CONDS: ReadonlySet<string> = new Set(['IH', 'IL']);
+
+let englishOnly = false;
+
+/** Turn English-only display on or off. Call before the config loads, since copy.json is translated at load time. */
+export function setEnglishOnly(on: boolean): void {
+  englishOnly = on;
+}
+
+export function isEnglishOnly(): boolean {
+  return englishOnly;
+}
+
+const CJK = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
+
+/** True when a line holds Chinese characters (the second line of a bilingual pair). */
+export function hasChinese(text: string): boolean {
+  return CJK.test(text);
+}
+
 /** "English\n中文" when a translation exists, otherwise the English text unchanged. */
 export function bi(en: string): string {
+  if (englishOnly) return en;
   const zh = ZH[en];
   return zh ? `${en}\n${zh}` : en;
 }
 
 /** Same text on one line, for tight spots: "English 中文". */
 export function biInline(en: string): string {
+  if (englishOnly) return en;
   const zh = ZH[en];
   return zh ? `${en} ${zh}` : en;
 }
@@ -282,6 +305,7 @@ export function biDeep<T>(value: T, skip: ReadonlySet<string> = new Set(['gestur
 /** Join several English phrases into one bilingual line pair: "A B\n甲乙". */
 export function biJoin(parts: string[]): string {
   const en = parts.filter(Boolean).join(' ');
+  if (englishOnly) return en;
   const zh = parts.filter(Boolean).map((part) => ZH[part] ?? '').join('');
   return zh ? `${en}\n${zh}` : en;
 }

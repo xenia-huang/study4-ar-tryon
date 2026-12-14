@@ -1,4 +1,4 @@
-import { ZH, bi, biJoin, biName } from '../i18n';
+import { ZH, bi, biJoin, biName, hasChinese, isEnglishOnly } from '../i18n';
 import { pickHighlights, type Highlight, type Moment } from '../clips/highlights';
 import { addOne, cartRecord, freshCart, priceOf, stepQty, totals, type CartTotals } from '../cart/cart';
 import { ClipBook } from '../clips/book';
@@ -4087,7 +4087,9 @@ function ntd(value: number): string {
 function esc(value: string): string {
   const safe = value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
   // Bilingual text arrives as "English\n中文": the Chinese line renders under the English one.
-  const [first, ...rest] = safe.split('\n');
+  // English-only conditions (IH, IL) drop the Chinese lines, including ones built inline in this file.
+  const [first, ...all] = safe.split('\n');
+  const rest = isEnglishOnly() ? all.filter((line) => !hasChinese(line)) : all;
   return rest.length ? `${first}${rest.map((line) => `<span class="zh">${line}</span>`).join('')}` : first;
 }
 
