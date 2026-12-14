@@ -1,13 +1,15 @@
 // Films the Studio Store gesture tutorial from the app's sim mode (the dummy is the sim figure).
 // Usage: node film.mjs <outDir> [sceneName ...]   (no names = all scenes)
-import { chromium } from '/home/claude/study4-ar-tryon/node_modules/playwright/index.mjs';
+import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'fs';
 
-const OUT = process.argv[2] || '/home/claude/video/frames';
+const OUT = process.argv[2] || process.env.FR || '/home/claude/video/frames';
 const ONLY = process.argv.slice(3);
 const W = 1280, H = 720;
 
 const JOINT = process.env.MODE === 'joint';
+// The individual sites (IH, IL) are English only, so the individual video carries no Chinese.
+const EN_ONLY = !JOINT;
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: W, height: H } });
 // The film does not need highlight recording; MediaRecorder off keeps the frame rate up.
@@ -63,24 +65,27 @@ await p.addStyleTag({ content: `
   #demo .dcard h1 { font-size: 54px; margin: 0 0 14px; font-weight: 800; }
   #demo .dcard p { font-size: 24px; margin: 6px 0; color: #5a4d42; }
   #demo .dcard .row { margin-top: 26px; font-size: 64px; display: flex; justify-content: center; gap: 40px; }
+  #demo .holdcue { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); margin: 0; background: rgba(224, 138, 60, 0.95); color: #fff; font-weight: 800; font-size: 34px; border-radius: 999px; padding: 10px 32px; white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); transition: opacity .3s; }
   #demo .hide { opacity: 0; }
 ` });
 await p.evaluate(() => {
   const d = document.createElement('div');
   d.id = 'demo';
-  d.innerHTML = '<div class="badge hide"></div><div class="cap hide"><h2></h2><p class="en"></p><p class="zh"></p></div><div class="hand hand-a hide">✋</div><div class="hand hand-b hide">✋</div><div class="dcard hide"></div>';
+  d.innerHTML = '<div class="badge hide"></div><div class="cap hide"><h2></h2><p class="en"></p><p class="zh"></p></div><div class="hand hand-a hide">✋</div><div class="hand hand-b hide">✋</div><p class="holdcue hide">Hold your hand up for 1 second</p><div class="dcard hide"></div>';
   document.body.appendChild(d);
 });
 const captions = {};
 let currentScene = '';
 const ui = {
-  cap: (title, text, zhTitle = '', zhText = '') => (title && !captions[currentScene] ? (captions[currentScene] = { title, text, zhTitle, zhText }) : null, p.evaluate(([t, x, zt, zx]) => {
+  cap: (title, text, zhTitle = '', zhText = '') => (EN_ONLY && (zhTitle = '', zhText = ''), title && !captions[currentScene] ? (captions[currentScene] = { title, text, zhTitle, zhText }) : null, p.evaluate(([t, x, zt, zx]) => {
     const c = document.querySelector('#demo .cap');
     c.querySelector('h2').innerHTML = '';
     c.querySelector('h2').append(t);
     if (zt) { const sm = document.createElement('small'); sm.textContent = zt; c.querySelector('h2').append(sm); }
     c.querySelector('p.en').textContent = x; c.querySelector('p.zh').textContent = zx; c.classList.toggle('hide', !t);
   }, [title, text, zhTitle, zhText])),
+  // The individual video carries the "hold 1 second" cue itself (the site overlays it only on the joint video).
+  holdCue: (on) => p.evaluate((o) => document.querySelector('#demo .holdcue').classList.toggle('hide', !o), on && EN_ONLY),
   badge: (text) => p.evaluate((t) => { const e = document.querySelector('#demo .badge'); e.textContent = t; e.classList.toggle('hide', !t); }, text),
   hand: (which, emoji, x, y, show = true, instant = false) => p.evaluate(([w, em, x, y, s, inst]) => {
     const e = document.querySelector(`#demo .hand-${w}`);
@@ -88,7 +93,7 @@ const ui = {
     e.textContent = em; e.style.left = `${x * 100}%`; e.style.top = `${y * 100}%`; e.classList.toggle('hide', !s);
     if (inst) { void e.offsetWidth; e.style.transition = ''; }
   }, [which, emoji, x, y, show, instant]),
-  card: (html) => p.evaluate((h) => { const e = document.querySelector('#demo .dcard'); if (h) e.innerHTML = h; e.classList.toggle('hide', !h); }, html),
+  card: (html) => (EN_ONLY && (html = html.replace(/<p class="zh">[^<]*<\/p>/g, '')), p.evaluate((h) => { const e = document.querySelector('#demo .dcard'); if (h) e.innerHTML = h; e.classList.toggle('hide', !h); }, html)),
 };
 const st = await p.locator('.store').boundingBox();
 const norm = async (sel) => { const bb = await p.locator(sel).boundingBox(); return [(bb.x + bb.width / 2 - st.x) / st.width, (bb.y + bb.height / 2 - st.y) / st.height]; };
@@ -170,13 +175,14 @@ const scenes = {
   },
   async color() {
     await ui.badge(BADGE.color); await ui.cap('Raise one hand to change color', 'Left hand above your head: sunglasses color. Right hand: hat color.', '舉單手換顏色', '舉左手換墨鏡顏色，舉右手換帽子顏色。');
+    await ui.holdCue(true);
     for (let k = 0; k < 2; k++) {
       await ui.hand('a', '✋', 0.3, 0.85, true, true); await wait(120); await ui.hand('a', '✋', 0.4, 0.26); await wait(700); await p.keyboard.press('u'); await wait(700);
       await ui.hand('a', '✋', 0.3, 0.85, false); await wait(400);
       await ui.hand('b', '✋', 0.7, 0.85, true, true); await wait(120); await ui.hand('b', '✋', 0.6, 0.26); await wait(700); await p.keyboard.press('i'); await wait(700);
       await ui.hand('b', '✋', 0.7, 0.85, false); await wait(400);
     }
-    await reset(); await wait(300);
+    await reset(); await wait(300); await ui.holdCue(false);
   },
   async light() {
     await ui.badge(BADGE.light); await ui.cap('Raise both hands to change the light', 'Both hands above your head. Each raise switches to the next light.', '舉雙手換燈光', '雙手舉過頭，每舉一次換下一種燈光。');
