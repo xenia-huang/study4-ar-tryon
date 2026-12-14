@@ -227,6 +227,44 @@ describe('psc hook', () => {
   });
 });
 
+describe('psc profile F (IL and JL): effect buttons only late', () => {
+  const ctxF = (rolls: number[]) => {
+    let i = 0;
+    return { params: resolveSessionPsc(planCondition('IL', 'F', 'E'), psc).params, rand: () => rolls[i++ % rolls.length], actionIndex: 0, catalog: catalog as never, lightingLabels: ['Neutral', 'Warm', 'Cool', 'Bright'] };
+  };
+  it('the shipped config gives IL and JL profile F, with the same 5 s delay as before', () => {
+    expect(psc.lowProfile).toBe('F');
+    expect(psc.lowProfileJoint).toBe('F');
+    expect(planCondition('IL', psc.lowProfile, psc.lowProfileJoint).assignedProfile).toBe('F');
+    expect(planCondition('JL', psc.lowProfile, psc.lowProfileJoint).assignedProfile).toBe('F');
+    expect(planCondition('JH', psc.lowProfile, psc.lowProfileJoint).assignedProfile).toBe('A');
+    const { effectsDelayOnly, ...rest } = psc.profiles.F;
+    expect(effectsDelayOnly).toBe(true);
+    expect(rest).toEqual(psc.profiles.E);
+  });
+  it('on JL an effect is only late too', () => {
+    const params = resolveSessionPsc(planCondition('JL', psc.lowProfile, psc.lowProfileJoint), psc).params;
+    const out = applyPsc({ action: 'effect', effect: 'spotlight', from: 'spotlight', to: 'spotlight' }, { params, rand: () => 0.95, actionIndex: 0, catalog: catalog as never, lightingLabels: ['Neutral', 'Warm', 'Cool', 'Bright'] });
+    expect(out.delayMs).toBe(5000);
+    expect(out.jitterX).toBe(0);
+    expect(out.jitterY).toBe(0);
+    expect(out.actual).toEqual(out.intended);
+  });
+  it('an effect waits 5 s, stays on its button and plays the effect that was picked, even on a failed roll', () => {
+    const out = applyPsc({ action: 'effect', effect: 'spotlight', from: 'spotlight', to: 'spotlight' }, ctxF([1, 0, 0.9, 0]));
+    expect(out.delayMs).toBe(5000);
+    expect(out.jitterX).toBe(0);
+    expect(out.jitterY).toBe(0);
+    expect(out.consistent).toBe(true);
+    expect(out.actual).toEqual(out.intended);
+  });
+  it('other actions on IL keep the full low profile', () => {
+    const color = applyPsc({ action: 'color', itemId: 'hat-cap', from: 'black', to: 'khaki', colorIndex: 1 }, ctxF([0.5, 0.5, 0.9, 0]));
+    expect(color.delayMs).toBe(5000);
+    expect(color.actual.colorIndex).not.toBe(1);
+  });
+});
+
 describe('gestures', () => {
   // Face with the forehead top at y 0.3: a raised wrist must be above it with the fingers pointing up.
   const face = { nose: { x: 0.5, y: 0.45 }, chin: { x: 0.5, y: 0.7 }, top: { x: 0.5, y: 0.3 } };

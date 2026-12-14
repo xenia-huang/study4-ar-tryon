@@ -8,8 +8,8 @@
   "returnToSurvey": "Return to survey",
   "consentHeading": "Before you start",
   "consentLead": "This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.",
-  "consentLive": "This page uses your webcam and microphone so you can try on items with one other person. Your video and audio go directly to your partner's browser. They are not recorded, uploaded, or stored on a server. A public signaling service only helps the two browsers find each other.",
-  "consentLiveQuiet": "This page uses your webcam so you can try on items with one other person. Your video goes directly to your partner's browser. It is not uploaded or stored on a server. The microphone stays off. A public signaling service only helps the two browsers find each other.",
+  "consentLive": "This page uses your webcam and microphone so you can try on items with one other person. Your video and audio are sent to your partner live. They are not recorded or stored.",
+  "consentLiveQuiet": "This page uses your webcam so you can try on items with one other person. Your video is sent to your partner live. It is not recorded or stored. The microphone stays off.",
   "consentNext": "What will happen:",
   "consentSteps": [
     "Watch a short introduction video.",

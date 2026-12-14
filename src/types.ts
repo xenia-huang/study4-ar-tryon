@@ -17,7 +17,7 @@ export type Actor = 'participant' | 'partner' | 'system' | 'replay';
 export type Rail = 'sunglasses' | 'hats';
 export type GestureName = 'swipe' | 'pinch' | 'one_hand' | 'two_hands';
 export type EffectName = 'spotlight' | 'window_display' | 'light_show';
-export type PscProfileId = 'A' | 'B' | 'C' | 'D' | 'E';
+export type PscProfileId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 export type BlockReason =
   | 'browser'
   | 'mobile'
@@ -81,6 +81,8 @@ export interface PscParams {
   delayJitterMs: number;
   jitterTryOn: boolean;
   yokedReplay: boolean;
+  /** The three effect buttons get the delay only: no location jitter and no swapped effect. Other actions keep the full profile. */
+  effectsDelayOnly?: boolean;
 }
 
 export interface PscConfig {
