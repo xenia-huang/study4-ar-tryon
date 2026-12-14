@@ -40,8 +40,8 @@ jobs:
           nohup python3 -m http.server 5002 --bind 127.0.0.1 --directory "$RUNNER_TEMP/dist_origin_main" > /dev/null 2>&1 &
           sleep 3; curl -sf http://127.0.0.1:5001/ > /dev/null; curl -sf http://127.0.0.1:5002/ > /dev/null
       - name: Old build, JH
-        run: BASE=http://127.0.0.1:5001/ CONDS=JH REPEAT=2 SKIP_TURN=1 node "$RUNNER_TEMP/pair.mjs"
+        run: BASE=http://127.0.0.1:5001/ CONDS=JH REPEAT=2 SKIP_TURN=1 node tools/live-check/pair.mjs
       - name: Today's build, JH
-        run: BASE=http://127.0.0.1:5002/ CONDS=JH REPEAT=2 SKIP_TURN=1 node "$RUNNER_TEMP/pair.mjs"
+        run: BASE=http://127.0.0.1:5002/ CONDS=JH REPEAT=2 SKIP_TURN=1 node tools/live-check/pair.mjs
       - name: Live site, all duo sites
         run: node tools/live-check/pair.mjs
