@@ -21,7 +21,8 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: throwaway test key for this run only
-        run: echo "{\"researcherKey\": \"ci-$RANDOM$RANDOM\"}" > config/local.json
+        run: |
+          node -e 'require("fs").writeFileSync("config/local.json", JSON.stringify({researcherKey: "ci-" + Math.random().toString(36).slice(2)}))'
       - name: e2e
         run: npx playwright test --reporter=list --retries=1 2>&1 | tee e2e.log
         continue-on-error: true
