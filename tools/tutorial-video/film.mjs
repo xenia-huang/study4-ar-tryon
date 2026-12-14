@@ -71,7 +71,7 @@ await p.addStyleTag({ content: `
 await p.evaluate(() => {
   const d = document.createElement('div');
   d.id = 'demo';
-  d.innerHTML = '<div class="badge hide"></div><div class="cap hide"><h2></h2><p class="en"></p><p class="zh"></p></div><p class="holdcue hide">Hold your hand up for 1 second</p><div class="hand hand-a hide">✋</div><div class="hand hand-b hide">✋</div><div class="dcard hide"></div>';
+  d.innerHTML = '<div class="badge hide"></div><div class="cap hide"><h2></h2><p class="en"></p><p class="zh"></p></div><div class="hand hand-a hide">✋</div><div class="hand hand-b hide">✋</div><p class="holdcue hide">Hold your hand up for 1 second</p><div class="dcard hide"></div>';
   document.body.appendChild(d);
 });
 const captions = {};
