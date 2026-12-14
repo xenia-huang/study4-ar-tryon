@@ -32,12 +32,11 @@ describe('End experience, then Back from the cart', () => {
 describe('hold-for-1-second caption on the tutorial videos', () => {
   const session = JSON.parse(readFileSync(new URL('../../config/session.json', import.meta.url), 'utf8'));
 
-  it('shows only during the raise-a-hand color scene of each video', () => {
-    const individual = session.tutorialHoldCue.individual;
+  it('shows only during the raise-a-hand color scene of the joint video', () => {
+    // The individual video has the cue burned in, so the site adds none on top of it.
+    expect(session.tutorialHoldCue.individual).toBeUndefined();
+    expect(cueActive(session.tutorialHoldCue.individual, 15)).toBe(false);
     const joint = session.tutorialHoldCue.joint;
-    expect(cueActive(individual, 5)).toBe(false);
-    expect(cueActive(individual, 15)).toBe(true);
-    expect(cueActive(individual, 22)).toBe(false);
     expect(cueActive(joint, 14)).toBe(false);
     expect(cueActive(joint, 18)).toBe(true);
     expect(cueActive(joint, 23)).toBe(false);
