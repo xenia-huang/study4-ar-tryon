@@ -522,10 +522,10 @@ export class Session {
     else if (id === 'continue-survey' && this.handoffUrl) location.replace(this.handoffUrl);
     else if (id === 'end-store') this.endStore('researcher');
     else if (button?.dataset.copyLink) void this.copyShareLink(button);
-    else if (button?.dataset.emoji) this.sendEmoji(button.dataset.emoji);
-    else if (target.closest<HTMLElement>('[data-effect]')?.dataset.effect && (this.phase === 'store' || this.phase === 'tutorial') && !(this.phase === 'store' && this.viewportBlocked)) {
-      this.selectEffect(target.closest<HTMLElement>('[data-effect]')!.dataset.effect as EffectName);
-    }
+    // Emoji and effects work by hand pinch only, like the sunglasses and hats (applyHands calls sendEmoji and
+    // selectEffect directly). A mouse click or keyboard press on them does nothing, except in simulation mode,
+    // where the camera is off and the sim branch below handles them.
+    else if (button?.dataset.emoji) { if (this.inbound.sim) this.sendEmoji(button.dataset.emoji); }
     else if (button?.dataset.remove === 'sunglasses' || button?.dataset.remove === 'hats') this.removeWorn(button.dataset.remove, 'chip');
     else if (button?.dataset.mic != null) this.toggleMic();
     else if (id === 'finish-store') this.askFinishStore();

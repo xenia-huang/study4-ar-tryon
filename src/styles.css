@@ -370,6 +370,8 @@ body.debug-audio audio.partner-audio {
 .partner.pip .float-emoji { position: static; margin-top: 4px; }
 .item.is-hover, .effect-control.is-hover, .emoji.is-hover, [data-press].is-hover, .swatch.is-hover { outline: 3px solid var(--select); }
 .effect-control { position: relative; }
+/* Emoji and effects respond to hand pinches only, so the mouse pointer does not suggest a click. */
+.emoji, .effect-control { cursor: default; }
 .step-ring {
   position: absolute;
   top: 8px;
