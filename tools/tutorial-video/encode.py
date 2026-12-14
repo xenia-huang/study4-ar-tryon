@@ -27,10 +27,12 @@ for s in scenes:
     fo = max(0, d - 0.3)
     font_b = os.environ.get('FONT_B', '/home/claude/video/fonts/NotoSansCJKtc-Bold.otf'); font_r = os.environ.get('FONT_R', '/home/claude/video/fonts/NotoSansCJKtc-Regular.otf')
     if EN_ONLY:
-        # Two lines, centred in the caption band.
+        # Two lines, centred in the caption band. A long second line shrinks to fit the 1280 px width
+        # (Noto Sans runs about half an em per character).
+        size2 = min(27, int(1220 / (0.5 * max(1, len(c.get('text', ''))))))
         draw = (
             f"drawtext=fontfile='{font_b}':textfile='{esc(files['l1'])}':fontsize=42:fontcolor=white:x=(w-text_w)/2:y=752,"
-            f"drawtext=fontfile='{font_r}':textfile='{esc(files['l2'])}':fontsize=27:fontcolor=0xf3e7d8:x=(w-text_w)/2:y=812"
+            f"drawtext=fontfile='{font_r}':textfile='{esc(files['l2'])}':fontsize={size2}:fontcolor=0xf3e7d8:x=(w-text_w)/2:y={812 + (27 - size2) // 2}"
         )
     else:
         draw = (
