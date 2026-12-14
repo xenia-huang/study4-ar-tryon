@@ -1,3 +1,4 @@
+import { loadIceServers } from './iceServers';
 import type { GestureName } from '../types';
 import type { EffectName } from '../types';
 import { formatAudioStats, readAudioStats, type AudioStatFields } from './mediaStats';
@@ -25,6 +26,8 @@ export interface LiveLinkOptions {
   shareLink: string;
   /** This participant's id, told to the partner so each log names the other person. */
   pid: string;
+  /** Apps Script receiver that hands out short-lived relay (TURN) credentials (`?action=turn`). */
+  iceEndpoint?: string;
   onPartnerId: (pid: string) => void;
   onStatus: (status: LiveStatus) => void;
   onRemoteStream: (stream: MediaStream | null) => void;
@@ -53,7 +56,7 @@ interface Bus {
  */
 export class LiveLink {
   remoteStream: MediaStream | null = null;
-  readonly diagnostics = { data: false, media: false, last: '', offset: 0, role: '', path: '' };
+  readonly diagnostics = { data: false, media: false, last: '', offset: 0, role: '', path: '', relay: false };
   private offset = 0;
   private gotPartnerId = false;
   private latencyMs = 0;
@@ -326,7 +329,12 @@ export class LiveLink {
   }
 
   private async startPeer(): Promise<void> {
-    const { Peer } = await import('peerjs');
+    const [{ Peer }, ice] = await Promise.all([import('peerjs'), loadIceServers(this.opts.iceEndpoint)]);
+    if (this.stopped) return;
+    // Cloudflare's relay (TURN): on school or office networks, or when the two people are on different networks,
+    // the two computers often cannot reach each other directly; without a relay neither video, voice nor effects get through.
+    this.diagnostics.relay = ice.relay;
+    this.opts.onLog({ type: 'relay_config', actor: 'system', relay: ice.relay, ...(ice.error ? { error: ice.error.slice(0, 120) } : {}) });
     const hostId = hostPeerId(this.opts.room);
     const options = {
       host: '0.peerjs.com',
@@ -334,17 +342,8 @@ export class LiveLink {
       path: '/',
       secure: true,
       debug: 0,
-      // Keep PeerJS's relay (TURN) servers: on school or office networks two computers often cannot reach each
-      // other directly, and without a relay neither voice nor effect messages get through.
       config: {
-        iceServers: [
-          { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-          {
-            urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
-            username: 'peerjs',
-            credential: 'peerjsp',
-          },
-        ],
+        iceServers: ice.servers,
         sdpSemantics: 'unified-plan',
       },
     };

@@ -839,7 +839,7 @@ test('fake cameras connect over PeerJS and leave Connecting', async () => {
 test('live mode can mute the mic and scripted mode has none', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 640 });
   await page.goto(url({ pid: 'mic-live', cond: 'JH', partner: 'live', room: 'micr01', signal: 'local', seat: 'host', audio: 'on', storeMs: '300000' }));
-  await expect(page.locator('body')).toContainText('audio go directly');
+  await expect(page.locator('body')).toContainText('encrypted relay server (Cloudflare)');
   await expect(page.locator('body')).toContainText('not recorded');
   await practice(page);
   await expect(page.locator('[data-mic]')).toHaveText('Mic on');
