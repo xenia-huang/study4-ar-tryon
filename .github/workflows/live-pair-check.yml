@@ -28,7 +28,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Live site, normal
-        run: node tools/live-check/pair.mjs
+        run: CONDS=JL,JH-EN,JL node tools/live-check/pair.mjs
       - name: Live site, forced through the relay
         if: always()
-        run: RELAY_ONLY=1 node tools/live-check/pair.mjs
+        run: CONDS=JL RELAY_ONLY=1 node tools/live-check/pair.mjs

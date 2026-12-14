@@ -49,7 +49,7 @@ async function openSide(browser, url, name) {
   }, !!process.env.RELAY_ONLY);
   const p = await ctx.newPage();
   const logs = [];
-  p.on('console', (m) => { if (/peer|live|rtc|ice|signal/i.test(m.text())) logs.push(m.text().slice(0, 200)); });
+  p.on('console', (m) => { logs.push(m.type() + ' ' + m.text().slice(0, 300)); });
   p.on('pageerror', (e) => logs.push('pageerror ' + e.message));
   await p.goto(url);
   return { ctx, p, logs, name };
@@ -119,7 +119,7 @@ async function tryCond(cond, browserA, browserB) {
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   console.log(`${cond}: ${ok ? 'CONNECTED' : 'NOT CONNECTED'} after ${secs}s; host="${await status(host.p)}" guest="${await status(guest.p)}" room=${share.searchParams.get('room')} shareCond=${share.searchParams.get('cond')}`);
-  if (!ok) for (const s of [host, guest]) console.log(`  ${s.name} logs:`, s.logs.slice(-15).join(' | '));
+  if (!ok) for (const s of [host, guest]) console.log(`  ${s.name} logs:`, s.logs.slice(-40).join(' | '));
   if (ok) {
     for (const s of [host, guest]) console.log(`  ${cond} ${s.name} startPath=${await pathInfo(s.p)} consentMentionsRelay=${await s.p.evaluate(() => document.body.innerText.includes('encrypted relay server (Cloudflare)'))} zh=${await s.p.evaluate(() => document.body.innerText.includes('中繼伺服器'))}`);
     await Promise.all([host, guest].map((s) => toStore(s.p)));
