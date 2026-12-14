@@ -1,0 +1,22 @@
+name: Live full check (diagnostic)
+on:
+  push:
+    branches: [claude-live-check]
+    paths: [tools/live-check/full.mjs, .github/workflows/live-full-check.yml]
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cond: [IH, IL, JH, JH-EN, JL]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: COND=${{ matrix.cond }} node tools/live-check/full.mjs

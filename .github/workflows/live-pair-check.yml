@@ -6,7 +6,7 @@ on:
   push:
     branches: [claude-live-check]
     paths:
-      - tools/live-check/**
+      - tools/live-check/pair.mjs
       - .github/workflows/live-pair-check.yml
   workflow_dispatch:
 
