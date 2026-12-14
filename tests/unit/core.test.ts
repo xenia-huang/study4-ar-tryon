@@ -227,16 +227,28 @@ describe('psc hook', () => {
   });
 });
 
-describe('psc profile F (IL): effect buttons only late', () => {
+describe('psc profile F (IL and JL): effect buttons only late', () => {
   const ctxF = (rolls: number[]) => {
     let i = 0;
     return { params: resolveSessionPsc(planCondition('IL', 'F', 'E'), psc).params, rand: () => rolls[i++ % rolls.length], actionIndex: 0, catalog: catalog as never, lightingLabels: ['Neutral', 'Warm', 'Cool', 'Bright'] };
   };
-  it('the shipped config gives IL profile F and JL profile E', () => {
+  it('the shipped config gives IL and JL profile F, with the same 5 s delay as before', () => {
     expect(psc.lowProfile).toBe('F');
-    expect(psc.lowProfileJoint).toBe('E');
+    expect(psc.lowProfileJoint).toBe('F');
     expect(planCondition('IL', psc.lowProfile, psc.lowProfileJoint).assignedProfile).toBe('F');
-    expect(planCondition('JL', psc.lowProfile, psc.lowProfileJoint).assignedProfile).toBe('E');
+    expect(planCondition('JL', psc.lowProfile, psc.lowProfileJoint).assignedProfile).toBe('F');
+    expect(planCondition('JH', psc.lowProfile, psc.lowProfileJoint).assignedProfile).toBe('A');
+    const { effectsDelayOnly, ...rest } = psc.profiles.F;
+    expect(effectsDelayOnly).toBe(true);
+    expect(rest).toEqual(psc.profiles.E);
+  });
+  it('on JL an effect is only late too', () => {
+    const params = resolveSessionPsc(planCondition('JL', psc.lowProfile, psc.lowProfileJoint), psc).params;
+    const out = applyPsc({ action: 'effect', effect: 'spotlight', from: 'spotlight', to: 'spotlight' }, { params, rand: () => 0.95, actionIndex: 0, catalog: catalog as never, lightingLabels: ['Neutral', 'Warm', 'Cool', 'Bright'] });
+    expect(out.delayMs).toBe(5000);
+    expect(out.jitterX).toBe(0);
+    expect(out.jitterY).toBe(0);
+    expect(out.actual).toEqual(out.intended);
   });
   it('an effect waits 5 s, stays on its button and plays the effect that was picked, even on a failed roll', () => {
     const out = applyPsc({ action: 'effect', effect: 'spotlight', from: 'spotlight', to: 'spotlight' }, ctxF([1, 0, 0.9, 0]));

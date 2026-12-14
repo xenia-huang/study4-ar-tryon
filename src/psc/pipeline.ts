@@ -66,7 +66,7 @@ export function resolveSessionPsc(plan: ConditionPlan, psc: PscConfig): Resolved
  */
 export function applyPsc(intended: ActionIntent, ctx: PscContext): PscOutcome {
   const p = ctx.params;
-  // Profile F (IL): the three effect buttons are only late. They stay where they are and play the effect that was picked.
+  // Profile F (IL and JL): the three effect buttons are only late. They stay where they are and play the effect that was picked.
   const delayOnly = intended.action === 'effect' && !!p.effectsDelayOnly;
   // 1. Late: every response waits responseDelayMs.
   const delayMs = Math.max(0, p.responseDelayMs || 0);
