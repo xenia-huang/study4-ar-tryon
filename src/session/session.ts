@@ -233,6 +233,7 @@ export class Session {
         seat: inbound.seat,
         shareLink: this.shareLink,
         pid: this.pid,
+        iceEndpoint: this.config.session.sheetsEndpoint?.trim() || undefined,
         requireAudio: this.liveAudio,
         onPartnerId: (partnerPid) => {
           if (this.partnerPid === partnerPid) return;
