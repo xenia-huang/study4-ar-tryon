@@ -1,5 +1,5 @@
 {
-  "lowProfile": "E",
+  "lowProfile": "F",
   "minFaceConfidence": 0.5,
   "trackingLostGraceMs": 200,
   "reactiveJoin": false,
@@ -45,7 +45,16 @@
       "delayJitterMs": 0,
       "jitterTryOn": false,
       "yokedReplay": false
+    },
+    "F": {
+      "responseDelayMs": 5000,
+      "locationJitterPx": 80,
+      "consistency": 0.6,
+      "delayJitterMs": 0,
+      "jitterTryOn": false,
+      "yokedReplay": false,
+      "effectsDelayOnly": true
     }
   },
-  "lowProfileJoint": "E"
+  "lowProfileJoint": "F"
 }

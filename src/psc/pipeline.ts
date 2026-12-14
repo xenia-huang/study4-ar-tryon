@@ -66,16 +66,18 @@ export function resolveSessionPsc(plan: ConditionPlan, psc: PscConfig): Resolved
  */
 export function applyPsc(intended: ActionIntent, ctx: PscContext): PscOutcome {
   const p = ctx.params;
+  // Profile F (IL and JL): the three effect buttons are only late. They stay where they are and play the effect that was picked.
+  const delayOnly = intended.action === 'effect' && !!p.effectsDelayOnly;
   // 1. Late: every response waits responseDelayMs.
   const delayMs = Math.max(0, p.responseDelayMs || 0);
   // 2. Less predictable place: labels and effects appear up to locationJitterPx away from the gesture.
-  const jitter = Math.max(0, p.locationJitterPx || 0);
+  const jitter = delayOnly ? 0 : Math.max(0, p.locationJitterPx || 0);
   const jitterX = jitter ? Math.round((ctx.rand() * 2 - 1) * jitter) : 0;
   const jitterY = jitter ? Math.round((ctx.rand() * 2 - 1) * jitter) : 0;
   // 3. Not always the same result: with probability 1 - consistency, a different legal outcome.
   let actual: ActionIntent = { ...intended };
   let consistent = true;
-  if (p.consistency < 1 && ctx.rand() > p.consistency) {
+  if (!delayOnly && p.consistency < 1 && ctx.rand() > p.consistency) {
     const other = remap(intended, ctx);
     if (other) {
       actual = other;
