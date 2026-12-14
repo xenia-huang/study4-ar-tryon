@@ -3763,7 +3763,7 @@ export class Session {
   private joinRoomBox(): string {
     if (!this.liveCopy || this.plan.participation !== 'joint') return '';
     return `<div class="join-room">
-      <div class="join-row"><label for="room-input">${esc(bi('Have a room code from your partner? Join their room:'))}</label><input id="room-input" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="Room code 房間代碼"><button type="button" class="ghost" id="join-room">${esc(bi('Join room'))}</button></div>
+      <div class="join-row"><label for="room-input">${esc(bi('Have a room code from your partner? Join their room:'))}</label><input id="room-input" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="${isEnglishOnly() ? 'Room code' : 'Room code 房間代碼'}"><button type="button" class="ghost" id="join-room">${esc(bi('Join room'))}</button></div>
       <p class="join-hint" data-join-hint hidden></p>
     </div>`;
   }
@@ -3804,7 +3804,9 @@ export class Session {
 
   private liveBanner(showRoom = true): string {
     if (!this.liveCopy) return '';
-    const room = showRoom && this.inbound.room ? `<p class="live-room">Room 房間 <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max 最多兩人</p>` : '';
+    const room = showRoom && this.inbound.room ? (isEnglishOnly()
+      ? `<p class="live-room">Room <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max</p>`
+      : `<p class="live-room">Room 房間 <b>${esc(this.inbound.room.toUpperCase())}</b> · 2 people max 最多兩人</p>`) : '';
     return `<div class="live-banner"><p data-live-status></p>${room}<div class="live-share" data-live-share hidden><p>${esc(bi('Send this room link to your partner.'))}</p><p class="live-link" data-live-link></p><button type="button" class="live-copy" data-copy-link="1">${esc(bi('Copy room link'))}</button></div></div>`;
   }
 
