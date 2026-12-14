@@ -15,10 +15,10 @@ export const ZH: Record<string, string> = {
   'Before you start': '開始之前',
   'This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.':
     '本頁面會使用你的網路攝影機讓你試戴商品。追蹤運算只在你的電腦上執行，影像不會上傳或儲存在伺服器。',
-  "This page uses your webcam and microphone so you can try on items with one other person. Your video and audio go to your partner's browser. When your two networks cannot connect directly, they pass through an encrypted relay server (Cloudflare) that cannot see or keep them. They are not recorded or stored. A public signaling service only helps the two browsers find each other.":
-    '本頁面會使用你的網路攝影機和麥克風，讓你和另一位夥伴一起試戴商品。你的影像和聲音會傳到夥伴的瀏覽器。若兩邊網路無法直接連線，會經過加密的中繼伺服器（Cloudflare）轉送，中繼伺服器無法看到或保存內容。影像和聲音不會被錄製或儲存。公開的連線服務只用來讓兩個瀏覽器找到彼此。',
-  "This page uses your webcam so you can try on items with one other person. Your video goes to your partner's browser. When your two networks cannot connect directly, it passes through an encrypted relay server (Cloudflare) that cannot see or keep it. It is not recorded or stored. The microphone stays off. A public signaling service only helps the two browsers find each other.":
-    '本頁面會使用你的網路攝影機，讓你和另一位夥伴一起試戴商品。你的影像會傳到夥伴的瀏覽器。若兩邊網路無法直接連線，會經過加密的中繼伺服器（Cloudflare）轉送，中繼伺服器無法看到或保存內容。影像不會被錄製或儲存。麥克風保持關閉。公開的連線服務只用來讓兩個瀏覽器找到彼此。',
+  "This page uses your webcam and microphone so you can try on items with one other person. Your video and audio are sent to your partner live. They are not recorded or stored.":
+    '本頁面會使用你的網路攝影機和麥克風，讓你和另一位夥伴一起試戴商品。你的影像和聲音會即時傳給夥伴，不會被錄製或儲存。',
+  "This page uses your webcam so you can try on items with one other person. Your video is sent to your partner live. It is not recorded or stored. The microphone stays off.":
+    '本頁面會使用你的網路攝影機，讓你和另一位夥伴一起試戴商品。你的影像會即時傳給夥伴，不會被錄製或儲存。麥克風保持關閉。',
   'What will happen:': '流程：',
   'Watch a short introduction video.': '觀看介紹影片。',
   'Shop in the virtual store for five minutes.': '在虛擬商店體驗五分鐘。',
