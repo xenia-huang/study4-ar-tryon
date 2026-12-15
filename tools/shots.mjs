@@ -2,8 +2,10 @@
 import { chromium } from 'playwright';
 const base = 'http://localhost:4173/study4-ar-tryon/';
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+let lastCtx;
 async function page() {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['camera', 'microphone'] });
+  if (lastCtx) await lastCtx.close().catch(() => {});
+  const ctx = lastCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['camera', 'microphone'] });
   await ctx.route(/script\.google(usercontent)?\.com/, async (route) => {
     const u = new URL(route.request().url());
     const a = u.searchParams.get('action');
