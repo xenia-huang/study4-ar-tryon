@@ -8,33 +8,16 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: live site
+      - name: live site text after PR 102
         run: |
           B=https://xenia-huang.github.io/study4-ar-tryon
-          curl -s "$B/config/session.json" -o s.json
-          python3 - <<'PY'
-          import json
-          d=json.load(open('s.json'))
-          def walk(o,p=''):
-              if isinstance(o,dict):
-                  for k,v in o.items(): walk(v,p+'/'+k)
-              elif isinstance(o,str) and 'surveyUrl' in p:
-                  print(p, '...'+o[-80:])
-          walk(d)
-          PY
-          curl -s "$B/" -o i.html
-          for f in $(grep -o 'assets/[^"]*\.js' i.html | sort -u); do curl -s "$B/$f" >> all.js; done
-          curl -s "$B/duo.html" -o d.html
-          for f in $(grep -o 'assets/[^"]*\.js' d.html | sort -u); do curl -s "$B/$f" >> all.js; done
-          for s in "Your friend does not need a CloudResearch account" "You do not need a CloudResearch account" "Your friend's Connect ID" "Your friend can receive the bonus for your participation only after you submit it." "GUEST-CONNECTID" "hostid"; do
+          for p in "" duo.html solo.html; do
+            curl -s "$B/$p" -o page.html
+            for f in $(grep -o 'assets/[^"]*\.js' page.html | sort -u); do curl -s "$B/$f" >> all.js; done
+          done
+          for s in "CloudResearch" "Connect ID" "Your Prolific ID" "Your friend's Prolific ID" "does not need a Prolific account" "go back to Prolific and return your submission" "a link back to Prolific and a completion code" "PROLIFIC_PID" "STUDY_ID" "SESSION_ID" "prolificIdFromLink"; do
             printf '%s: ' "$s"; grep -c -F "$s" all.js || true
           done
-      - name: form prefill and age rule
-        run: |
-          F="https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform?usp=pp_url&entry.1530557777=JL-P-CLAUDETEST-G&entry.114413608=CLAUDE_TEST_HOST"
-          curl -sL "$F" -o f.html
-          printf 'session ref value present: '; grep -c 'JL-P-CLAUDETEST-G' f.html || true
-          printf 'host id value present: '; grep -c 'CLAUDE_TEST_HOST' f.html || true
-          printf 'age rule present: '; grep -o '1\[89\][^"]*70[^"]*' f.html | head -2 || true
-          printf 'age message: '; grep -c 'whole number from 18 to 70' f.html || true
-          printf 'confirmation text (form page has it?): '; grep -c 'If you joined from CloudResearch Connect' f.html || true
+          curl -s "$B/config/copy.json" -o c.json
+          printf 'copy.json CloudResearch: '; grep -c CloudResearch c.json || true
+          printf 'copy.json Prolific return: '; grep -c 'return your submission' c.json || true
