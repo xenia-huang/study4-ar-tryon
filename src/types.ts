@@ -313,6 +313,10 @@ export interface Inbound {
   seat: 'host' | 'guest' | null;
   /** null means the live-mode default, which is on. */
   audio: 'on' | 'off' | null;
+  /** Opened from the shared start page (solo.html or duo.html), or from a room link it made (entry=1). */
+  entry: boolean;
+  /** go=camera: the start page already took the Connect ID and the camera, so start at the camera check. */
+  goCamera: boolean;
 }
 
 export interface ConditionPlan {

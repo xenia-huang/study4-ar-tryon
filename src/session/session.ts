@@ -413,6 +413,17 @@ export class Session {
     }
     this.link?.start();
     if (this.liveAudio) window.addEventListener('pointerdown', this.onVoiceGesture, true);
+    if (this.inbound.goCamera) {
+      // The start page took the Connect ID and asked for the camera already: go straight to the camera check.
+      // go=camera leaves the address so a reload or a copied link does not skip the start page.
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('go');
+        window.history.replaceState(null, '', url.toString());
+      } catch { /* address stays */ }
+      void this.allowCamera();
+      return;
+    }
     this.renderConsent();
   }
 
@@ -523,8 +534,7 @@ export class Session {
     else if (id === 'leave') void this.handoff('incomplete', 'abandoned');
     else if (id === 'return-blocked') void this.handoff('blocked', this.blockReason ?? 'other');
     else if (id === 'webcam-next' && (this.webcamPassed || (button != null && !button.disabled))) {
-      if (this.config.session.tutorialMode === 'video') this.renderVideoTutorial();
-      else this.renderTutorial();
+      this.leaveWebcam();
     } else if (id === 'tutorial-video-replay') this.replayTutorialVideo();
     else if (id === 'tutorial-video-next' && button != null && !button.disabled) this.finishVideoTutorial();
     else if (id === 'tutorial-next') this.finishTutorial();
@@ -616,15 +626,16 @@ export class Session {
       <section class="card consent${wide}">
         <div class="consent-main">
           ${this.brandLockup()}
-          <h1>${esc(this.config.copy.consentHeading)}</h1>
+          <h1>${esc(this.inbound.entry ? `Welcome to ${this.config.brand.name}` : this.config.copy.consentHeading)}</h1>
           <p>${esc(this.consentText())}</p>
           <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
           <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
         </div>
         <div class="consent-side">
           ${this.connectIdBox()}
-          ${this.liveBanner()}
-          ${this.joinRoomBox()}
+          ${this.inbound.entry ? this.friendNote() : ''}
+          ${this.inbound.entry ? '' : this.liveBanner()}
+          ${this.inbound.entry ? '' : this.joinRoomBox()}
           ${sim}
           <p data-mic-permission role="alert" hidden></p>
           <div class="row">${leave}<button type="button" class="primary" id="allow">${esc(this.config.copy.allowCamera)}</button></div>
@@ -758,7 +769,9 @@ export class Session {
           <p data-face-state>${esc(this.config.copy.lookingForFace)}</p>
           <p class="note">${esc(this.config.copy.lightingHint)}</p>
           ${this.liveBanner()}
-          <button type="button" class="primary" id="webcam-next" disabled>${esc(this.config.copy.continue)}</button>
+          ${this.inbound.entry
+            ? `<p class="loading-line" data-webcam-wait>${esc(this.webcamWaitText())}</p>`
+            : `<button type="button" class="primary" id="webcam-next" disabled>${esc(this.config.copy.continue)}</button>`}
         </div>
         <div class="mirror preview">${this.mirrorHtml()}</div>
       </section>`);
@@ -828,6 +841,40 @@ export class Session {
             : copy.lookingForFace);
     }
     if (button) button.disabled = !advanced.gate.passed;
+    this.autoLeaveWebcam();
+  }
+
+  /**
+   * From the shared start page there is no Continue button: the page moves on by itself once a face is found
+   * (and, in a two-person room, once the friend has joined, so the room link stays on screen until then).
+   */
+  private autoLeaveWebcam(): void {
+    if (!this.inbound.entry || this.phase !== 'webcam') return;
+    const wait = this.q('[data-webcam-wait]');
+    if (wait) setText(wait, this.webcamWaitText());
+    if (!this.webcamPassed || this.waitingForFriend()) return;
+    this.leaveWebcam();
+  }
+
+  private waitingForFriend(): boolean {
+    return this.plan.participation === 'joint' && !!this.liveCopy && this.liveStatus.state !== 'connected';
+  }
+
+  private webcamWaitText(): string {
+    if (!this.webcamPassed) return bi('Checking your camera. This page moves on by itself once your face is found.');
+    if (this.waitingForFriend()) return bi('Your camera is ready. Waiting for your friend to join with the room link…');
+    return bi('Your camera is ready. Starting…');
+  }
+
+  private leaveWebcam(): void {
+    if (this.config.session.tutorialMode === 'video') this.renderVideoTutorial();
+    else this.renderTutorial();
+  }
+
+  /** Start page only: who the friend is and how they join. */
+  private friendNote(): string {
+    if (this.plan.participation !== 'joint' || !this.liveCopy) return '';
+    return `<p class="note">${esc(bi('Your friend invited you to this room. Enter your own Connect ID, then allow the camera.'))}</p>`;
   }
 
   /** The camera worked, but no steady face was seen in time. */
@@ -3920,6 +3967,7 @@ export class Session {
 
   private liveStatusText(): string {
     if (!this.liveCopy) return '';
+    if (this.liveStatus.state === 'waiting' && this.inbound.entry) return bi('Waiting for your partner. Send them the room link below.');
     if (this.liveStatus.state === 'waiting') return bi('Not connected yet. Your partner must open this same link (it contains the room). Opening the survey link again starts a different room, so microphones, emoji, and effects will not cross.');
     if (this.liveStatus.state === 'connecting') return bi('Connecting…');
     if (this.liveStatus.state === 'connected') return bi('Connected');
@@ -3960,6 +4008,7 @@ export class Session {
     });
     this.paintRoomLine();
     this.paintDebug();
+    this.autoLeaveWebcam();
   }
 
   private audioDebugLine(): string {

@@ -728,7 +728,7 @@ describe('store, clips, tracking, log', () => {
 
   it('does not hardcode the store name in source', () => {
     const files = walk('src').filter((file) => file.endsWith('.ts') || file.endsWith('.css'));
-    const hits = files.filter((file) => readFileSync(file, 'utf8').includes('Studio Store'));
+    const hits = files.filter((file) => readFileSync(file, 'utf8').includes('AR Store'));
     expect(hits).toEqual([]);
   });
 });
@@ -762,6 +762,12 @@ describe('Google Form pre-filled participant code', () => {
     expect(q.get('usp')).toBe('pp_url');
     expect(q.has('psc')).toBe(false);
   });
+  it('fills COND-PID as group then code in one answer (Session reference)', () => {
+    const url = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.333=COND-PID', summary as never).url;
+    expect(new URL(url).searchParams.get('entry.333')).toBe('JL-P-7KQ2');
+    const en = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.333=COND-PID', { ...summary, psc: 1, cond: 'JH-EN' } as never).url;
+    expect(new URL(en).searchParams.get('entry.333')).toBe('JH-EN-P-7KQ2');
+  });
   it('fills COND with JH-EN on the English joint site, so its answers stay apart from JH', () => {
     const url = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=PID&entry.222=COND', { ...summary, psc: 1, cond: 'JH-EN' } as never).url;
     expect(new URL(url).searchParams.get('entry.222')).toBe('JH-EN');
@@ -779,7 +785,7 @@ describe('survey links per site', () => {
   const english = 'https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform';
 
   it('the four English sites open the English questionnaire, the bilingual joint site keeps its own', () => {
-    for (const code of ['IH', 'IL', 'JH-EN', 'JL']) expect(session.surveyUrl[code]).toBe(english);
+    for (const code of ['IH', 'IL', 'JH-EN', 'JL']) expect(session.surveyUrl[code]).toBe(`${english}?usp=pp_url&entry.1530557777=COND-PID`);
     expect(session.surveyUrl.JH).toContain('1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw');
     expect(session.surveyUrl.JH).toContain('entry.114413608=PID');
   });

@@ -14,6 +14,19 @@ const root = document.querySelector<HTMLElement>('#app');
 let kind: EntryKind = 'solo';
 const storeKey = (): string => (kind === 'duo' ? 'study4.duoEntry' : 'study4.soloEntry');
 
+interface StartCopy {
+  consentLead?: string;
+  consentLive?: string;
+  consentNext?: string;
+  consentSteps?: string[];
+  allowCamera?: string;
+  cameraDenied?: string;
+  cameraMissing?: string;
+}
+
+let copy: StartCopy = {};
+let storeName = 'the store';
+
 interface SessionConfig {
   accessKeySha256?: string;
   sheetsEndpoint?: string;
@@ -68,35 +81,100 @@ export async function runEntry(entryKind: EntryKind): Promise<void> {
     message('Something went wrong', 'The study is not set up yet. Please try again later.');
     return;
   }
-  askForId(endpoint);
+  try {
+    const [copyRes, brandRes] = await Promise.all([
+      fetch(assetUrl('config/copy.json'), { cache: 'no-store' }),
+      fetch(assetUrl('config/brand.json'), { cache: 'no-store' }),
+    ]);
+    if (copyRes.ok) copy = (await copyRes.json()) as StartCopy;
+    if (brandRes.ok) storeName = String(((await brandRes.json()) as { name?: unknown }).name ?? '') || storeName;
+  } catch { /* the page has its own fallback text */ }
+  startPage(endpoint);
 }
 
-function askForId(endpoint: string): void {
-  const intro = kind === 'duo'
-    ? '<p>You will do this study together with one friend. Please enter your CloudResearch Connect ID to start. On the next pages you will get a room link to send to your friend. Your friend does not need to open this page.</p>'
-    : '<p>Please enter your CloudResearch Connect ID to start the study.</p>';
-  card(`<h1>Welcome</h1>
-    ${intro}
-    <form class="entry-form" data-entry-form novalidate>
-      <label for="entry-id">Your Connect ID</label>
-      <input id="entry-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Connect ID">
-      <p class="join-hint" data-entry-hint hidden></p>
-      <div class="row"><button type="submit" class="primary">Continue</button></div>
-    </form>`);
-  const form = root?.querySelector<HTMLFormElement>('[data-entry-form]');
-  const first = root?.querySelector<HTMLInputElement>('#entry-id');
+/**
+ * The one start page: what the study is, the Connect ID and Allow camera. Allow camera asks for the camera and,
+ * at the same time, for a place in a group; a used ID stops here, before the camera check.
+ */
+function startPage(endpoint: string): void {
+  const duo = kind === 'duo';
+  const lead = duo
+    ? copy.consentLive || 'This page uses your webcam and microphone so you can try on items with one other person. Your video and audio are sent to your partner live. They are not recorded or stored.'
+    : copy.consentLead || 'This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.';
+  const steps = copy.consentSteps ?? [];
+  const friend = duo
+    ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend opens it and enters their own Connect ID.</p>'
+    : '';
+  if (!root) return;
+  root.innerHTML = `<div class="entry-page"><section class="card consent wide">
+      <div class="consent-main">
+        <p class="brand">${esc(storeName)}</p>
+        <h1>Welcome to ${esc(storeName)}</h1>
+        <p>${esc(lead)}</p>
+        ${steps.length ? `<p class="consent-next">${esc(copy.consentNext || 'What will happen:')}</p>
+        <ol class="consent-steps">${steps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>` : ''}
+      </div>
+      <form class="consent-side" data-entry-form novalidate>
+        <div class="connect-id">
+          <label for="entry-id">Your Connect ID</label>
+          <input id="entry-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Connect ID">
+          <p class="join-hint" data-entry-hint hidden></p>
+        </div>
+        ${friend}
+        <p class="loading-line" data-entry-wait hidden></p>
+        <div class="row"><button type="submit" class="primary" data-entry-allow>${esc(copy.allowCamera || 'Allow camera')}</button></div>
+      </form>
+    </section></div>`;
+  const form = root.querySelector<HTMLFormElement>('[data-entry-form]');
+  const first = root.querySelector<HTMLInputElement>('#entry-id');
   first?.focus();
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
     const check = checkTypedId(first?.value ?? '');
     if (!check.ok) {
-      const note = root?.querySelector<HTMLElement>('[data-entry-hint]');
-      if (note) { note.hidden = false; note.textContent = ID_PROBLEM[check.problem]; }
+      hint(ID_PROBLEM[check.problem]);
       first?.focus();
       return;
     }
+    hint('');
     void start(endpoint, check.id);
   });
+}
+
+function hint(text: string): void {
+  const note = root?.querySelector<HTMLElement>('[data-entry-hint]');
+  if (!note) return;
+  note.hidden = !text;
+  note.textContent = text;
+}
+
+function busy(text: string): void {
+  const wait = root?.querySelector<HTMLElement>('[data-entry-wait]');
+  const button = root?.querySelector<HTMLButtonElement>('[data-entry-allow]');
+  const input = root?.querySelector<HTMLInputElement>('#entry-id');
+  if (wait) { wait.hidden = !text; wait.textContent = text; }
+  if (button) button.disabled = !!text;
+  if (input) input.disabled = !!text;
+}
+
+/** Asks for the camera (and the microphone for two people). The study page asks again; this only opens the browser's question here. */
+async function askCamera(): Promise<'ok' | 'denied' | 'missing'> {
+  try {
+    const video = { facingMode: 'user' };
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video, audio: kind === 'duo' });
+    } catch (error) {
+      if (kind !== 'duo') throw error;
+      // A microphone problem is handled on the study page, which explains it; the camera is what matters here.
+      stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    }
+    stream.getTracks().forEach((track) => track.stop());
+    return 'ok';
+  } catch (error) {
+    const missing = error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'NotReadableError');
+    return missing ? 'missing' : 'denied';
+  }
 }
 
 const ID_PROBLEM = {
@@ -106,23 +184,24 @@ const ID_PROBLEM = {
 
 async function start(endpoint: string, connectId: string): Promise<void> {
   // A reload of this page after a place was given goes straight to the same page.
+  busy('Starting… Please allow the camera if your browser asks, and keep this page open.');
+  const camera = askCamera();
   const kept = readKept();
   if (kept && kept.id === connectId) {
-    go(connectId, kept.cond, kept.room);
+    if (await cameraOk(camera)) go(connectId, kept.cond, kept.room);
     return;
   }
-  card('<h1>Starting the study…</h1><p>Please wait a moment.</p>');
   let answer: AssignAnswer = await askAssign(endpoint, connectId, fetch, 40000, kind);
   // When many people start at once the receiver answers them one by one, so a call can time out.
   // Try again a few times, a little apart; a place given to a call that timed out comes back as the same group.
   for (let attempt = 2; answer.kind === 'error' && attempt <= ASSIGN_ATTEMPTS; attempt++) {
-    card('<h1>Starting the study…</h1><p>Many people are starting right now. Please keep this page open. This can take up to a minute.</p>');
+    busy('Many people are starting right now. Please keep this page open. This can take up to a minute.');
     await wait(1500 + Math.random() * 2500);
     answer = await askAssign(endpoint, connectId, fetch, 40000, kind);
   }
   if (answer.kind === 'go') {
     keep(connectId, answer.cond, answer.room ?? '');
-    go(connectId, answer.cond, answer.room ?? '');
+    if (await cameraOk(camera)) go(connectId, answer.cond, answer.room ?? '');
   } else if (answer.kind === 'used') {
     message('You have already taken part', 'Our records show this Connect ID has already started this study, so it cannot be taken again. Thank you for your interest.');
   } else if (answer.kind === 'full') {
@@ -137,13 +216,26 @@ async function start(endpoint: string, connectId: string): Promise<void> {
 
 const ASSIGN_ATTEMPTS = 4;
 
+/** Waits for the browser's camera answer; a blocked or missing camera stops here with what to do. */
+async function cameraOk(camera: Promise<'ok' | 'denied' | 'missing'>): Promise<boolean> {
+  const result = await camera;
+  if (result === 'ok') return true;
+  message('The camera is needed', result === 'missing'
+    ? copy.cameraMissing || 'No camera was found. Connect a webcam, then reload this page.'
+    : copy.cameraDenied || 'The camera is blocked. In the address bar, allow the camera for this site, then reload.');
+  return false;
+}
+
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function go(connectId: string, cond: EntryGroup, room = ''): void {
   // replace(): the Back button does not come back to this page.
-  window.location.replace(studyPageUrl(window.location.href, cond, connectId, room));
+  const url = new URL(studyPageUrl(window.location.href, cond, connectId, room));
+  url.searchParams.set('entry', '1');
+  url.searchParams.set('go', 'camera');
+  window.location.replace(url.toString());
 }
 
 function readKept(): { id: string; cond: EntryGroup; room: string } | null {

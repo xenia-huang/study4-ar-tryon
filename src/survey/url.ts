@@ -59,6 +59,8 @@ export function parseInbound(href: string, expectedKeySha256: string, providedKe
     signal: researcher && q.get('signal') === 'local' ? 'local' : 'peerjs',
     seat: q.get('seat') === 'host' ? 'host' : q.get('seat') === 'guest' ? 'guest' : null,
     audio: q.get('audio') === 'off' ? 'off' : q.get('audio') === 'on' ? 'on' : null,
+    entry: q.get('entry') === '1',
+    goCamera: q.get('go') === 'camera',
   };
 }
 
@@ -160,6 +162,8 @@ export function mergeReturnUrl(returnUrl: string, params: Record<string, string>
 const PID_SLOT = /^\{?pid\}?$/i;
 const COND_SLOT = /^\{?cond\}?$/i;
 const CONNECT_SLOT = /^\{?connect_?id\}?$/i;
+/** COND-PID in one answer: the group and the participant code together (e.g. IH-P-7KQ2). */
+const COND_PID_SLOT = /^\{?cond\}?-\{?pid\}?$/i;
 
 /** True for a Google Forms link (docs.google.com/forms or forms.gle). */
 export function isGoogleForm(href: string): boolean {
@@ -173,12 +177,14 @@ export function isGoogleForm(href: string): boolean {
 
 /**
  * Puts the participant code into a pre-filled survey link: every query value written as PID or {pid}
- * (for a Google Form, the answer typed in "Get pre-filled link") becomes the code, and COND or {cond} the condition.
+ * (for a Google Form, the answer typed in "Get pre-filled link") becomes the code, COND or {cond} the condition,
+ * and COND-PID both, as group then code.
  */
 export function fillSurveySlots(href: string, pid: string, cond?: string, connectId?: string): string {
   const url = new URL(href);
   for (const [key, value] of [...url.searchParams.entries()]) {
     if (PID_SLOT.test(value.trim())) url.searchParams.set(key, pid);
+    else if (cond && COND_PID_SLOT.test(value.trim())) url.searchParams.set(key, `${cond}-${pid}`);
     else if (cond && COND_SLOT.test(value.trim())) url.searchParams.set(key, cond);
     else if (connectId && CONNECT_SLOT.test(value.trim())) url.searchParams.set(key, connectId);
   }
@@ -214,5 +220,7 @@ export function partnerShareLink(href: string, room: string): string {
   url.searchParams.set('partner', 'live');
   url.searchParams.delete('seat');
   url.searchParams.delete('pid');
+  // The friend types their own Connect ID, so the host's never travels with the link.
+  for (const name of ['participantId', 'connectid', 'workerId', 'go']) url.searchParams.delete(name);
   return url.toString();
 }

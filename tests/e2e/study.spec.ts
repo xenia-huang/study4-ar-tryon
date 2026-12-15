@@ -38,7 +38,7 @@ test.beforeAll(async () => {
 
 test('tutorial, joint store, individual store, effects, and handoff', async ({ page }) => {
   await page.goto(url({ pid: 'shot-joint', cond: 'JH', storeMs: '300000' }));
-  await expect(page.locator('.brand').first()).toHaveText('Studio Store');
+  await expect(page.locator('.brand').first()).toHaveText('AR Store');
   await page.screenshot({ path: `${shots}/01-consent.png` });
   await page.locator('#allow').click();
   await expect(page.locator('#webcam-next')).toBeEnabled();
