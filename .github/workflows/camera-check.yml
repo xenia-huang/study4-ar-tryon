@@ -1,38 +1,19 @@
-name: Form structure check (diagnostic, never merged)
+name: Duo friend text check (diagnostic, never merged)
 on:
   push:
     branches: [claude-camera-check]
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
-      - name: Read public form structure and prefill
-        run: |
-          B="https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform"
-          curl -sL "$B" -o /tmp/form.html
-          curl -sL "$B?usp=pp_url&entry.1530557777=IL-CLAUDE_TEST_PREFILL" -o /tmp/pre.html
-          echo "prefill value present in page: $(grep -c 'IL-CLAUDE_TEST_PREFILL' /tmp/pre.html)"
-          python3 - <<'PY'
-          import json, re
-          html = open('/tmp/form.html', encoding='utf-8').read()
-          d = json.loads(re.search(r'FB_PUBLIC_LOAD_DATA_ = (.*?);</script>', html, re.S).group(1))
-          T = {0:'short',1:'para',2:'mc',3:'dropdown',4:'checkbox',5:'scale',6:'title',7:'grid',8:'section',9:'date',10:'time',11:'image',12:'video',13:'upload',18:'rating'}
-          print('form title:', d[1][8])
-          for i, it in enumerate(d[1][1] or []):
-              typ = T.get(it[3], it[3]); title = (it[1] or '').replace('\n', ' ')
-              line = f'{i:02d} {typ:8} "{title}"'
-              if it[2]: line += f' | desc: "{it[2][:160]}"'
-              if typ not in ('title','section','image','video') and len(it) > 4 and it[4]:
-                  for f in it[4]:
-                      req = f[2] if len(f) > 2 else None
-                      opts = [o[0] for o in (f[1] or [])] if f[1] else []
-                      nav = [o[2] for o in (f[1] or []) if len(o) > 2 and o[2] is not None] if f[1] else []
-                      val = f[4] if len(f) > 4 else None
-                      line += f' | entry {f[0]} req={req} opts={opts[:8]}'
-                      if nav: line += f' nav={nav}'
-                      if val: line += f' validation={val}'
-                      if typ == 'scale' and len(f) > 3: line += f' ends={f[3]}'
-              if typ == 'section' and len(it) > 5: line += f' | goto={it[5]}'
-              print(line)
-          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: duo-friend-id-text
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/e2e/duo-entry.spec.ts tests/e2e/study.spec.ts --reporter=line
