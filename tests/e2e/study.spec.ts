@@ -1758,7 +1758,7 @@ async function sheetRows(page: Page): Promise<{ row: { status?: string; reason?:
 
 test('the end page shows how to get paid, not the participant code', async ({ page }) => {
   for (const cond of ['IH', 'JH'] as const) {
-    await page.goto(url({ pid: `pay-${cond}`, cond, storeMs: '2500' }));
+    await page.goto(url({ pid: `pay-${cond}`, cond, storeMs: '2500', partner: 'scripted' }));
     await reachStore(page);
     await expect(page.locator('#cart-skip')).toBeVisible({ timeout: 15000 });
     await page.locator('#cart-skip').click();
