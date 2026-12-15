@@ -889,3 +889,14 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .pay-notice { display: grid; gap: 6px; padding: 12px 16px; border: 2px solid var(--select, #2b2622); border-radius: 12px; text-align: left; }
 .pay-notice p { margin: 0; }
 .pay-notice .pay-heading { font-weight: 800; }
+
+/* Shared start page and camera check: a moving dot instead of a Continue button. */
+.loading-line { display: flex; align-items: center; gap: 10px; margin: 0; color: rgba(58, 51, 44, 0.85); }
+.loading-line::before {
+  content: ''; flex: none; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid rgba(58, 51, 44, 0.2); border-top-color: rgba(58, 51, 44, 0.8);
+  animation: loading-spin 0.9s linear infinite;
+}
+.loading-line[hidden] { display: none; }
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+.entry-page .card.consent.wide { max-height: none; }
