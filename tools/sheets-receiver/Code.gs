@@ -88,15 +88,19 @@ function testTurn() {
   Logger.log('relay entries: ' + servers.length + ', addresses: ' + servers.reduce(function (n, s) { return n + [].concat(s.urls).length; }, 0));
 }
 
-/** Solo entry: check the Connect ID, pick IH or IL, log it. Runs under the script lock, so two people at once are handled one after the other. */
+/**
+ * Solo entry: check the Connect ID, pick IH or IL, log it. Only the assignment log is read and written
+ * under the script lock, so people who arrive at once are handled one after the other and each sees the
+ * ones before; the IH/IL sheets (completed rows and used IDs) are read before the lock, so the queue moves fast.
+ */
 function assignSolo(rawId) {
   var id = String(rawId || '').trim();
   if (!id || id.length > 64) return { ok: false, error: 'missing id' };
+  var groups = {};
+  ENTRY_GROUPS.forEach(function (g) { groups[g] = readGroup(SHEETS[g]); });
   var lock = LockService.getScriptLock();
-  lock.waitLock(25000);
+  lock.waitLock(28000);
   try {
-    var groups = {};
-    ENTRY_GROUPS.forEach(function (g) { groups[g] = readGroup(SHEETS[g]); });
     var log = SpreadsheetApp.openById(ENTRY_BOOK).getSheetByName(ENTRY_TAB);
     var lastRow = log.getLastRow();
     var past = lastRow >= FIRST_DATA_ROW
@@ -112,6 +116,7 @@ function assignSolo(rawId) {
     var row = [taipeiNow(), "'" + id, out.result, out.cond || ''];
     ENTRY_GROUPS.forEach(function (g) { row.push(out.counts[g].done, out.counts[g].pending); });
     log.appendRow(row);
+    SpreadsheetApp.flush();
     return out.cond ? { ok: true, result: out.result, cond: out.cond } : { ok: true, result: out.result };
   } finally {
     lock.releaseLock();

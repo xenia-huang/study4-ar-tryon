@@ -64,7 +64,7 @@ test('used, full and a failed call each show an English message', async ({ page 
   answer = { ok: false, error: 'x' };
   await page.goto(`/solo.html?k=${K}`);
   await typeId(page, 'CLAUDE_TEST_A5');
-  await expect(page.locator('h1')).toHaveText('We could not start the study');
+  await expect(page.locator('h1')).toHaveText('We could not start the study', { timeout: 20000 });
   answer = { ok: true, result: 'assigned', cond: 'IH' };
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.waitForURL(/cond=IH/);
@@ -75,4 +75,17 @@ test('a wrong access key stops before asking', async ({ page }) => {
   await page.goto('/solo.html?k=wrong&participantId=CLAUDE_TEST_A6');
   await expect(page.locator('h1')).toHaveText('This link is not valid');
   expect(asked).toEqual([]);
+});
+
+test('when the receiver is busy the page waits and tries again, then goes on', async ({ page }) => {
+  let calls = 0;
+  const asked = await mockAssign(page, () => {
+    calls++;
+    return calls < 3 ? { ok: false, error: 'Exception: Lock timeout' } : { ok: true, result: 'assigned', cond: 'IL' };
+  });
+  await page.goto(`/solo.html?k=${K}`);
+  await typeId(page, 'CLAUDE_TEST_A7');
+  await expect(page.locator('p')).toContainText('Many people are starting right now');
+  await page.waitForURL(/cond=IL/, { timeout: 30000 });
+  expect(asked).toEqual(['CLAUDE_TEST_A7', 'CLAUDE_TEST_A7', 'CLAUDE_TEST_A7']);
 });
