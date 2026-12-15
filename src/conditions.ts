@@ -3,7 +3,7 @@ import type { ConditionPlan, PscProfileId } from './types';
 const ALIAS: Record<string, string> = {
   '1': 'JH',
   JH: 'JH',
-  // Joint, high PSC, English only (text and tutorial video). Its own Sheet; JH keeps the bilingual site.
+  // Joint, standard, English only (text and tutorial video). Its own Sheet; JH keeps the bilingual site.
   'JH-EN': 'JH-EN',
   JHEN: 'JH-EN',
   '2': 'JL',
@@ -25,7 +25,7 @@ const ALIAS: Record<string, string> = {
   PJSMOKE: 'PJSMOKE',
 };
 
-/** Codes this build will not run, because their only purpose is a low-PSC or replay pretest. */
+/** Codes this build will not run, because their only purpose is a variant or replay pretest. */
 const PSC_DISABLED = new Set(['PB', 'PC', 'PD']);
 
 export function canonicalizeCond(raw: string | null | undefined): string | null {

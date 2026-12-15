@@ -50,7 +50,7 @@ describe('conditions', () => {
     expect(canonicalizeCond('JHEN')).toBe('JH-EN');
   });
 
-  it('runs JH-EN as joint high PSC, like JH', () => {
+  it('runs JH-EN as joint standard, like JH', () => {
     expect(planCondition('JH-EN', 'C')).toMatchObject({ code: 'JH-EN', participation: 'joint', assignedProfile: 'A', runnable: true, block: null });
   });
 
@@ -204,7 +204,7 @@ describe('psc hook', () => {
     expect(resolveSessionPsc(planCondition('JL', 'E', 'A'), psc).appliedProfile).toBe('A');
     expect(resolveSessionPsc(planCondition('JH', 'E', 'A'), psc).params.responseDelayMs).toBe(0);
   });
-  it('low PSC: 5 s late, placed off the gesture, same result when the roll passes', () => {
+  it('variant: 5 s late, placed off the gesture, same result when the roll passes', () => {
     const out = applyPsc({ action: 'effect', effect: 'spotlight', from: 'spotlight', to: 'spotlight' }, ctx([1, 0, 0.1]));
     expect(out.delayMs).toBe(5000);
     expect(out.jitterX).toBe(80);
@@ -212,7 +212,7 @@ describe('psc hook', () => {
     expect(out.consistent).toBe(true);
     expect(out.actual).toEqual(out.intended);
   });
-  it('low PSC: a failed roll gives a different legal outcome', () => {
+  it('variant: a failed roll gives a different legal outcome', () => {
     const effect = applyPsc({ action: 'effect', effect: 'spotlight', from: 'spotlight', to: 'spotlight' }, ctx([0.5, 0.5, 0.9, 0]));
     expect(effect.consistent).toBe(false);
     expect(effect.actual.effect).not.toBe('spotlight');

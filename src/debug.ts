@@ -41,7 +41,7 @@ function page(config: AppConfig): string {
   const conds = ['JH', 'JH-EN', 'JL', 'IH', 'IL', 'WH', 'WL', 'PA', 'PJSMOKE'];
   return `<main class="debug">
     <header><p class="brand">${escapeHtml(config.brand.name)}</p><h1>Researcher debug</h1></header>
-    <p class="note">Low PSC is not applied in this build. Sliders are stored on the session and written into the log as configured values. The store still responds immediately, on target, and consistently.</p>
+    <p class="note">Sliders are stored on the session and written into the log as configured values.</p>
     <section>
       <h2>Launch a session</h2>
       <div class="conds">${conds.map((code) => `<button type="button" data-cond="${code}">${code}</button>`).join('')}</div>
@@ -51,7 +51,7 @@ function page(config: AppConfig): string {
       <button type="button" id="launch">Open participant view</button>
     </section>
     <section>
-      <h2>PSC hook values</h2>
+      <h2>Response hook values</h2>
       <label>Delay ms <input id="delay" type="range" min="0" max="2000" value="${config.psc.profiles.A.responseDelayMs}" /> <output id="delay-out"></output></label>
       <label>Jitter px <input id="jitter" type="range" min="0" max="200" value="${config.psc.profiles.A.locationJitterPx}" /> <output id="jitter-out"></output></label>
       <label>Consistency <input id="consistency" type="range" min="0" max="1" step="0.05" value="${config.psc.profiles.A.consistency}" /> <output id="consistency-out"></output></label>
