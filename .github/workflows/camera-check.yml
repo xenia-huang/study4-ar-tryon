@@ -1,35 +1,38 @@
-name: Tutorial video store name (diagnostic, never merged)
+name: Form structure check (diagnostic, never merged)
 on:
   push:
     branches: [claude-camera-check]
-permissions:
-  contents: write
 jobs:
-  patch:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm i --no-save playwright@1.65.2 && npx playwright install --with-deps chromium
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core
-      - name: Chinese caption fonts
+      - name: Read public form structure and prefill
         run: |
-          mkdir -p "$RUNNER_TEMP/f"
-          for w in Bold Regular; do curl -sfL -o "$RUNNER_TEMP/f/NotoSansCJKtc-$w.otf" "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-$w.otf"; done
-          ls -la "$RUNNER_TEMP/f"
-      - name: Patch title scenes
-        run: |
-          D="$RUNNER_TEMP/v"; mkdir -p "$D"
-          for v in individual joint joint_en; do git show origin/main:public/assets/tutorial/gesture_tutorial_$v.mp4 > "$D/orig_$v.mp4"; done
-          node tools/rename/card.mjs "$D"
-          FONT_B=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf FONT_R=/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf \
-          FONT_BZ="$RUNNER_TEMP/f/NotoSansCJKtc-Bold.otf" FONT_RZ="$RUNNER_TEMP/f/NotoSansCJKtc-Regular.otf" python3 tools/rename/patch.py "$D"
-          mkdir -p out && cp "$D"/gesture_tutorial_*.mp4 "$D"/card_*.png "$D"/frame_*.png out/
-      - name: Commit results to this diagnostic branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
-          git add out && git commit -m "Patched tutorial videos (AR Store)" && git push origin HEAD:claude-camera-check
+          B="https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform"
+          curl -sL "$B" -o /tmp/form.html
+          curl -sL "$B?usp=pp_url&entry.1530557777=IL-CLAUDE_TEST_PREFILL" -o /tmp/pre.html
+          echo "prefill value present in page: $(grep -c 'IL-CLAUDE_TEST_PREFILL' /tmp/pre.html)"
+          python3 - <<'PY'
+          import json, re
+          html = open('/tmp/form.html', encoding='utf-8').read()
+          d = json.loads(re.search(r'FB_PUBLIC_LOAD_DATA_ = (.*?);</script>', html, re.S).group(1))
+          T = {0:'short',1:'para',2:'mc',3:'dropdown',4:'checkbox',5:'scale',6:'title',7:'grid',8:'section',9:'date',10:'time',11:'image',12:'video',13:'upload',18:'rating'}
+          print('form title:', d[1][8])
+          for i, it in enumerate(d[1][1] or []):
+              typ = T.get(it[3], it[3]); title = (it[1] or '').replace('\n', ' ')
+              line = f'{i:02d} {typ:8} "{title}"'
+              if it[2]: line += f' | desc: "{it[2][:160]}"'
+              if typ not in ('title','section','image','video') and len(it) > 4 and it[4]:
+                  for f in it[4]:
+                      req = f[2] if len(f) > 2 else None
+                      opts = [o[0] for o in (f[1] or [])] if f[1] else []
+                      nav = [o[2] for o in (f[1] or []) if len(o) > 2 and o[2] is not None] if f[1] else []
+                      val = f[4] if len(f) > 4 else None
+                      line += f' | entry {f[0]} req={req} opts={opts[:8]}'
+                      if nav: line += f' nav={nav}'
+                      if val: line += f' validation={val}'
+                      if typ == 'scale' and len(f) > 3: line += f' ends={f[3]}'
+              if typ == 'section' and len(it) > 5: line += f' | goto={it[5]}'
+              print(line)
+          PY
