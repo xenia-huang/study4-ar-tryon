@@ -8,23 +8,26 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: live site text after PR 102
+      - name: survey links and prefill
         run: |
           B=https://xenia-huang.github.io/study4-ar-tryon
-          for p in "" duo.html solo.html; do
-            curl -s "$B/$p" -o page.html
-            for f in $(grep -o 'assets/[^"]*\.js' page.html | sort -u); do curl -s "$B/$f" >> all.js; done
-          done
-          for s in "CloudResearch" "Connect ID" "Your Prolific ID" "Your friend's Prolific ID" "does not need a Prolific account" "go back to Prolific and return your submission" "a link back to Prolific and a completion code" "PROLIFIC_PID" "STUDY_ID" "SESSION_ID" "prolificIdFromLink"; do
-            printf '%s: ' "$s"; grep -c -F "$s" all.js || true
-          done
-          curl -s "$B/config/copy.json" -o c.json
-          printf 'copy.json CloudResearch: '; grep -c CloudResearch c.json || true
-          printf 'copy.json Prolific return: '; grep -c 'return your submission' c.json || true
-      - name: public form text after Prolific edits
-        run: |
-          F="https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform"
+          curl -s "$B/config/session.json" -o s.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open('s.json'))
+          def walk(o,p=''):
+              if isinstance(o,dict):
+                  for k,v in o.items(): walk(v,p+'/'+k)
+              elif isinstance(o,str) and 'surveyUrl' in p:
+                  print('URL', p, '...'+o[-110:])
+          walk(d)
+          PY
+          F="https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform?usp=pp_url&entry.1530557777=JL-P-CLAUDETEST-G&entry.114413608=CLAUDE_TEST_HOST"
           curl -sL "$F" -o f.html
-          for s in "Payment is made through Prolific" "Your Prolific ID is used only" "your Prolific account" "a link back to Prolific and a completion code" "enter your Prolific ID" "Prolific ID (the same ID" "CloudResearch" "Connect ID" "C12248D7" "7ThM" "Please enter your Prolific ID without spaces." "wait for a while" "time delay" "lagged significantly."; do
-            printf 'FORM %s: ' "$s"; grep -c -F "$s" f.html || true
-          done
+          printf 'PREFILL session ref value: '; grep -c 'JL-P-CLAUDETEST-G' f.html || true
+          printf 'PREFILL host id value: '; grep -c 'CLAUDE_TEST_HOST' f.html || true
+          printf 'PREFILL entry.1530557777 field: '; grep -c '1530557777' f.html || true
+          printf 'PREFILL entry.114413608 field: '; grep -c '114413608' f.html || true
+          curl -s "$B/" -o i.html
+          for f in $(grep -o 'assets/[^"]*\.js' i.html | sort -u); do curl -s "$B/$f" >> all.js; done
+          for s in "COND-PID" "GUEST-CONNECTID" "hostid"; do printf 'JS %s: ' "$s"; grep -c -F "$s" all.js || true; done
