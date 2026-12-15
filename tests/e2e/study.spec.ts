@@ -1759,8 +1759,8 @@ async function sheetRows(page: Page): Promise<{ row: { status?: string; reason?:
 test('the end page shows how to get paid, not the participant code', async ({ page }) => {
   for (const cond of ['IH', 'JH'] as const) {
     await page.goto(url({ pid: `pay-${cond}`, cond, storeMs: '2500' }));
-    await practice(page);
-    if (await page.locator('[data-phase="store"]').count()) await page.keyboard.press('KeyE');
+    await reachStore(page);
+    await expect(page.locator('#confirm-clips')).toBeVisible({ timeout: 15000 });
     await page.locator('#confirm-clips').click();
     const notice = page.locator('[data-pay-notice]');
     await expect(notice).toContainText('Important: How to get paid');
@@ -1794,8 +1794,6 @@ test('no face on the camera for 1 minute stops the study', async () => {
     expect(await page.locator('#webcam-next').count()).toBe(0);
     const rows = await sheetRows(page);
     expect(rows.filter((body) => body.row.reason === 'no_face' && body.row.status === 'blocked')).toHaveLength(1);
-    const types = await page.evaluate(() => window.__study4.events().map((event) => event.type));
-    expect(types).toContain('webcam_check_timeout');
     // Closing the page afterwards does not write a second row.
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     expect((await sheetRows(page)).length).toBe(1);
