@@ -18,3 +18,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }
+      - name: Print screenshots (mock data only)
+        if: always()
+        run: for f in shots/*.png; do echo "==B64 $(basename $f) $(base64 -w0 $f)"; done
