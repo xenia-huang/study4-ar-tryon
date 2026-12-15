@@ -1,7 +1,7 @@
 import '../styles.css';
 import { evaluateGate, readEnv } from '../gate';
 import { assetUrl, sha256Hex } from '../util';
-import { askAssign, checkTypedId, groupsOf, prolificIdFromLink, studyPageUrl, type AssignAnswer, type EntryGroup, type EntryKind } from './soloEntry';
+import { askAssign, checkTypedId, groupsOf, studyPageUrl, type AssignAnswer, type EntryGroup, type EntryKind } from './soloEntry';
 
 /**
  * A shared link: solo.html (IH or IL) or duo.html (JH-EN or JL, plus the room the friend joins). It checks the
@@ -117,7 +117,7 @@ function startPage(endpoint: string): void {
       <form class="consent-side" data-entry-form novalidate>
         <div class="connect-id">
           <label for="entry-id">Your Prolific ID</label>
-          <input id="entry-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Prolific ID" value="${esc(prolificIdFromLink(window.location.href))}">
+          <input id="entry-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Prolific ID">
           <p class="join-hint" data-entry-hint hidden></p>
         </div>
         ${friend}

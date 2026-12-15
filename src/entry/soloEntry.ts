@@ -36,18 +36,6 @@ export function connectIdFromLink(href: string): string {
   return '';
 }
 
-/**
- * The Prolific ID that Prolific adds to the link as PROLIFIC_PID, or ''. Only this parameter fills the start page's
- * box (the person can still change it); an older participantId in the link is still ignored there.
- */
-export function prolificIdFromLink(href: string): string {
-  try {
-    return cleanConnectId(new URL(href).searchParams.get('PROLIFIC_PID') ?? '');
-  } catch {
-    return '';
-  }
-}
-
 /** Trimmed, at most 64 characters; '' for a placeholder or an address-encoded leftover. */
 export function cleanConnectId(raw: string): string {
   const value = raw.trim();
