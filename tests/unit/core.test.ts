@@ -773,3 +773,14 @@ describe('Google Form pre-filled participant code', () => {
     expect(new URL(url).searchParams.get('entry.111')).toBe('P-7KQ2');
   });
 });
+
+describe('survey links per site', () => {
+  const session = JSON.parse(readFileSync(join(__dirname, '../../config/session.json'), 'utf8')) as { surveyUrl: Record<string, string> };
+  const english = 'https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform';
+
+  it('the four English sites open the English questionnaire, the bilingual joint site keeps its own', () => {
+    for (const code of ['IH', 'IL', 'JH-EN', 'JL']) expect(session.surveyUrl[code]).toBe(english);
+    expect(session.surveyUrl.JH).toContain('1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw');
+    expect(session.surveyUrl.JH).toContain('entry.114413608=PID');
+  });
+});
