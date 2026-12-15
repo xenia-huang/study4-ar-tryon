@@ -1,13 +1,13 @@
 import '../styles.css';
 import { evaluateGate, readEnv } from '../gate';
 import { assetUrl, sha256Hex } from '../util';
-import { askAssign, checkTypedIds, studyPageUrl, type AssignAnswer } from './soloEntry';
+import { askAssign, checkTypedId, studyPageUrl, type AssignAnswer } from './soloEntry';
 
 /**
  * One link for both solo conditions (IH, IL). It checks the Connect ID with the receiver, which refuses
  * an ID that was already used and picks the group with fewer completed participants, then opens that
- * group's page with the Connect ID filled in. The person always types the ID (twice); an ID in the link
- * is not used.
+ * group's page with the Connect ID filled in. The person always types the ID; an ID in the link is not
+ * used.
  */
 
 const root = document.querySelector<HTMLElement>('#app');
@@ -74,22 +74,19 @@ function askForId(endpoint: string): void {
     <form class="entry-form" data-entry-form novalidate>
       <label for="entry-id">Your Connect ID</label>
       <input id="entry-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Connect ID">
-      <label for="entry-id-again">Type your Connect ID again</label>
-      <input id="entry-id-again" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Connect ID">
       <p class="join-hint" data-entry-hint hidden></p>
       <div class="row"><button type="submit" class="primary">Continue</button></div>
     </form>`);
   const form = root?.querySelector<HTMLFormElement>('[data-entry-form]');
   const first = root?.querySelector<HTMLInputElement>('#entry-id');
-  const again = root?.querySelector<HTMLInputElement>('#entry-id-again');
   first?.focus();
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
-    const check = checkTypedIds(first?.value ?? '', again?.value ?? '');
+    const check = checkTypedId(first?.value ?? '');
     if (!check.ok) {
       const note = root?.querySelector<HTMLElement>('[data-entry-hint]');
       if (note) { note.hidden = false; note.textContent = ID_PROBLEM[check.problem]; }
-      (check.problem === 'mismatch' || check.problem === 'empty_again' ? again : first)?.focus();
+      first?.focus();
       return;
     }
     void start(endpoint, check.id);
@@ -98,9 +95,7 @@ function askForId(endpoint: string): void {
 
 const ID_PROBLEM = {
   empty: 'Please enter your Connect ID.',
-  empty_again: 'Please type your Connect ID again in the second box.',
   invalid: 'A Connect ID has no spaces and none of these characters: { } % < >',
-  mismatch: 'The two Connect IDs do not match. Please check and type them again.',
 } as const;
 
 async function start(endpoint: string, connectId: string): Promise<void> {
