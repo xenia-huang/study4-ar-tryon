@@ -30,18 +30,21 @@ await p.waitForURL(/cond=IH/); await p.waitForTimeout(5000); await shot(p, '2-so
 
 p = await page();
 await p.goto(base + 'solo.html?k=58xq5vbeut'); await p.fill('#entry-id', 'USED1'); await p.click('[data-entry-allow]');
-await p.waitForSelector('text=already'); await shot(p, '3-used-id');
+try { await p.waitForFunction(() => /already/i.test(document.body.innerText), null, { timeout: 45000 }); }
+catch (e) { console.log('USED BODY', (await p.locator('body').innerText()).slice(0, 500)); }
+await shot(p, '3-used-id');
 
 p = await page();
 await p.goto(base + 'duo.html?k=58xq5vbeut'); await p.waitForSelector('#entry-id'); await shot(p, '4-duo-start');
 await p.fill('#entry-id', 'DEMO2'); await p.click('[data-entry-allow]');
 await p.waitForURL(/cond=JH-EN/); await p.waitForTimeout(6000); await shot(p, '5-duo-host-camera-check');
+console.log('DUO BODY', (await p.locator('body').innerText()).slice(0, 600));
 const link = (await p.locator('[data-live-link]').first().textContent())?.trim();
 console.log('share link', link);
 
 if (link) {
   const f = await page();
-  await f.goto(link.replace('https://xenia-huang.github.io/study4-ar-tryon/', base)); await f.waitForSelector('#connect-id'); await f.waitForTimeout(2000);
+  await f.goto(link.replace('https://xenia-huang.github.io/study4-ar-tryon/', base)); await f.waitForTimeout(6000); console.log('FRIEND BODY', (await f.locator('body').innerText()).slice(0, 500));
   await shot(f, '6-friend-start');
 }
 await browser.close();
