@@ -107,7 +107,13 @@ async function start(endpoint: string, connectId: string): Promise<void> {
   }
   card('<h1>Starting the study…</h1><p>Please wait a moment.</p>');
   let answer: AssignAnswer = await askAssign(endpoint, connectId);
-  if (answer.kind === 'error') answer = await askAssign(endpoint, connectId);
+  // When many people start at once the receiver answers them one by one, so a call can time out.
+  // Try again a few times, a little apart; a place given to a call that timed out comes back as the same group.
+  for (let attempt = 2; answer.kind === 'error' && attempt <= ASSIGN_ATTEMPTS; attempt++) {
+    card('<h1>Starting the study…</h1><p>Many people are starting right now. Please keep this page open. This can take up to a minute.</p>');
+    await wait(1500 + Math.random() * 2500);
+    answer = await askAssign(endpoint, connectId);
+  }
   if (answer.kind === 'go') {
     keep(connectId, answer.cond);
     go(connectId, answer.cond);
@@ -121,6 +127,12 @@ async function start(endpoint: string, connectId: string): Promise<void> {
       <div class="row"><button type="button" class="primary" data-entry-retry>Try again</button></div>`);
     root?.querySelector('[data-entry-retry]')?.addEventListener('click', () => void start(endpoint, connectId));
   }
+}
+
+const ASSIGN_ATTEMPTS = 4;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function go(connectId: string, cond: 'IH' | 'IL'): void {

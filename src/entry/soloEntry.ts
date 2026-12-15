@@ -58,7 +58,7 @@ export function parseAssign(body: unknown): AssignAnswer {
   return { kind: 'error', error: 'unexpected answer' };
 }
 
-export async function askAssign(endpoint: string, connectId: string, fetchImpl: typeof fetch = fetch, timeoutMs = 25000): Promise<AssignAnswer> {
+export async function askAssign(endpoint: string, connectId: string, fetchImpl: typeof fetch = fetch, timeoutMs = 40000): Promise<AssignAnswer> {
   const url = new URL(endpoint);
   url.searchParams.set('action', 'assign');
   url.searchParams.set('id', connectId);
