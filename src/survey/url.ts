@@ -59,6 +59,8 @@ export function parseInbound(href: string, expectedKeySha256: string, providedKe
     signal: researcher && q.get('signal') === 'local' ? 'local' : 'peerjs',
     seat: q.get('seat') === 'host' ? 'host' : q.get('seat') === 'guest' ? 'guest' : null,
     audio: q.get('audio') === 'off' ? 'off' : q.get('audio') === 'on' ? 'on' : null,
+    entry: q.get('entry') === '1',
+    goCamera: q.get('go') === 'camera',
   };
 }
 
@@ -214,5 +216,7 @@ export function partnerShareLink(href: string, room: string): string {
   url.searchParams.set('partner', 'live');
   url.searchParams.delete('seat');
   url.searchParams.delete('pid');
+  // The friend types their own Connect ID, so the host's never travels with the link.
+  for (const name of ['participantId', 'connectid', 'workerId', 'go']) url.searchParams.delete(name);
   return url.toString();
 }
