@@ -1,28 +1,35 @@
-name: Form field id check (diagnostic, never merged)
+name: Tutorial video store name (diagnostic, never merged)
 on:
   push:
     branches: [claude-camera-check]
+permissions:
+  contents: write
 jobs:
-  check:
+  patch:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
-      - name: Read field ids of the public form
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save playwright@1.65.2 && npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core
+      - name: Chinese caption fonts
         run: |
-          curl -sL "https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform" -o /tmp/form.html
-          python3 - <<'PY'
-          import json, re
-          html = open('/tmp/form.html', encoding='utf-8').read()
-          m = re.search(r'FB_PUBLIC_LOAD_DATA_ = (.*?);</script>', html, re.S)
-          if not m:
-              print('no form data found'); raise SystemExit
-          d = json.loads(m.group(1))
-          print('form title:', d[1][8] if len(d[1]) > 8 else None)
-          items = d[1][1] or []
-          print('item count:', len(items))
-          for it in items:
-              t = (it[1] or '')
-              if t.startswith('Session reference') or t.startswith('Connect ID'):
-                  ids = [x[0] for x in (it[4] or [])]
-                  print('field:', t[:40], '| entry ids:', ids)
-          PY
+          mkdir -p "$RUNNER_TEMP/f"
+          for w in Bold Regular; do curl -sfL -o "$RUNNER_TEMP/f/NotoSansCJKtc-$w.otf" "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-$w.otf"; done
+          ls -la "$RUNNER_TEMP/f"
+      - name: Patch title scenes
+        run: |
+          D="$RUNNER_TEMP/v"; mkdir -p "$D"
+          for v in individual joint joint_en; do git show origin/main:public/assets/tutorial/gesture_tutorial_$v.mp4 > "$D/orig_$v.mp4"; done
+          node tools/rename/card.mjs "$D"
+          FONT_B=/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf FONT_R=/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf \
+          FONT_BZ="$RUNNER_TEMP/f/NotoSansCJKtc-Bold.otf" FONT_RZ="$RUNNER_TEMP/f/NotoSansCJKtc-Regular.otf" python3 tools/rename/patch.py "$D"
+          mkdir -p out && cp "$D"/gesture_tutorial_*.mp4 "$D"/card_*.png "$D"/frame_*.png out/
+      - name: Commit results to this diagnostic branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
+          git add out && git commit -m "Patched tutorial videos (AR Store)" && git push origin HEAD:claude-camera-check
