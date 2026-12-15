@@ -26,6 +26,24 @@ export function cleanConnectId(raw: string): string {
   return value.slice(0, 64);
 }
 
+export type TypedIdCheck = { ok: true; id: string } | { ok: false; problem: 'empty' | 'empty_again' | 'invalid' | 'mismatch' };
+
+/**
+ * The Connect ID typed twice on solo.html. Spaces at either end are removed; an empty box, a space or
+ * one of { } % < > inside, or two different IDs are refused. Upper and lower case count as the same ID,
+ * as in the receiver's check for an ID that was already used.
+ */
+export function checkTypedIds(first: string, again: string): TypedIdCheck {
+  const a = first.trim();
+  const b = again.trim();
+  if (!a) return { ok: false, problem: 'empty' };
+  const id = cleanConnectId(a);
+  if (!id || a.length > 64) return { ok: false, problem: 'invalid' };
+  if (!b) return { ok: false, problem: 'empty_again' };
+  if (a.toLowerCase() !== b.toLowerCase()) return { ok: false, problem: 'mismatch' };
+  return { ok: true, id };
+}
+
 export type AssignAnswer =
   | { kind: 'go'; cond: SoloGroup }
   | { kind: 'used' }

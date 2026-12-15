@@ -16,9 +16,18 @@ async function mockAssign(page: Page, answer: (id: string) => unknown): Promise<
   return asked;
 }
 
-test('sends a Connect ID from the link to the chosen group, ID filled in', async ({ page }) => {
+async function typeId(page: Page, first: string, again = first): Promise<void> {
+  await page.locator('#entry-id').fill(first);
+  await page.locator('#entry-id-again').fill(again);
+  await page.getByRole('button', { name: 'Continue' }).click();
+}
+
+test('an ID in the link is not used: the person types it, and the typed ID goes on to the chosen group', async ({ page }) => {
   const asked = await mockAssign(page, () => ({ ok: true, result: 'assigned', cond: 'IL' }));
-  await page.goto(`/solo.html?k=${K}&participantId=CLAUDE_TEST_A1&assignmentId=x`);
+  await page.goto(`/solo.html?k=${K}&participantId=CLAUDE_TEST_LINK&assignmentId=x`);
+  await expect(page.locator('#entry-id')).toHaveValue('');
+  expect(asked).toEqual([]);
+  await typeId(page, ' CLAUDE_TEST_A1 ');
   await page.waitForURL(/cond=IL/);
   const url = new URL(page.url());
   expect(url.pathname).toBe('/');
@@ -28,11 +37,20 @@ test('sends a Connect ID from the link to the chosen group, ID filled in', async
   await expect(page.locator('#connect-id')).toHaveValue('CLAUDE_TEST_A1');
 });
 
-test('asks for the ID when the link has none', async ({ page }) => {
+test('empty, mismatched or odd IDs are refused before anything is sent', async ({ page }) => {
   const asked = await mockAssign(page, () => ({ ok: true, result: 'assigned', cond: 'IH' }));
   await page.goto(`/solo.html?k=${K}`);
-  await page.locator('#entry-id').fill('CLAUDE_TEST_A2');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  const hint = page.locator('[data-entry-hint]');
+  await typeId(page, '', '');
+  await expect(hint).toHaveText('Please enter your Connect ID.');
+  await typeId(page, 'CLAUDE_TEST_A2', '');
+  await expect(hint).toHaveText('Please type your Connect ID again in the second box.');
+  await typeId(page, 'CLAUDE_TEST_A2', 'CLAUDE_TEST_A3');
+  await expect(hint).toHaveText('The two Connect IDs do not match. Please check and type them again.');
+  await typeId(page, 'CLAUDE TEST', 'CLAUDE TEST');
+  await expect(hint).toContainText('no spaces');
+  expect(asked).toEqual([]);
+  await typeId(page, 'CLAUDE_TEST_A2', 'claude_test_a2');
   await page.waitForURL(/cond=IH/);
   expect(asked).toEqual(['CLAUDE_TEST_A2']);
 });
@@ -40,13 +58,16 @@ test('asks for the ID when the link has none', async ({ page }) => {
 test('used, full and a failed call each show an English message', async ({ page }) => {
   let answer: unknown = { ok: true, result: 'used' };
   await mockAssign(page, () => answer);
-  await page.goto(`/solo.html?k=${K}&participantId=CLAUDE_TEST_A3`);
+  await page.goto(`/solo.html?k=${K}`);
+  await typeId(page, 'CLAUDE_TEST_A3');
   await expect(page.locator('h1')).toHaveText('You have already taken part');
   answer = { ok: true, result: 'full' };
-  await page.goto(`/solo.html?k=${K}&participantId=CLAUDE_TEST_A4`);
+  await page.goto(`/solo.html?k=${K}`);
+  await typeId(page, 'CLAUDE_TEST_A4');
   await expect(page.locator('h1')).toHaveText('This study is full');
   answer = { ok: false, error: 'x' };
-  await page.goto(`/solo.html?k=${K}&participantId=CLAUDE_TEST_A5`);
+  await page.goto(`/solo.html?k=${K}`);
+  await typeId(page, 'CLAUDE_TEST_A5');
   await expect(page.locator('h1')).toHaveText('We could not start the study');
   answer = { ok: true, result: 'assigned', cond: 'IH' };
   await page.getByRole('button', { name: 'Try again' }).click();

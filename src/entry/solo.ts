@@ -1,12 +1,13 @@
 import '../styles.css';
 import { evaluateGate, readEnv } from '../gate';
 import { assetUrl, sha256Hex } from '../util';
-import { askAssign, cleanConnectId, connectIdFromLink, studyPageUrl, type AssignAnswer } from './soloEntry';
+import { askAssign, checkTypedIds, studyPageUrl, type AssignAnswer } from './soloEntry';
 
 /**
  * One link for both solo conditions (IH, IL). It checks the Connect ID with the receiver, which refuses
  * an ID that was already used and picks the group with fewer completed participants, then opens that
- * group's page with the Connect ID filled in.
+ * group's page with the Connect ID filled in. The person always types the ID (twice); an ID in the link
+ * is not used.
  */
 
 const root = document.querySelector<HTMLElement>('#app');
@@ -64,35 +65,43 @@ async function boot(): Promise<void> {
     message('Something went wrong', 'The study is not set up yet. Please try again later.');
     return;
   }
-  const fromLink = connectIdFromLink(href);
-  if (fromLink) void start(endpoint, fromLink);
-  else askForId(endpoint);
+  askForId(endpoint);
 }
 
-function askForId(endpoint: string, hint = ''): void {
+function askForId(endpoint: string): void {
   card(`<h1>Welcome</h1>
     <p>Please enter your CloudResearch Connect ID to start the study.</p>
-    <form class="entry-form" data-entry-form>
+    <form class="entry-form" data-entry-form novalidate>
       <label for="entry-id">Your Connect ID</label>
       <input id="entry-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Connect ID">
-      <p class="join-hint" data-entry-hint ${hint ? '' : 'hidden'}>${esc(hint)}</p>
+      <label for="entry-id-again">Type your Connect ID again</label>
+      <input id="entry-id-again" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Connect ID">
+      <p class="join-hint" data-entry-hint hidden></p>
       <div class="row"><button type="submit" class="primary">Continue</button></div>
     </form>`);
   const form = root?.querySelector<HTMLFormElement>('[data-entry-form]');
-  const input = root?.querySelector<HTMLInputElement>('#entry-id');
-  input?.focus();
+  const first = root?.querySelector<HTMLInputElement>('#entry-id');
+  const again = root?.querySelector<HTMLInputElement>('#entry-id-again');
+  first?.focus();
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
-    const value = cleanConnectId(input?.value ?? '');
-    if (!value) {
+    const check = checkTypedIds(first?.value ?? '', again?.value ?? '');
+    if (!check.ok) {
       const note = root?.querySelector<HTMLElement>('[data-entry-hint]');
-      if (note) { note.hidden = false; note.textContent = 'Please enter your Connect ID.'; }
-      input?.focus();
+      if (note) { note.hidden = false; note.textContent = ID_PROBLEM[check.problem]; }
+      (check.problem === 'mismatch' || check.problem === 'empty_again' ? again : first)?.focus();
       return;
     }
-    void start(endpoint, value);
+    void start(endpoint, check.id);
   });
 }
+
+const ID_PROBLEM = {
+  empty: 'Please enter your Connect ID.',
+  empty_again: 'Please type your Connect ID again in the second box.',
+  invalid: 'A Connect ID has no spaces and none of these characters: { } % < >',
+  mismatch: 'The two Connect IDs do not match. Please check and type them again.',
+} as const;
 
 async function start(endpoint: string, connectId: string): Promise<void> {
   // A reload of this page after a place was given goes straight to the same page.
