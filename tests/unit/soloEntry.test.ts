@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { askAssign, checkTypedId, cleanConnectId, connectIdFromLink, parseAssign, studyPageUrl } from '../../src/entry/soloEntry';
+import { askAssign, askRoomGroup, checkTypedId, cleanConnectId, cleanRoom, connectIdFromLink, parseAssign, studyPageUrl } from '../../src/entry/soloEntry';
 
 const ENTRY = 'https://xenia-huang.github.io/study4-ar-tryon/solo.html';
 
@@ -53,6 +53,51 @@ describe('solo entry link: page side', () => {
     const q = new URL(asked).searchParams;
     expect(q.get('action')).toBe('assign');
     expect(q.get('id')).toBe('ID 7');
+  });
+});
+
+describe('duo entry link: page side', () => {
+  const DUO = 'https://xenia-huang.github.io/study4-ar-tryon/duo.html';
+  it('needs a room with a duo answer, and only takes JH-EN or JL', () => {
+    expect(parseAssign({ ok: true, result: 'assigned', cond: 'JL', room: 'ab12cd' }, 'duo')).toEqual({ kind: 'go', cond: 'JL', room: 'ab12cd' });
+    expect(parseAssign({ ok: true, result: 'again', cond: 'JH-EN', room: 'ab12cd' }, 'duo')).toEqual({ kind: 'go', cond: 'JH-EN', room: 'ab12cd' });
+    expect(parseAssign({ ok: true, result: 'assigned', cond: 'JL' }, 'duo').kind).toBe('error');
+    expect(parseAssign({ ok: true, result: 'assigned', cond: 'IH', room: 'ab12cd' }, 'duo').kind).toBe('error');
+    expect(parseAssign({ ok: true, result: 'assigned', cond: 'JH', room: 'ab12cd' }, 'duo').kind).toBe('error');
+    expect(parseAssign({ ok: true, result: 'used' }, 'duo')).toEqual({ kind: 'used' });
+  });
+
+  it('opens the host page in the room, with the partner link on', () => {
+    const url = new URL(studyPageUrl(`${DUO}?k=58xq&participantId=ID9&room=zzzz&seat=b&cond=IH`, 'JH-EN', 'ID9', 'ab12cd'));
+    expect(url.pathname).toBe('/study4-ar-tryon/');
+    expect(url.searchParams.get('cond')).toBe('JH-EN');
+    expect(url.searchParams.get('room')).toBe('ab12cd');
+    expect(url.searchParams.get('partner')).toBe('live');
+    expect(url.searchParams.get('seat')).toBeNull();
+    expect(url.searchParams.get('k')).toBe('58xq');
+  });
+
+  it('cleans room codes', () => {
+    expect(cleanRoom(' AB12cd ')).toBe('ab12cd');
+    expect(cleanRoom('ab')).toBe('');
+    expect(cleanRoom('ab-12')).toBe('');
+  });
+
+  it('asks kind=duo, and looks up a typed room\'s group', async () => {
+    const asked: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      asked.push(url);
+      const q = new URL(url).searchParams;
+      if (q.get('action') === 'room') return new Response(JSON.stringify({ ok: true, cond: q.get('room') === 'ab12cd' ? 'JL' : '' }));
+      return new Response(JSON.stringify({ ok: true, result: 'assigned', cond: 'JL', room: 'ab12cd' }));
+    }) as unknown as typeof fetch;
+    const ep = 'https://script.google.com/macros/s/x/exec';
+    expect(await askAssign(ep, 'ID7', fetchImpl, 40000, 'duo')).toEqual({ kind: 'go', cond: 'JL', room: 'ab12cd' });
+    expect(new URL(asked[0]).searchParams.get('kind')).toBe('duo');
+    expect(await askRoomGroup(ep, 'AB12CD', fetchImpl)).toBe('JL');
+    expect(await askRoomGroup(ep, 'other1', fetchImpl)).toBe('');
+    const broken = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+    expect(await askRoomGroup(ep, 'ab12cd', broken)).toBe('');
   });
 });
 

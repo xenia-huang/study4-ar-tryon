@@ -102,6 +102,7 @@ export default defineConfig(({ command }) => ({
         main: resolve(root, 'index.html'),
         debug: resolve(root, 'debug.html'),
         solo: resolve(root, 'solo.html'),
+        duo: resolve(root, 'duo.html'),
       },
     },
   },

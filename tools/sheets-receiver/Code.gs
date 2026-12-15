@@ -9,9 +9,10 @@
  * CF_TURN_KEY_ID and CF_TURN_API_TOKEN (from Cloudflare → Realtime → TURN Server → the TURN key).
  * The site then calls this URL with ?action=turn and gets short-lived relay credentials.
  *
- * One link for both solo conditions: solo.html calls this URL with ?action=assign&id=<Connect ID>.
- * It refuses an ID already seen (in the IH/IL sheets or the assignment log), else sends the person to
- * the solo group with fewer completed participants (random on a tie) and writes a row in ENTRY_BOOK.
+ * Shared links: solo.html calls this URL with ?action=assign&id=<Connect ID> (IH or IL), duo.html with
+ * &kind=duo (JH-EN or JL, plus a room code). It refuses an ID already seen (in that kind's sheets or its
+ * assignment log), else sends the person to the group with fewer completed participants (random on a tie)
+ * and writes a row in ENTRY_BOOK. ?action=room&room=<code> gives the group of a room the duo link handed out.
  * It has its own deployment ("Study 4 solo entry", soloEntryEndpoint in config/session.json), so the
  * receiver deployment the study pages post to keeps its version.
  */
@@ -32,17 +33,28 @@ var TURN_CACHE_SECONDS = 21600; // reuse one set for 6 h (the cache maximum), we
 
 // Solo entry link (solo.html): assignment log, groups and target.
 var ENTRY_BOOK = '1XSr0dUFWlTTKJExpqg48vxmj1uai0z6VJM7kPsHb6og'; // "Study 4 單人入口分配紀錄"
-var ENTRY_TAB = '分配紀錄';
-var ENTRY_GROUPS = ['IH', 'IL'];
-var ENTRY_TARGET = 100; // completed participants per group; a group stops taking people at this number
 var ENTRY_PENDING_MINUTES = 60; // someone sent less than this long ago, not finished yet, still counts as on the way
-var ENTRY_AGAIN_MINUTES = 10; // the same ID back this soon, with no row yet in IH/IL (reload, double click): same group again
+var ENTRY_AGAIN_MINUTES = 10; // the same ID back this soon, with no row yet in the group sheets (reload, double click): same group again
+// The two shared links. solo.html: one person, IH or IL. duo.html: the person from CloudResearch, who then
+// brings a friend into a room; JH-EN or JL, the room code is chosen here so the friend lands in the same group.
+var ENTRIES = {
+  solo: { tab: '分配紀錄', groups: ['IH', 'IL'], target: 100 }, // completed participants per group
+  duo: { tab: '雙人分配紀錄', groups: ['JH-EN', 'JL'], target: 50 } // completed CloudResearch participants (pairs) per group
+};
+var ROOM_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 function doGet(e) {
   var action = e && e.parameter ? String(e.parameter.action || '') : '';
   if (action === 'assign') {
     try {
-      return reply(assignSolo(e.parameter.id));
+      return reply(assignEntry(e.parameter.id, e.parameter.kind === 'duo' ? 'duo' : 'solo'));
+    } catch (err) {
+      return reply({ ok: false, error: String(err).slice(0, 200) });
+    }
+  }
+  if (action === 'room') {
+    try {
+      return reply(roomGroup(e.parameter.room));
     } catch (err) {
       return reply({ ok: false, error: String(err).slice(0, 200) });
     }
@@ -89,38 +101,78 @@ function testTurn() {
 }
 
 /**
- * Solo entry: check the Connect ID, pick IH or IL, log it. Only the assignment log is read and written
- * under the script lock, so people who arrive at once are handled one after the other and each sees the
- * ones before; the IH/IL sheets (completed rows and used IDs) are read before the lock, so the queue moves fast.
+ * Shared link (solo or duo): check the Connect ID, pick the group, log it. Only the assignment log is read and
+ * written under the script lock, so people who arrive at once are handled one after the other and each sees the
+ * ones before; the group sheets (completed rows and used IDs) are read before the lock, so the queue moves fast.
+ * duo also hands out the room code (kept in the log's last column), and the same code again on a repeat.
  */
-function assignSolo(rawId) {
+function assignEntry(rawId, kind) {
+  var entry = ENTRIES[kind];
   var id = String(rawId || '').trim();
   if (!id || id.length > 64) return { ok: false, error: 'missing id' };
   var groups = {};
-  ENTRY_GROUPS.forEach(function (g) { groups[g] = readGroup(SHEETS[g]); });
+  entry.groups.forEach(function (g) { groups[g] = readGroup(SHEETS[g]); });
+  var width = 4 + entry.groups.length * 2 + 1;
   var lock = LockService.getScriptLock();
   lock.waitLock(28000);
   try {
-    var log = SpreadsheetApp.openById(ENTRY_BOOK).getSheetByName(ENTRY_TAB);
+    var log = SpreadsheetApp.openById(ENTRY_BOOK).getSheetByName(entry.tab);
     var lastRow = log.getLastRow();
-    var past = lastRow >= FIRST_DATA_ROW
-      ? log.getRange(FIRST_DATA_ROW, 1, lastRow - FIRST_DATA_ROW + 1, 4).getValues().map(function (r) {
-        return { at: r[0] instanceof Date ? r[0].getTime() : new Date(String(r[0]).replace(' ', 'T') + '+08:00').getTime(), id: String(r[1]), result: String(r[2]), cond: String(r[3]) };
-      })
-      : [];
+    var rows = lastRow >= FIRST_DATA_ROW ? log.getRange(FIRST_DATA_ROW, 1, lastRow - FIRST_DATA_ROW + 1, width).getValues() : [];
+    var past = rows.map(function (r) {
+      return { at: r[0] instanceof Date ? r[0].getTime() : new Date(String(r[0]).replace(' ', 'T') + '+08:00').getTime(), id: String(r[1]), result: String(r[2]), cond: String(r[3]), room: String(r[width - 1] || '') };
+    });
     var out = decideSolo({
-      id: id, now: Date.now(), groups: groups, log: past, order: ENTRY_GROUPS,
-      target: ENTRY_TARGET, pendingMs: ENTRY_PENDING_MINUTES * 60000, againMs: ENTRY_AGAIN_MINUTES * 60000
+      id: id, now: Date.now(), groups: groups, log: past, order: entry.groups,
+      target: entry.target, pendingMs: ENTRY_PENDING_MINUTES * 60000, againMs: ENTRY_AGAIN_MINUTES * 60000
     }, Math.random);
+    var room = '';
+    if (kind === 'duo' && out.cond) {
+      var key = id.toLowerCase();
+      if (out.result === 'again') {
+        for (var i = 0; i < past.length && !room; i++) if (past[i].id.trim().toLowerCase() === key && past[i].room) room = past[i].room;
+      }
+      if (!room) room = newRoom(past);
+    }
     // The apostrophe keeps an ID like 00123 as text.
     var row = [taipeiNow(), "'" + id, out.result, out.cond || ''];
-    ENTRY_GROUPS.forEach(function (g) { row.push(out.counts[g].done, out.counts[g].pending); });
+    entry.groups.forEach(function (g) { row.push(out.counts[g].done, out.counts[g].pending); });
+    if (kind === 'duo') row.push(room);
     log.appendRow(row);
     SpreadsheetApp.flush();
-    return out.cond ? { ok: true, result: out.result, cond: out.cond } : { ok: true, result: out.result };
+    if (!out.cond) return { ok: true, result: out.result };
+    return room ? { ok: true, result: out.result, cond: out.cond, room: room } : { ok: true, result: out.result, cond: out.cond };
   } finally {
     lock.releaseLock();
   }
+}
+
+/** A six-character room code not already in the duo log. */
+function newRoom(past) {
+  var used = {};
+  past.forEach(function (r) { if (r.room) used[r.room] = true; });
+  for (var tries = 0; tries < 20; tries++) {
+    var code = '';
+    for (var i = 0; i < 6; i++) code += ROOM_ALPHABET.charAt(Math.floor(Math.random() * ROOM_ALPHABET.length));
+    if (!used[code]) return code;
+  }
+  return code;
+}
+
+/** The group of a room the duo link handed out, so a friend who types the code joins the same group. */
+function roomGroup(rawRoom) {
+  var room = String(rawRoom || '').trim().toLowerCase();
+  if (!/^[a-z0-9]{4,12}$/.test(room)) return { ok: false, error: 'bad room' };
+  var entry = ENTRIES.duo;
+  var log = SpreadsheetApp.openById(ENTRY_BOOK).getSheetByName(entry.tab);
+  var lastRow = log.getLastRow();
+  if (lastRow < FIRST_DATA_ROW) return { ok: true, cond: '' };
+  var width = 4 + entry.groups.length * 2 + 1;
+  var rows = log.getRange(FIRST_DATA_ROW, 1, lastRow - FIRST_DATA_ROW + 1, width).getValues();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i][width - 1]).toLowerCase() === room && entry.groups.indexOf(String(rows[i][3])) >= 0) return { ok: true, cond: String(rows[i][3]) };
+  }
+  return { ok: true, cond: '' };
 }
 
 /** Connect IDs on any row, and on rows with status complete, of one condition's sheet (lower case). */
