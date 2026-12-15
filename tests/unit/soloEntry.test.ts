@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { askAssign, askRoomGroup, checkTypedId, cleanConnectId, cleanRoom, connectIdFromLink, parseAssign, studyPageUrl } from '../../src/entry/soloEntry';
+import { askAssign, askRoomGroup, checkTypedId, cleanConnectId, cleanRoom, connectIdFromLink, parseAssign, prolificIdFromLink, studyPageUrl } from '../../src/entry/soloEntry';
 
 const ENTRY = 'https://xenia-huang.github.io/study4-ar-tryon/solo.html';
 
@@ -18,6 +18,11 @@ describe('solo entry link: page side', () => {
     expect(checkTypedId(pid)).toEqual({ ok: true, id: pid });
     expect(connectIdFromLink(`${ENTRY}?k=abc&PROLIFIC_PID=${pid}&STUDY_ID=s1&SESSION_ID=x1`)).toBe(pid);
     expect(connectIdFromLink(`${ENTRY}?k=abc&PROLIFIC_PID=%7B%7B%25PROLIFIC_PID%25%7D%7D`)).toBe('');
+  });
+  it('fills the start page box only from PROLIFIC_PID', () => {
+    expect(prolificIdFromLink(`${ENTRY}?k=abc&PROLIFIC_PID=%205a9d64f5f6dfdd0001eaa73d%20`)).toBe('5a9d64f5f6dfdd0001eaa73d');
+    expect(prolificIdFromLink(`${ENTRY}?k=abc&participantId=OLD1`)).toBe('');
+    expect(prolificIdFromLink(`${ENTRY}?k=abc&PROLIFIC_PID={{%PROLIFIC_PID%}}`)).toBe('');
   });
   it('does not pass Prolific parameters on to the study page', () => {
     const url = new URL(studyPageUrl(`${ENTRY}?k=58xq&PROLIFIC_PID=P1&STUDY_ID=S1&SESSION_ID=X1`, 'IH', 'P1'));
