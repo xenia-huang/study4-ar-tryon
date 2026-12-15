@@ -103,7 +103,7 @@ function startPage(endpoint: string): void {
     : copy.consentLead || 'This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.';
   const steps = copy.consentSteps ?? [];
   const friend = duo
-    ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend opens it and enters their own Connect ID.</p>'
+    ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend does not need a CloudResearch account. The link already includes your Connect ID, so your friend only needs to open it.</p>'
     : '';
   if (!root) return;
   root.innerHTML = `<div class="entry-page"><section class="card consent wide">

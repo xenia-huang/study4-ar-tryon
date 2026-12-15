@@ -131,6 +131,13 @@ describe('survey url', () => {
     expect(share.searchParams.get('partner')).toBe('live');
     expect(share.searchParams.get('seat')).toBeNull();
     expect(share.searchParams.get('return')).toBe('https://s.example/x');
+    expect(share.searchParams.get('hostid')).toBeNull();
+    // From the duo link: the host's Connect ID goes along as hostid, never as participantId.
+    const duo = new URL(partnerShareLink('https://study.example/?k=x&cond=JL&entry=1&participantId=HOSTID1&go=camera', 'ab12cd'));
+    expect(duo.searchParams.get('hostid')).toBe('HOSTID1');
+    expect(duo.searchParams.get('participantId')).toBeNull();
+    expect(duo.searchParams.get('go')).toBeNull();
+    expect(duo.searchParams.get('entry')).toBe('1');
     expect(newParticipantCode()).toMatch(/^S4[A-HJ-NP-Z2-9]{8}$/);
   });
 
@@ -774,6 +781,18 @@ describe('Google Form pre-filled participant code', () => {
     const jh = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=PID&entry.222=COND', { ...summary, psc: 1, cond: 'JH' } as never).url;
     expect(new URL(jh).searchParams.get('entry.222')).toBe('JH');
   });
+  it('adds -H or -G for a two-person room and fills the Connect ID for the invited friend only', () => {
+    const link = 'https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.333=COND-PID&entry.444=GUEST-CONNECTID';
+    const guest = new URL(buildHandoffUrl(link, { ...summary, connectid: 'HOSTID1', pair: 'G' } as never).url).searchParams;
+    expect(guest.get('entry.333')).toBe('JL-P-7KQ2-G');
+    expect(guest.get('entry.444')).toBe('HOSTID1');
+    const host = new URL(buildHandoffUrl(link, { ...summary, connectid: 'HOSTID1', pair: 'H' } as never).url).searchParams;
+    expect(host.get('entry.333')).toBe('JL-P-7KQ2-H');
+    expect(host.has('entry.444')).toBe(false);
+    const solo = new URL(buildHandoffUrl(link, { ...summary, mode: 1, connectid: 'SOLO1' } as never).url).searchParams;
+    expect(solo.get('entry.333')).toBe('IL-P-7KQ2');
+    expect(solo.has('entry.444')).toBe(false);
+  });
   it('accepts {pid} written in the link', () => {
     const url = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=%7Bpid%7D', summary as never).url;
     expect(new URL(url).searchParams.get('entry.111')).toBe('P-7KQ2');
@@ -785,7 +804,9 @@ describe('survey links per site', () => {
   const english = 'https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform';
 
   it('the four English sites open the English questionnaire, the bilingual joint site keeps its own', () => {
-    for (const code of ['IH', 'IL', 'JH-EN', 'JL']) expect(session.surveyUrl[code]).toBe(`${english}?usp=pp_url&entry.1530557777=COND-PID`);
+    for (const code of ['IH', 'IL']) expect(session.surveyUrl[code]).toBe(`${english}?usp=pp_url&entry.1530557777=COND-PID`);
+    // Two-person English sites: the invited friend also gets the host's Connect ID in Q3.
+    for (const code of ['JH-EN', 'JL']) expect(session.surveyUrl[code]).toBe(`${english}?usp=pp_url&entry.1530557777=COND-PID&entry.114413608=GUEST-CONNECTID`);
     expect(session.surveyUrl.JH).toContain('1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw');
     expect(session.surveyUrl.JH).toContain('entry.114413608=PID');
   });

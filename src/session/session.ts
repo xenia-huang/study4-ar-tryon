@@ -633,7 +633,7 @@ export class Session {
         </div>
         <div class="consent-side">
           ${this.connectIdBox()}
-          ${this.inbound.entry ? this.friendNote() : ''}
+          ${this.invitedFriend() ? this.friendNote() : ''}
           ${this.inbound.entry ? '' : this.liveBanner()}
           ${this.inbound.entry ? '' : this.joinRoomBox()}
           ${sim}
@@ -645,9 +645,10 @@ export class Session {
   }
 
   private connectIdBox(): string {
+    const label = this.invitedFriend() ? "Your friend's Connect ID" : 'Your Connect ID';
     return `<div class="connect-id">
-      <label for="connect-id">${esc(bi('Your Connect ID'))}</label>
-      <input id="connect-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" value="${esc(this.connectId)}" placeholder="Connect ID">
+      <label for="connect-id">${esc(bi(label))}</label>
+      <input id="connect-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" value="${esc(this.connectId || this.invitedHostId())}" placeholder="Connect ID">
       <p class="join-hint" data-connect-hint hidden></p>
     </div>`;
   }
@@ -660,7 +661,7 @@ export class Session {
     const value = input.value.trim();
     if (!value) {
       const hint = this.q('[data-connect-hint]');
-      if (hint) { hint.hidden = false; setText(hint, bi('Please enter your Connect ID first.')); }
+      if (hint) { hint.hidden = false; setText(hint, bi(this.invitedFriend() ? "Please enter your friend's Connect ID first." : 'Please enter your Connect ID first.')); }
       input.focus();
       return false;
     }
@@ -871,10 +872,47 @@ export class Session {
     else this.renderTutorial();
   }
 
+  /**
+   * The friend who opened a room link from the shared duo link (duo.html). The friend has no Connect ID of
+   * their own and types the host's. The host's own page carries the Connect ID in the link; the friend's does not.
+   */
+  private invitedFriend(): boolean {
+    if (!this.inbound.entry || this.plan.participation !== 'joint' || !this.liveCopy) return false;
+    try {
+      const q = new URLSearchParams(location.search);
+      return !(q.get('participantId') || q.get('connectid') || q.get('workerId'));
+    } catch {
+      return true;
+    }
+  }
+
+  /** The host's Connect ID that came with the friend's room link (hostid), for the friend's box. */
+  private invitedHostId(): string {
+    if (!this.invitedFriend()) return '';
+    try {
+      const id = (new URLSearchParams(location.search).get('hostid') ?? '').trim();
+      return id && !/^\{.*\}$|%|\s/.test(id) ? id.slice(0, 64) : '';
+    } catch {
+      return '';
+    }
+  }
+
+  /** H for the host, G for the invited friend (two-person rooms); nothing for one person. */
+  private pairRole(): 'H' | 'G' | undefined {
+    if (this.plan.participation !== 'joint') return undefined;
+    if (this.invitedFriend()) return 'G';
+    if (this.inbound.entry) return 'H';
+    const seat = this.liveRole ?? this.link?.currentRole ?? null;
+    return seat === 'guest' ? 'G' : seat === 'host' ? 'H' : undefined;
+  }
+
   /** Start page only: who the friend is and how they join. */
   private friendNote(): string {
     if (this.plan.participation !== 'joint' || !this.liveCopy) return '';
-    return `<p class="note">${esc(bi('Your friend invited you to this room. Enter your own Connect ID, then allow the camera.'))}</p>`;
+    const text = this.invitedHostId()
+      ? "Your friend invited you to this room. You do not need a CloudResearch account. Your friend's Connect ID is already filled in below, so just allow the camera."
+      : 'Your friend invited you to this room. You do not need a CloudResearch account. Enter the Connect ID of the friend who invited you (ask them for it), then allow the camera.';
+    return `<p class="note">${esc(bi(text))}</p>`;
   }
 
   /** The camera worked, but no steady face was seen in time. */
@@ -2470,6 +2508,7 @@ export class Session {
       room: this.inbound.room ?? undefined,
       seat: this.liveRole ?? this.link?.currentRole ?? undefined,
       partnerpid: this.partnerPid ?? undefined,
+      pair: this.pairRole(),
       buy: this.cartResult ? (this.cartResult.decision === 'buy' ? 1 : 0) : undefined,
       buyqty: this.cartResult?.decision === 'buy' ? this.cartResult.totals.units : 0,
       buyval: this.cartResult?.decision === 'buy' ? this.cartResult.totals.value : 0,
@@ -2479,6 +2518,13 @@ export class Session {
 
   /** How participants get paid: the completion code comes at the end of the survey. The participant code is not shown. */
   private payNotice(): string {
+    // The invited friend is not paid through CloudResearch: they only need to finish the survey.
+    if (this.pairRole() === 'G' && this.invitedFriend()) {
+      return `<div class="pay-notice" data-pay-notice>
+      <p class="pay-heading">${esc(bi('Please complete the survey below.'))}</p>
+      <p>${esc(bi('Your friend can receive the bonus for your participation only after you submit it.'))}</p>
+    </div>`;
+    }
     return `<div class="pay-notice" data-pay-notice>
       <p class="pay-heading">${esc(bi('Important: How to get paid'))}</p>
       <p>${esc(bi('You must complete and submit the survey to receive your completion code. Paste that code back into CloudResearch so we can approve your payment. If you do not paste the completion code, or paste it incorrectly, you will not be paid.'))}</p>

@@ -107,6 +107,11 @@ export interface SummaryParams {
   room?: string;
   seat?: 'host' | 'guest';
   partnerpid?: string;
+  /**
+   * Two-person rooms from the shared duo link: H for the person from CloudResearch (host), G for the friend they
+   * invited (guest). Added to the Session reference (e.g. JL-P-7KQ2-G); not a Sheet column.
+   */
+  pair?: 'H' | 'G';
   /** Cart page: 1 bought, 0 bought nothing; missing if the cart page was not reached. */
   buy?: 0 | 1;
   buyqty?: number;
@@ -164,6 +169,8 @@ const COND_SLOT = /^\{?cond\}?$/i;
 const CONNECT_SLOT = /^\{?connect_?id\}?$/i;
 /** COND-PID in one answer: the group and the participant code together (e.g. IH-P-7KQ2). */
 const COND_PID_SLOT = /^\{?cond\}?-\{?pid\}?$/i;
+/** The Connect ID for the invited friend only (they enter the host's); left out for everyone else. */
+const GUEST_CONNECT_SLOT = /^\{?guest[-_]?connect_?id\}?$/i;
 
 /** True for a Google Forms link (docs.google.com/forms or forms.gle). */
 export function isGoogleForm(href: string): boolean {
@@ -178,13 +185,17 @@ export function isGoogleForm(href: string): boolean {
 /**
  * Puts the participant code into a pre-filled survey link: every query value written as PID or {pid}
  * (for a Google Form, the answer typed in "Get pre-filled link") becomes the code, COND or {cond} the condition,
- * and COND-PID both, as group then code.
+ * and COND-PID both, as group then code (then -H or -G in a two-person room from the duo link).
+ * GUEST-CONNECTID becomes the Connect ID for the invited friend (pair G) and is left out for everyone else.
  */
-export function fillSurveySlots(href: string, pid: string, cond?: string, connectId?: string): string {
+export function fillSurveySlots(href: string, pid: string, cond?: string, connectId?: string, pair?: 'H' | 'G'): string {
   const url = new URL(href);
   for (const [key, value] of [...url.searchParams.entries()]) {
-    if (PID_SLOT.test(value.trim())) url.searchParams.set(key, pid);
-    else if (cond && COND_PID_SLOT.test(value.trim())) url.searchParams.set(key, `${cond}-${pid}`);
+    if (GUEST_CONNECT_SLOT.test(value.trim())) {
+      if (pair === 'G' && connectId) url.searchParams.set(key, connectId);
+      else url.searchParams.delete(key);
+    } else if (PID_SLOT.test(value.trim())) url.searchParams.set(key, pid);
+    else if (cond && COND_PID_SLOT.test(value.trim())) url.searchParams.set(key, `${cond}-${pid}${pair ? `-${pair}` : ''}`);
     else if (cond && COND_SLOT.test(value.trim())) url.searchParams.set(key, cond);
     else if (connectId && CONNECT_SLOT.test(value.trim())) url.searchParams.set(key, connectId);
   }
@@ -195,7 +206,7 @@ export function fillSurveySlots(href: string, pid: string, cond?: string, connec
 export function buildHandoffUrl(returnUrl: string, summary: SummaryParams): { url: string } {
   // The English joint site keeps its own code in the survey (JH-EN), so its answers are not mixed with JH.
   const cond = summary.cond === 'JH-EN' ? 'JH-EN' : `${summary.mode === 1 ? 'I' : 'J'}${summary.psc === 1 ? 'H' : 'L'}`;
-  const filled = fillSurveySlots(returnUrl, summary.pid, cond, summary.connectid);
+  const filled = fillSurveySlots(returnUrl, summary.pid, cond, summary.connectid, summary.pair);
   // Google Forms ignore extra fields, so only the pre-filled answers go along (a shorter, cleaner link).
   if (isGoogleForm(filled)) return { url: filled };
   return { url: mergeReturnUrl(filled, summarySearchParams(summary)) };
@@ -213,14 +224,18 @@ export function postMessageTarget(returnUrl: string | null): string {
 /**
  * Link the first participant sends to their partner: same condition, room and return URL,
  * no participant id (the partner gets a code of their own when the page opens), and no fixed seat.
+ * The host's Connect ID goes along as hostid: on the shared duo link the friend has no Connect ID and uses the host's.
  */
 export function partnerShareLink(href: string, room: string): string {
   const url = new URL(href);
+  const q = url.searchParams;
+  const hostId = (q.get('participantId') || q.get('connectid') || q.get('workerId') || q.get('hostid') || '').trim();
   url.searchParams.set('room', room);
   url.searchParams.set('partner', 'live');
   url.searchParams.delete('seat');
   url.searchParams.delete('pid');
-  // The friend types their own Connect ID, so the host's never travels with the link.
-  for (const name of ['participantId', 'connectid', 'workerId', 'go']) url.searchParams.delete(name);
+  // The friend's page must not look like the host's own page, so the ID travels as hostid, not participantId.
+  for (const name of ['participantId', 'connectid', 'workerId', 'go', 'hostid']) url.searchParams.delete(name);
+  if (hostId && !/^\{.*\}$|%|\s/.test(hostId)) url.searchParams.set('hostid', hostId.slice(0, 64));
   return url.toString();
 }
