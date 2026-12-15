@@ -91,7 +91,7 @@ export interface PscParams {
 
 export interface PscConfig {
   lowProfile: PscProfileId;
-  /** Low-PSC profile for JL. 'A' until the joint low-PSC version is built. Defaults to lowProfile. */
+  /** Variant profile for JL. 'A' until the joint variant is built. Defaults to lowProfile. */
   lowProfileJoint?: PscProfileId;
   minFaceConfidence: number;
   trackingLostGraceMs: number;
@@ -316,7 +316,7 @@ export interface Inbound {
 export interface ConditionPlan {
   code: string;
   participation: Participation;
-  /** Profile id this condition would use once low PSC is implemented. */
+  /** Profile id this condition would use once the variant is implemented. */
   assignedProfile: PscProfileId;
   runnable: boolean;
   /** When set, the session must stop before the store. */

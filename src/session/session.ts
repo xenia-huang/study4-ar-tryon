@@ -83,7 +83,7 @@ export class Session {
   private link: LiveLink | null = null;
   /** When each shared effect was last scheduled (Date.now()), so the copy from the partner is not played twice. */
   private sharedEffectAt = new Map<string, number>();
-  /** Guest in a low-PSC room: when the host's decision for a shared effect last arrived. */
+  /** Guest in a variant room: when the host's decision for a shared effect last arrived. */
   private hostEffectSeen = 0;
   private micOn = true;
   /** Playback has been started from a click (Enter the store, or Back to the store). */
@@ -2595,7 +2595,7 @@ export class Session {
   private sendEmoji(code: string | undefined): void {
     if (!code || (this.phase !== 'store' && this.phase !== 'tutorial') || this.plan.participation === 'individual') return;
     if (this.phase === 'store' && this.viewportBlocked) return;
-    // Low PSC: the emoji shows (here and on the partner's screen) only after the same response delay as everything else.
+    // Variant: the emoji shows (here and on the partner's screen) only after the same response delay as everything else.
     const delay = this.phase === 'store' && this.pscActive ? this.resolved.params.responseDelayMs || 0 : 0;
     if (delay > 0) this.log.push(performance.now(), { type: 'emoji_pressed', actor: 'participant', code, delayMs: delay });
     const send = () => {
@@ -3075,7 +3075,7 @@ export class Session {
     const label = name === 'spotlight' ? 'Spotlight' : name === 'window_display' ? 'Window display' : 'Light show';
     if (this.phase === 'store') {
       if (this.link && source === 'joint') {
-        // Low PSC in a live room: the host decides the outcome and sends it, so both screens match.
+        // Variant in a live room: the host decides the outcome and sends it, so both screens match.
         if (this.pscActive && !this.decidesSharedEffects) {
           this.awaitHostEffect(name);
           return;
@@ -3359,7 +3359,7 @@ export class Session {
     this.publishLook();
   }
 
-  /** Low PSC: in the store, every visible response waits the condition's delay. */
+  /** Variant: in the store, every visible response waits the condition's delay. */
   private wearCarried(itemId: string): void {
     const point = this.handPoint ?? { x: 0.5, y: 0.45 };
     if (this.phase === 'store') {
@@ -3398,13 +3398,13 @@ export class Session {
     this.applyEffectInput({ type: 'gesture', gesture, actor: 'partner' }, now);
   }
 
-  /** True when this session's PSC profile changes anything (low PSC). */
+  /** True when this session's PSC profile changes anything (variant). */
   private get pscActive(): boolean {
     const p = this.resolved.params;
     return (p.responseDelayMs || 0) > 0 || (p.locationJitterPx || 0) > 0 || p.consistency < 1;
   }
 
-  /** Decide a shared effect (with low PSC if assigned), tell the partner, and schedule it here. */
+  /** Decide a shared effect (with the variant if assigned), tell the partner, and schedule it here. */
   private fireSharedEffect(name: EffectName): void {
     if (!this.link) return;
     // Start a moment from now on this computer's clock; the partner gets "in N ms", not a clock time.
@@ -3420,7 +3420,7 @@ export class Session {
         lightingLabels: this.config.session.lighting.map((light) => light.label),
       });
       this.actionCount += 1;
-      // Shared effects always play the one both people chose; low PSC keeps only the delay and the position offset here.
+      // Shared effects always play the one both people chose; variant keeps only the delay and the position offset here.
       actual = name;
       const rect = this.canvas()?.getBoundingClientRect();
       psc = {
@@ -3438,13 +3438,13 @@ export class Session {
     this.beginSharedEffect(actual, playAt, 'joint', psc);
   }
 
-  /** One side decides shared low-PSC effects: the smaller participant code, or the host if codes are not known yet. */
+  /** One side decides shared variant effects: the smaller participant code, or the host if codes are not known yet. */
   private get decidesSharedEffects(): boolean {
     if (this.partnerPid && this.partnerPid !== this.pid) return this.pid < this.partnerPid;
     return this.liveRole !== 'guest';
   }
 
-  /** Guest in a low-PSC room waits for the host's decision; if none comes, it decides itself. */
+  /** Guest in a variant room waits for the host's decision; if none comes, it decides itself. */
   private awaitHostEffect(name: EffectName): void {
     // The decision can arrive just before or just after this side sees the match.
     const asked = performance.now();

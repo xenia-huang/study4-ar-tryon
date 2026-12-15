@@ -32,12 +32,12 @@ export interface ResolvedPsc {
 
 /**
  * Choose which PSC parameter block a condition points at.
- * Low-PSC profiles stay in config. This build still reports them as deferred.
+ * Variant profiles stay in config. This build still reports them as deferred.
  */
 export function resolveSessionPsc(plan: ConditionPlan, psc: PscConfig): ResolvedPsc {
   const assigned = plan.assignedProfile;
   const params = { ...psc.profiles[assigned] };
-  // Yoked replay is not built: those sessions run as high PSC.
+  // Yoked replay is not built: those sessions run as profile A.
   if (params.yokedReplay) {
     return { params: { ...psc.profiles.A }, appliedProfile: 'A', assignedProfile: assigned, deferred: true, implementation: 'high-baseline' };
   }
@@ -52,14 +52,14 @@ export function resolveSessionPsc(plan: ConditionPlan, psc: PscConfig): Resolved
 }
 
 /**
- * HIGH-PSC BASELINE HOOK.
+ * RESPONSE HOOK.
  *
- * This is the only function that should change when low PSC is added.
+ * This is the only function that should change when the variant is added.
  * It already receives delay, location jitter, consistency, and a seeded random
  * source. This build does not apply those numbers: every outcome is immediate,
  * placed on the gesture, and consistent with the mapping.
  *
- * To enable low PSC later, honor `ctx.params` here (wait `responseDelayMs`,
+ * To enable the variant later, honor `ctx.params` here (wait `responseDelayMs`,
  * offset cues by `locationJitterPx`, and on a failed consistency roll remap to
  * another legal outcome). Do not drop the visual event. Yoked replay (profile D)
  * is a separate path and is not implemented.

@@ -71,7 +71,7 @@ export interface SummaryParams {
   pid: string;
   /** 1 = individual, 2 = joint. */
   mode: 1 | 2;
-  /** 1 = high PSC, 0 = low PSC. */
+  /** 1 = standard, 0 = variant. */
   psc: 0 | 1;
   rid?: string;
   cond: string;

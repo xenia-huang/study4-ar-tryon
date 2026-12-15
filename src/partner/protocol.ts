@@ -6,7 +6,7 @@ export interface PartnerLook {
   colors: Record<string, number>;
 }
 
-/** Low-PSC outcome the host chose for a shared effect, so both screens show the same thing. */
+/** Variant outcome the host chose for a shared effect, so both screens show the same thing. */
 export interface SharedEffectPsc {
   intended: EffectName;
   delayMs: number;
