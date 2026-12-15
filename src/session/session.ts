@@ -12,6 +12,7 @@ import { buildSummary, Logger, type SummaryNumbers } from '../log/logger';
 import { createPartner, LivePartner, partnerActionTouchesStore, type PartnerAdapter } from '../partner/adapters';
 import { LevelMeter } from '../partner/levelMeter';
 import { LiveLink, type LiveStatus } from '../partner/liveLink';
+import { askRoomGroup, DUO_GROUPS } from '../entry/soloEntry';
 import { sanitizeRoom, type PartnerLook, type SharedEffectPsc } from '../partner/protocol';
 import { drawPartnerFeed } from '../partner/view';
 import { applyPsc, resolveSessionPsc, runAfterPscDelay, type ResolvedPsc } from '../psc/pipeline';
@@ -3858,6 +3859,19 @@ export class Session {
     url.searchParams.set('partner', 'live');
     url.searchParams.delete('seat');
     if (url.searchParams.get('audio') !== 'off') url.searchParams.set('audio', 'on');
+    void this.joinGroupOf(room, url);
+  }
+
+  /**
+   * A room made through the shared duo link (duo.html) belongs to one group. A friend who types its code here
+   * follows the host's group, so the pair is never split. Any other room, or no answer, leaves the link as is.
+   */
+  private async joinGroupOf(room: string, url: URL): Promise<void> {
+    const endpoint = (this.config.session.duoEntryEndpoint ?? '').trim();
+    if (endpoint && (DUO_GROUPS as readonly string[]).includes(this.plan.code)) {
+      const cond = await askRoomGroup(endpoint, room);
+      if (cond && cond !== this.plan.code) url.searchParams.set('cond', cond);
+    }
     window.location.replace(url.toString());
   }
 

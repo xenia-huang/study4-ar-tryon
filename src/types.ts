@@ -165,6 +165,8 @@ export interface SessionConfig {
   sheetsEndpoint?: string;
   /** Apps Script web app for the solo entry link (solo.html, ?action=assign). Falls back to sheetsEndpoint. */
   soloEntryEndpoint?: string;
+  /** Apps Script web app for the shared duo link (duo.html, ?action=assign&kind=duo and ?action=room). Empty = off. */
+  duoEntryEndpoint?: string;
   /** The Finish button appears after this long in the store; 0 = from the start. The store still ends at storeDurationMs. */
   minStoreMs?: number;
   /** SHA-256 of the study access key (the k= link parameter). Empty: no key needed. */
