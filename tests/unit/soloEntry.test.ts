@@ -1,21 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { askAssign, checkTypedIds, cleanConnectId, connectIdFromLink, parseAssign, studyPageUrl } from '../../src/entry/soloEntry';
+import { askAssign, checkTypedId, cleanConnectId, connectIdFromLink, parseAssign, studyPageUrl } from '../../src/entry/soloEntry';
 
 const ENTRY = 'https://xenia-huang.github.io/study4-ar-tryon/solo.html';
 
 describe('solo entry link: page side', () => {
-  it('takes a Connect ID typed twice: trimmed, case-insensitive match, empty or odd input refused', () => {
-    expect(checkTypedIds('  5F1a2b3c ', '5f1a2b3c')).toEqual({ ok: true, id: '5F1a2b3c' });
-    expect(checkTypedIds('   ', 'x')).toEqual({ ok: false, problem: 'empty' });
-    expect(checkTypedIds('5f1a', '')).toEqual({ ok: false, problem: 'empty_again' });
-    expect(checkTypedIds('5f1a', '5f1b')).toEqual({ ok: false, problem: 'mismatch' });
-    expect(checkTypedIds('5f 1a', '5f 1a')).toEqual({ ok: false, problem: 'invalid' });
-    expect(checkTypedIds('{%PARTICIPANT_ID%}', '{%PARTICIPANT_ID%}')).toEqual({ ok: false, problem: 'invalid' });
-    expect(checkTypedIds('a'.repeat(65), 'a'.repeat(65))).toEqual({ ok: false, problem: 'invalid' });
+  it('takes a typed Connect ID: trimmed, empty or odd input refused', () => {
+    expect(checkTypedId('  5F1a2b3c ')).toEqual({ ok: true, id: '5F1a2b3c' });
+    expect(checkTypedId('   ')).toEqual({ ok: false, problem: 'empty' });
+    expect(checkTypedId('5f 1a')).toEqual({ ok: false, problem: 'invalid' });
+    expect(checkTypedId('{%PARTICIPANT_ID%}')).toEqual({ ok: false, problem: 'invalid' });
+    expect(checkTypedId('a'.repeat(65))).toEqual({ ok: false, problem: 'invalid' });
   });
-
   it('reads the Connect ID that CloudResearch adds as participantId', () => {
     expect(connectIdFromLink(`${ENTRY}?k=abc&participantId=5f1a2b3c&assignmentId=x&projectId=y`)).toBe('5f1a2b3c');
     expect(connectIdFromLink(`${ENTRY}?k=abc&connectid=%20AB12%20`)).toBe('AB12');

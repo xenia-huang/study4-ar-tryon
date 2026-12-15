@@ -16,9 +16,8 @@ async function mockAssign(page: Page, answer: (id: string) => unknown): Promise<
   return asked;
 }
 
-async function typeId(page: Page, first: string, again = first): Promise<void> {
-  await page.locator('#entry-id').fill(first);
-  await page.locator('#entry-id-again').fill(again);
+async function typeId(page: Page, id: string): Promise<void> {
+  await page.locator('#entry-id').fill(id);
   await page.getByRole('button', { name: 'Continue' }).click();
 }
 
@@ -37,20 +36,17 @@ test('an ID in the link is not used: the person types it, and the typed ID goes 
   await expect(page.locator('#connect-id')).toHaveValue('CLAUDE_TEST_A1');
 });
 
-test('empty, mismatched or odd IDs are refused before anything is sent', async ({ page }) => {
+test('an empty or odd ID is refused before anything is sent, and there is one box', async ({ page }) => {
   const asked = await mockAssign(page, () => ({ ok: true, result: 'assigned', cond: 'IH' }));
   await page.goto(`/solo.html?k=${K}`);
+  await expect(page.locator('.entry-form input')).toHaveCount(1);
   const hint = page.locator('[data-entry-hint]');
-  await typeId(page, '', '');
+  await typeId(page, '   ');
   await expect(hint).toHaveText('Please enter your Connect ID.');
-  await typeId(page, 'CLAUDE_TEST_A2', '');
-  await expect(hint).toHaveText('Please type your Connect ID again in the second box.');
-  await typeId(page, 'CLAUDE_TEST_A2', 'CLAUDE_TEST_A3');
-  await expect(hint).toHaveText('The two Connect IDs do not match. Please check and type them again.');
-  await typeId(page, 'CLAUDE TEST', 'CLAUDE TEST');
+  await typeId(page, 'CLAUDE TEST');
   await expect(hint).toContainText('no spaces');
   expect(asked).toEqual([]);
-  await typeId(page, 'CLAUDE_TEST_A2', 'claude_test_a2');
+  await typeId(page, ' CLAUDE_TEST_A2 ');
   await page.waitForURL(/cond=IH/);
   expect(asked).toEqual(['CLAUDE_TEST_A2']);
 });
