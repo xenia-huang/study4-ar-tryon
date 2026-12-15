@@ -52,3 +52,13 @@ test('a duo link with no endpoint set says so and asks nothing', async ({ page }
   await page.goto(`/duo.html?k=${K}`);
   await expect(page.locator('h1')).toHaveText('Something went wrong');
 });
+
+test("the friend's room link asks for the inviting friend's Connect ID; the host's page does not", async ({ page }) => {
+  await page.route(/script\.google\.com\/macros\/s\/.*\/exec/, (route) => route.abort());
+  await page.goto(`/?k=${K}&cond=JL&room=ab12cd&partner=live&entry=1&sim=1`);
+  await expect(page.locator('label[for="connect-id"]')).toHaveText("Your friend's Connect ID");
+  await expect(page.locator('.consent-side')).toContainText('You do not need a CloudResearch account.');
+  await page.goto(`/?k=${K}&cond=JL&room=ab12cd&partner=live&entry=1&sim=1&participantId=CLAUDE_TEST_D2`);
+  await expect(page.locator('label[for="connect-id"]')).toHaveText('Your Connect ID');
+  await expect(page.locator('.consent-side')).not.toContainText('invited you');
+});

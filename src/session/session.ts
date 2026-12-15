@@ -633,7 +633,7 @@ export class Session {
         </div>
         <div class="consent-side">
           ${this.connectIdBox()}
-          ${this.inbound.entry ? this.friendNote() : ''}
+          ${this.invitedFriend() ? this.friendNote() : ''}
           ${this.inbound.entry ? '' : this.liveBanner()}
           ${this.inbound.entry ? '' : this.joinRoomBox()}
           ${sim}
@@ -645,8 +645,9 @@ export class Session {
   }
 
   private connectIdBox(): string {
+    const label = this.invitedFriend() ? "Your friend's Connect ID" : 'Your Connect ID';
     return `<div class="connect-id">
-      <label for="connect-id">${esc(bi('Your Connect ID'))}</label>
+      <label for="connect-id">${esc(bi(label))}</label>
       <input id="connect-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" value="${esc(this.connectId)}" placeholder="Connect ID">
       <p class="join-hint" data-connect-hint hidden></p>
     </div>`;
@@ -660,7 +661,7 @@ export class Session {
     const value = input.value.trim();
     if (!value) {
       const hint = this.q('[data-connect-hint]');
-      if (hint) { hint.hidden = false; setText(hint, bi('Please enter your Connect ID first.')); }
+      if (hint) { hint.hidden = false; setText(hint, bi(this.invitedFriend() ? "Please enter your friend's Connect ID first." : 'Please enter your Connect ID first.')); }
       input.focus();
       return false;
     }
@@ -871,10 +872,24 @@ export class Session {
     else this.renderTutorial();
   }
 
+  /**
+   * The friend who opened a room link from the shared duo link (duo.html). The friend has no Connect ID of
+   * their own and types the host's. The host's own page carries the Connect ID in the link; the friend's does not.
+   */
+  private invitedFriend(): boolean {
+    if (!this.inbound.entry || this.plan.participation !== 'joint' || !this.liveCopy) return false;
+    try {
+      const q = new URLSearchParams(location.search);
+      return !(q.get('participantId') || q.get('connectid') || q.get('workerId'));
+    } catch {
+      return true;
+    }
+  }
+
   /** Start page only: who the friend is and how they join. */
   private friendNote(): string {
     if (this.plan.participation !== 'joint' || !this.liveCopy) return '';
-    return `<p class="note">${esc(bi('Your friend invited you to this room. Enter your own Connect ID, then allow the camera.'))}</p>`;
+    return `<p class="note">${esc(bi('Your friend invited you to this room. You do not need a CloudResearch account. Enter the Connect ID of the friend who invited you (ask them for it), then allow the camera.'))}</p>`;
   }
 
   /** The camera worked, but no steady face was seen in time. */

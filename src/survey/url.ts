@@ -220,7 +220,7 @@ export function partnerShareLink(href: string, room: string): string {
   url.searchParams.set('partner', 'live');
   url.searchParams.delete('seat');
   url.searchParams.delete('pid');
-  // The friend types their own Connect ID, so the host's never travels with the link.
+  // The friend types the host's Connect ID themselves, so the link does not carry it.
   for (const name of ['participantId', 'connectid', 'workerId', 'go']) url.searchParams.delete(name);
   return url.toString();
 }
