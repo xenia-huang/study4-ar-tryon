@@ -21,7 +21,10 @@ async function page() {
 const shot = async (p, name) => { await p.screenshot({ path: `shots/${name}.png` }); console.log('shot', name, p.url()); };
 
 let p = await page();
-await p.goto(base + 'solo.html?k=58xq5vbeut'); await p.waitForSelector('#entry-id'); await shot(p, '1-solo-start');
+p.on('console', (m) => console.log('console', m.type(), m.text().slice(0, 200)));
+await p.goto(base + 'solo.html?k=58xq5vbeut'); await p.waitForTimeout(4000);
+console.log('BODY', (await p.locator('body').innerText()).slice(0, 400)); await shot(p, '0-first');
+await p.waitForSelector('#entry-id'); await shot(p, '1-solo-start');
 await p.fill('#entry-id', 'DEMO1'); await p.click('[data-entry-allow]');
 await p.waitForURL(/cond=IH/); await p.waitForTimeout(5000); await shot(p, '2-solo-camera-check');
 
