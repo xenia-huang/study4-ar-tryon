@@ -32,9 +32,9 @@ export const ZH: Record<string, string> = {
   'Hold still — checking your face.': '請保持不動，正在確認你的臉。',
   'The face check is still unsure. You can continue.': '臉部偵測還不確定，你仍可以繼續。',
   'Face detected': '已偵測到臉部',
-  'The camera is blocked. In the address bar, allow the camera for this site, then reload. If you cannot use a camera, please go back to CloudResearch Connect and click Return.':
-    '攝影機被封鎖了。請在網址列允許此網站使用攝影機，再重新整理。如果無法使用攝影機，請回到 CloudResearch Connect 按 Return。',
-  'No camera was found. Check that a webcam is connected, then reload. If you cannot use a camera, please go back to CloudResearch Connect and click Return.': '找不到攝影機。請確認網路攝影機已連接後重新整理。如果無法使用攝影機，請回到 CloudResearch Connect 按 Return。',
+  'The camera is blocked. In the address bar, allow the camera for this site, then reload. If you cannot use a camera, please go back to Prolific and return your submission.':
+    '攝影機被封鎖了。請在網址列允許此網站使用攝影機，再重新整理。如果無法使用攝影機，請回到 Prolific 退回（return）這次的參與。',
+  'No camera was found. Check that a webcam is connected, then reload. If you cannot use a camera, please go back to Prolific and return your submission.': '找不到攝影機。請確認網路攝影機已連接後重新整理。如果無法使用攝影機，請回到 Prolific 退回（return）這次的參與。',
   'This page needs a secure connection (HTTPS) before it can use the camera.': '本頁面需要安全連線（HTTPS）才能使用攝影機。',
   'Open this study in Google Chrome or Microsoft Edge on a laptop or desktop.': '請在筆電或桌機上用 Google Chrome 或 Microsoft Edge 開啟本實驗。',
   'This study runs on a laptop or desktop with a webcam. Phones and tablets cannot continue.': '本實驗需要有網路攝影機的筆電或桌機，手機和平板無法進行。',
@@ -205,11 +205,11 @@ export const ZH: Record<string, string> = {
   'This room already has two people.': '這個房間已經有兩個人了。',
   'Mic on': '麥克風開',
   'Connect voice': '連接語音',
-  'Your participant code (copy it back into CloudResearch):': '你的受試者代碼（請複製並回填到 CloudResearch）：',
+  'Your participant code (copy it back into Prolific):': '你的受試者代碼（請複製並回填到 Prolific）：',
   'Copy': '複製',
   'The same code is already filled in as the first question of the survey.': '問卷第一題也會自動帶入同一個代碼。',
-  'Your Connect ID': '請輸入你的 Connect ID',
-  'Please enter your Connect ID first.': '請先輸入你的 Connect ID。',
+  'Your Prolific ID': '請輸入你的 Prolific ID',
+  'Please enter your Prolific ID first.': '請先輸入你的 Prolific ID。',
   'The store part is done. The questionnaire opens in a moment. If it does not, press the button.': '購物體驗已完成，問卷即將自動開啟；如果沒有開啟，請按下方按鈕。',
   'Partner has not connected voice yet': '同伴尚未連接語音',
   'Mic off': '麥克風關',
@@ -248,12 +248,12 @@ export const ZH: Record<string, string> = {
   'Session ended': '實驗已結束',
   'Cannot continue': '無法繼續',
   'Important: How to get paid': '重要：如何獲得報酬',
-  'You must complete and submit the survey to receive your completion code. Paste that code back into CloudResearch so we can approve your payment. If you do not paste the completion code, or paste it incorrectly, you will not be paid.':
-    '你必須填完並送出問卷，才會看到完成任務代碼。請把這組代碼貼回 CloudResearch，我們才能核准付款。沒有貼上完成任務代碼，或代碼貼錯，將無法獲得報酬。',
-  'We could not see your face on the camera for 1 minute, so the study cannot continue. Please go back to CloudResearch Connect and click Return.':
-    '攝影機 1 分鐘內都沒有偵測到你的臉，所以實驗無法繼續。請回到 CloudResearch Connect 按 Return。',
-  "Your partner's camera could not be used, so the study cannot continue. Please go back to CloudResearch Connect and click Return.":
-    '你的同伴的攝影機無法使用，所以實驗無法繼續。請回到 CloudResearch Connect 按 Return。',
+  'You must complete and submit the survey. After you submit it, you will see a link back to Prolific and a completion code. Click the link, or paste the code into Prolific, so we can approve your payment. If you skip this step, you will not be paid.':
+    '你必須填完並送出問卷。送出後會看到回到 Prolific 的連結和完成代碼。請點連結，或把代碼貼到 Prolific，我們才能核准付款。沒有完成這一步，將無法獲得報酬。',
+  'We could not see your face on the camera for 1 minute, so the study cannot continue. Please go back to Prolific and return your submission.':
+    '攝影機 1 分鐘內都沒有偵測到你的臉，所以實驗無法繼續。請回到 Prolific 退回（return）這次的參與。',
+  "Your partner's camera could not be used, so the study cannot continue. Please go back to Prolific and return your submission.":
+    '你的同伴的攝影機無法使用，所以實驗無法繼續。請回到 Prolific 退回（return）這次的參與。',
   'Simulation mode: the camera stays off.': '模擬模式：攝影機保持關閉。',
   'Simulation mode: no camera': '模擬模式：無攝影機',
   'Room': '房間',

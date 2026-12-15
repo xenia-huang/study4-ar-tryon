@@ -1,5 +1,5 @@
 /**
- * Pure helpers for the shared links (solo.html, duo.html): read the Connect ID, ask the receiver which
+ * Pure helpers for the shared links (solo.html, duo.html): read the Prolific ID, ask the receiver which
  * group to use (and, for duo, which room), and build the address of that group's page.
  */
 
@@ -20,10 +20,13 @@ export function cleanRoom(raw: unknown): string {
   return /^[a-z0-9]{4,12}$/.test(room) ? room : '';
 }
 
-/** Link parameters that can carry the Connect ID (CloudResearch Connect uses participantId). */
-const ID_PARAMS = ['participantId', 'connectid', 'workerId'];
+/** Link parameters that can carry the Prolific ID (Prolific adds PROLIFIC_PID; older links used participantId). */
+const ID_PARAMS = ['PROLIFIC_PID', 'participantId', 'connectid', 'workerId'];
 
-/** The Connect ID from the link, or '' when there is none or it is an unfilled placeholder like {%PARTICIPANT_ID%}. */
+/** Prolific's own link parameters: not passed on to the study page or to a friend's room link. */
+export const PROLIFIC_PARAMS = ['PROLIFIC_PID', 'STUDY_ID', 'SESSION_ID'];
+
+/** The Prolific ID from the link, or '' when there is none or it is an unfilled placeholder like {%PARTICIPANT_ID%}. */
 export function connectIdFromLink(href: string): string {
   const q = new URL(href).searchParams;
   for (const name of ID_PARAMS) {
@@ -43,7 +46,7 @@ export function cleanConnectId(raw: string): string {
 export type TypedIdCheck = { ok: true; id: string } | { ok: false; problem: 'empty' | 'invalid' };
 
 /**
- * The Connect ID typed on solo.html. Spaces at either end are removed; an empty box, a space or one of
+ * The Prolific ID typed on solo.html. Spaces at either end are removed; an empty box, a space or one of
  * { } % < > inside, or more than 64 characters is refused.
  */
 export function checkTypedId(typed: string): TypedIdCheck {
@@ -95,14 +98,14 @@ export async function askAssign(endpoint: string, connectId: string, fetchImpl: 
 
 /**
  * The study page for the group: same folder, the link's other parameters kept (k and anything else),
- * cond set to the group and the Connect ID passed as participantId, which the study page reads.
+ * cond set to the group and the Prolific ID passed as participantId, which the study page reads.
  * duo: the room the receiver chose, as a live two-person room.
  */
 export function studyPageUrl(entryHref: string, cond: EntryGroup, connectId: string, room = ''): string {
   const entry = new URL(entryHref);
   const target = new URL('./', entry);
   entry.searchParams.forEach((value, key) => {
-    if (key === 'cond' || key === 'room' || key === 'partner' || key === 'seat' || ID_PARAMS.includes(key)) return;
+    if (key === 'cond' || key === 'room' || key === 'partner' || key === 'seat' || ID_PARAMS.includes(key) || PROLIFIC_PARAMS.includes(key)) return;
     target.searchParams.set(key, value);
   });
   target.searchParams.set('cond', cond);
