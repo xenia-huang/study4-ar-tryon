@@ -1760,6 +1760,8 @@ test('the end page shows how to get paid, not the participant code', async ({ pa
   for (const cond of ['IH', 'JH'] as const) {
     await page.goto(url({ pid: `pay-${cond}`, cond, storeMs: '2500' }));
     await reachStore(page);
+    await expect(page.locator('#cart-skip')).toBeVisible({ timeout: 15000 });
+    await page.locator('#cart-skip').click();
     await expect(page.locator('#confirm-clips')).toBeVisible({ timeout: 15000 });
     await page.locator('#confirm-clips').click();
     const notice = page.locator('[data-pay-notice]');
