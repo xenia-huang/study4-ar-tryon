@@ -8,7 +8,7 @@ OUT = os.environ.get('OUT', '/home/claude/video')
 EN_ONLY = MODE != 'joint' or os.environ.get('LANG_EN') == '1'
 JOINT_NAME = 'joint_en' if EN_ONLY else 'joint'
 caps = json.load(open(f'{FR}/captions.json'))
-caps.setdefault('title', {'title': 'Studio Store', 'zhTitle': '手勢教學', 'text': 'How to shop with your hands', 'zhText': '用雙手在鏡頭前購物'})
+caps.setdefault('title', {'title': 'AR Store', 'zhTitle': '手勢教學', 'text': 'How to shop with your hands', 'zhText': '用雙手在鏡頭前購物'})
 caps.setdefault('end', {'title': 'Ready?', 'zhTitle': '準備好了嗎？', 'text': 'Your 5 minutes start in the store.', 'zhText': '進入商店後開始計時 5 分鐘。'})
 if EN_ONLY:
     for c in caps.values():

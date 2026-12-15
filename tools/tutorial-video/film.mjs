@@ -1,4 +1,4 @@
-// Films the Studio Store gesture tutorial from the app's sim mode (the dummy is the sim figure).
+// Films the AR Store gesture tutorial from the app's sim mode (the dummy is the sim figure).
 // Usage: node film.mjs <outDir> [sceneName ...]   (no names = all scenes)
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'fs';
@@ -154,7 +154,7 @@ const reset = async () => { await ui.hand('a', '✋', 0, 0, false, true); await 
 
 const scenes = {
   async title() {
-    await ui.card(`<h1>Welcome to Studio Store</h1><p>You shop with your hands in front of the camera.</p><p>No mouse or keyboard needed.</p><p class="zh">歡迎來到 Studio Store：在鏡頭前用雙手購物，不需要滑鼠或鍵盤。</p><div class="row">✋ 🤏 🙌</div>`);
+    await ui.card(`<h1>Welcome to AR Store</h1><p>You shop with your hands in front of the camera.</p><p>No mouse or keyboard needed.</p><p class="zh">歡迎來到 AR Store：在鏡頭前用雙手購物，不需要滑鼠或鍵盤。</p><div class="row">✋ 🤏 🙌</div>`);
     await wait(4200);
   },
   async swipe() {
