@@ -58,6 +58,7 @@ import type {
   ScriptAction,
   SessionStatus,
 } from '../types';
+import { sendRow } from './sheetsSend';
 import { assetUrl, browserName, formatRemaining, hashSeed, isoWithOffset, mulberry32 } from '../util';
 
 interface CommitMeta {
@@ -682,7 +683,7 @@ export class Session {
       handLostMs: this.frozenHandMs,
       clipsSaved: this.highlightsSaved(),
     });
-    this.sendToSheets(this.summaryParams('incomplete', reason));
+    this.sendToSheets(this.summaryParams('incomplete', reason), true);
   };
 
   private async allowCamera(): Promise<void> {
@@ -1311,6 +1312,8 @@ export class Session {
   /** True once a live partner has been connected, so a later loss can be told apart from never connecting. */
   private everConnected = false;
   private dropoutSent = false;
+  /** The session row on its way to the Sheet; the survey opens after it is written (or after a cap). */
+  private sheetsSave: Promise<boolean> | null = null;
 
   private onPartnerFinished(): void {
     this.partnerFinished = true;
@@ -2335,13 +2338,17 @@ export class Session {
       };
       if (status === 'complete') tick();
       window.setTimeout(() => {
-        if (this.handoffUrl) location.replace(this.handoffUrl);
+        const line = this.q('[data-survey-countdown]');
+        if (line) setText(line, 'Saving your answers, one moment…\n正在儲存你的資料，請稍候…');
+        this.afterSave(() => {
+          if (this.handoffUrl) location.replace(this.handoffUrl);
+        }, SAVE_WAIT_MAX_MS);
       }, wait);
     }
   }
 
   /** Sends the survey row (and cart lines) to the Google Sheet for this condition, if an endpoint is set. */
-  private sendToSheets(params: SummaryParams): void {
+  private sendToSheets(params: SummaryParams, leaving = false): void {
     const endpoint = this.config.session.sheetsEndpoint?.trim();
     if (!endpoint || this.inbound.sim) return;
     const lines = this.cartResult?.decision === 'buy'
@@ -2356,14 +2363,34 @@ export class Session {
       hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
     }).format(new Date());
     const body = JSON.stringify({ cond: this.plan.code, row: { time, ...params }, lines });
-    try {
-      // text/plain keeps this a simple request, which Apps Script accepts from another site.
-      void fetch(endpoint, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body })
-        .then(() => this.log.push(performance.now(), { type: 'sheets_sent', actor: 'system' }))
-        .catch(() => this.log.push(performance.now(), { type: 'sheets_failed', actor: 'system' }));
-    } catch {
-      /* The survey link still carries the same data. */
+    if (leaving) {
+      // The page is closing: one send that outlives it, no answer to wait for.
+      try {
+        void fetch(endpoint, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body }).catch(() => undefined);
+      } catch {
+        /* Nothing more to do while the page closes. */
+      }
+      return;
     }
+    // The page stays open: send until the receiver says the row is written (it may be busy when many finish together).
+    this.sheetsSave = sendRow(endpoint, body, {
+      fetch: (url, init) => fetch(url, init),
+      sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+      random: Math.random,
+    }).then((ok) => {
+      this.log.push(performance.now(), { type: ok ? 'sheets_sent' : 'sheets_failed', actor: 'system' });
+      return ok;
+    });
+  }
+
+  /** Runs go once the row is saved, or after maxWaitMs at most, so the survey never waits forever. */
+  private afterSave(go: () => void, maxWaitMs: number): void {
+    const save = this.sheetsSave;
+    if (!save) { go(); return; }
+    let done = false;
+    const finish = (): void => { if (!done) { done = true; go(); } };
+    void save.then(finish, finish);
+    window.setTimeout(finish, maxWaitMs);
   }
 
   private summaryParams(status: SessionStatus, reason: BlockReason | null): SummaryParams {
@@ -4292,6 +4319,8 @@ function railForHand(hand: GestureEvent['hand'] | undefined): 'sunglasses' | 'ha
   return hand === 'left' ? 'sunglasses' : 'hats';
 }
 
+/** After the countdown, the survey waits at most this long for the session row to be saved. */
+const SAVE_WAIT_MAX_MS = 180000;
 const CONNECT_KEY = 'study4.connectid';
 
 /** Connect ID from the link (connectid or participantId), else the one typed earlier in this tab. */

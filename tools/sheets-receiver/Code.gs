@@ -27,6 +27,7 @@ var SHEETS = {
 var DATA_TAB = '受試者資料';
 var CART_TAB = '購物車明細';
 var FIRST_DATA_ROW = 3; // rows 1–2 are the English and Chinese headers
+var POST_LOCK_MS = 8000; // a session write waits this long for its turn, then answers busy and the page sends again
 
 var TURN_TTL_SECONDS = 86400; // credentials Cloudflare hands out last 24 h
 var TURN_CACHE_SECONDS = 21600; // reuse one set for 6 h (the cache maximum), well inside the 24 h
@@ -236,41 +237,61 @@ function taipeiNow() {
 }
 
 function doPost(e) {
+  // One write at a time. When busy, say so and let the page send again, instead of failing
+  // after a long wait (50 people finishing together used to lose most rows). The sheet is opened
+  // only after the lock: opened earlier, it can show a stale list of rows, and two people then
+  // land on the same empty row.
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  if (!lock.tryLock(POST_LOCK_MS)) return reply({ ok: false, error: 'busy' });
   try {
     var data = JSON.parse(e.postData.contents);
     var id = SHEETS[String(data.cond || '').toUpperCase()];
     if (!id) return reply({ ok: false, error: 'unknown cond' });
     var book = SpreadsheetApp.openById(id);
-    var row = data.row || {};
-    var pid = String(row.pid || '');
-
     var sheet = book.getSheetByName(DATA_TAB);
     var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    var row = data.row || {};
+    var pid = String(row.pid || '');
     var target = rowFor(sheet, headers, pid);
     if (row.status === 'complete') { row.laststep = ''; row.reason = ''; }
+    // Leave formula and survey columns alone. Neighbouring columns go in one call each, so a
+    // write holds the lock for a fraction of a second instead of one call per cell.
+    var run = null;
+    var runs = [];
     headers.forEach(function (name, i) {
-      // Leave formula and survey columns alone.
-      if (!name || name === 'exclude' || !(name in row)) return;
-      sheet.getRange(target, i + 1).setValue(row[name]);
+      if (!name || name === 'exclude' || !(name in row)) { run = null; return; }
+      if (!run) { run = { col: i + 1, values: [] }; runs.push(run); }
+      run.values.push(row[name]);
     });
+    runs.forEach(function (r) { sheet.getRange(target, r.col, 1, r.values.length).setValues([r.values]); });
 
     var lines = data.lines || [];
     if (lines.length) {
       var cart = book.getSheetByName(CART_TAB);
       var cartHeaders = cart.getRange(1, 1, 1, cart.getLastColumn()).getValues()[0];
-      lines.forEach(function (line) {
+      // A send repeated after a lost answer must not list the purchase twice.
+      if (pid && cartHasPid(cart, cartHeaders, pid)) lines = [];
+      var cartRows = lines.map(function (line) {
         line.pid = pid;
-        cart.appendRow(cartHeaders.map(function (name) { return name in line ? line[name] : ''; }));
+        return cartHeaders.map(function (name) { return name in line ? line[name] : ''; });
       });
+      if (cartRows.length) cart.getRange(cart.getLastRow() + 1, 1, cartRows.length, cartHeaders.length).setValues(cartRows);
     }
+    // Write everything before the next send looks for an empty row.
+    SpreadsheetApp.flush();
     return reply({ ok: true, row: target });
   } catch (err) {
     return reply({ ok: false, error: String(err) });
   } finally {
     lock.releaseLock();
   }
+}
+
+function cartHasPid(cart, cartHeaders, pid) {
+  var col = cartHeaders.indexOf('pid') + 1;
+  var last = cart.getLastRow();
+  if (!col || last < 2) return false;
+  return cart.getRange(2, col, last - 1, 1).getValues().some(function (r) { return String(r[0]) === pid; });
 }
 
 /**

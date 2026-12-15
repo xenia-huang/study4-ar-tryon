@@ -1741,7 +1741,7 @@ async function catchSheetRows(page: Page): Promise<void> {
       const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (href.includes('script.google.com') && init?.method === 'POST') {
         rows.push(String(init.body ?? ''));
-        return Promise.resolve(new Response('{}'));
+        return Promise.resolve(new Response('{"ok":true,"row":3}'));
       }
       return original(input, init);
     };
