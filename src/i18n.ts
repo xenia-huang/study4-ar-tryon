@@ -32,9 +32,9 @@ export const ZH: Record<string, string> = {
   'Hold still — checking your face.': '請保持不動，正在確認你的臉。',
   'The face check is still unsure. You can continue.': '臉部偵測還不確定，你仍可以繼續。',
   'Face detected': '已偵測到臉部',
-  'The camera is blocked. In the address bar, allow the camera for this site, then reload. You can also return to the survey.':
-    '攝影機被封鎖了。請在網址列允許此網站使用攝影機，再重新整理。你也可以返回問卷。',
-  'No camera was found. Check that a webcam is connected, then reload, or return to the survey.': '找不到攝影機。請確認網路攝影機已連接後重新整理，或返回問卷。',
+  'The camera is blocked. In the address bar, allow the camera for this site, then reload. If you cannot use a camera, please go back to CloudResearch Connect and click Return.':
+    '攝影機被封鎖了。請在網址列允許此網站使用攝影機，再重新整理。如果無法使用攝影機，請回到 CloudResearch Connect 按 Return。',
+  'No camera was found. Check that a webcam is connected, then reload. If you cannot use a camera, please go back to CloudResearch Connect and click Return.': '找不到攝影機。請確認網路攝影機已連接後重新整理。如果無法使用攝影機，請回到 CloudResearch Connect 按 Return。',
   'This page needs a secure connection (HTTPS) before it can use the camera.': '本頁面需要安全連線（HTTPS）才能使用攝影機。',
   'Open this study in Google Chrome or Microsoft Edge on a laptop or desktop.': '請在筆電或桌機上用 Google Chrome 或 Microsoft Edge 開啟本實驗。',
   'This study runs on a laptop or desktop with a webcam. Phones and tablets cannot continue.': '本實驗需要有網路攝影機的筆電或桌機，手機和平板無法進行。',

@@ -1837,3 +1837,18 @@ test('when one person is stopped at the camera check, the partner is told and no
     await camera.close();
   }
 });
+
+test('with no usable camera the page asks the person to go back to Connect', async ({ browser }) => {
+  for (const cond of ['IH', 'JH'] as const) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(url({ pid: `nocam-${cond}`, cond, sim: '0', facecheck: 'no', partner: 'scripted' }));
+    await page.locator('#connect-id').fill('CLAUDE_TEST_NOCAM');
+    await page.locator('#allow').click();
+    await expect(page.locator('h1')).toHaveText(/Cannot continue/);
+    await expect(page.locator('.stage')).toContainText('please go back to CloudResearch Connect and click Return.');
+    await expect(page.locator('.stage')).not.toContainText('return to the survey');
+    if (cond === 'JH') await expect(page.locator('.stage')).toContainText('請回到 CloudResearch Connect 按 Return');
+    await context.close();
+  }
+});
