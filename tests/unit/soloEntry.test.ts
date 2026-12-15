@@ -6,14 +6,26 @@ import { askAssign, askRoomGroup, checkTypedId, cleanConnectId, cleanRoom, conne
 const ENTRY = 'https://xenia-huang.github.io/study4-ar-tryon/solo.html';
 
 describe('solo entry link: page side', () => {
-  it('takes a typed Connect ID: trimmed, empty or odd input refused', () => {
+  it('takes a typed Prolific ID: trimmed, empty or odd input refused', () => {
     expect(checkTypedId('  5F1a2b3c ')).toEqual({ ok: true, id: '5F1a2b3c' });
     expect(checkTypedId('   ')).toEqual({ ok: false, problem: 'empty' });
     expect(checkTypedId('5f 1a')).toEqual({ ok: false, problem: 'invalid' });
     expect(checkTypedId('{%PARTICIPANT_ID%}')).toEqual({ ok: false, problem: 'invalid' });
     expect(checkTypedId('a'.repeat(65))).toEqual({ ok: false, problem: 'invalid' });
   });
-  it('reads the Connect ID that CloudResearch adds as participantId', () => {
+  it('reads the Prolific ID that Prolific adds as PROLIFIC_PID', () => {
+    const pid = '5a9d64f5f6dfdd0001eaa73d';
+    expect(checkTypedId(pid)).toEqual({ ok: true, id: pid });
+    expect(connectIdFromLink(`${ENTRY}?k=abc&PROLIFIC_PID=${pid}&STUDY_ID=s1&SESSION_ID=x1`)).toBe(pid);
+    expect(connectIdFromLink(`${ENTRY}?k=abc&PROLIFIC_PID=%7B%7B%25PROLIFIC_PID%25%7D%7D`)).toBe('');
+  });
+  it('does not pass Prolific parameters on to the study page', () => {
+    const url = new URL(studyPageUrl(`${ENTRY}?k=58xq&PROLIFIC_PID=P1&STUDY_ID=S1&SESSION_ID=X1`, 'IH', 'P1'));
+    expect(url.searchParams.get('participantId')).toBe('P1');
+    expect(url.searchParams.get('k')).toBe('58xq');
+    for (const name of ['PROLIFIC_PID', 'STUDY_ID', 'SESSION_ID']) expect(url.searchParams.get(name)).toBeNull();
+  });
+  it('reads the ID that an older link adds as participantId', () => {
     expect(connectIdFromLink(`${ENTRY}?k=abc&participantId=5f1a2b3c&assignmentId=x&projectId=y`)).toBe('5f1a2b3c');
     expect(connectIdFromLink(`${ENTRY}?k=abc&connectid=%20AB12%20`)).toBe('AB12');
   });

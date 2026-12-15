@@ -5,8 +5,8 @@ import { askAssign, checkTypedId, groupsOf, studyPageUrl, type AssignAnswer, typ
 
 /**
  * A shared link: solo.html (IH or IL) or duo.html (JH-EN or JL, plus the room the friend joins). It checks the
- * Connect ID with the receiver, which refuses an ID that was already used and picks the group with fewer
- * completed participants, then opens that group's page with the Connect ID filled in. The person always types
+ * Prolific ID with the receiver, which refuses an ID that was already used and picks the group with fewer
+ * completed participants, then opens that group's page with the Prolific ID filled in. The person always types
  * the ID; an ID in the link is not used.
  */
 
@@ -67,7 +67,7 @@ export async function runEntry(entryKind: EntryKind): Promise<void> {
   }
   const needKey = session.accessKeySha256 ?? '';
   if (needKey && (await sha256Hex(new URL(href).searchParams.get('k') ?? '')) !== needKey) {
-    message('This link is not valid', 'Please open the study from the link in CloudResearch.');
+    message('This link is not valid', 'Please open the study from the link in Prolific.');
     return;
   }
   // Check the device before handing out a place, so a phone does not use one up.
@@ -93,7 +93,7 @@ export async function runEntry(entryKind: EntryKind): Promise<void> {
 }
 
 /**
- * The one start page: what the study is, the Connect ID and Allow camera. Allow camera asks for the camera and,
+ * The one start page: what the study is, the Prolific ID and Allow camera. Allow camera asks for the camera and,
  * at the same time, for a place in a group; a used ID stops here, before the camera check.
  */
 function startPage(endpoint: string): void {
@@ -103,7 +103,7 @@ function startPage(endpoint: string): void {
     : copy.consentLead || 'This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.';
   const steps = copy.consentSteps ?? [];
   const friend = duo
-    ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend does not need a CloudResearch account. The link already includes your Connect ID, so your friend only needs to open it.</p>'
+    ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend does not need a Prolific account. The link already includes your Prolific ID, so your friend only needs to open it.</p>'
     : '';
   if (!root) return;
   root.innerHTML = `<div class="entry-page"><section class="card consent wide">
@@ -116,8 +116,8 @@ function startPage(endpoint: string): void {
       </div>
       <form class="consent-side" data-entry-form novalidate>
         <div class="connect-id">
-          <label for="entry-id">Your Connect ID</label>
-          <input id="entry-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Connect ID">
+          <label for="entry-id">Your Prolific ID</label>
+          <input id="entry-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Prolific ID">
           <p class="join-hint" data-entry-hint hidden></p>
         </div>
         ${friend}
@@ -178,8 +178,8 @@ async function askCamera(): Promise<'ok' | 'denied' | 'missing'> {
 }
 
 const ID_PROBLEM = {
-  empty: 'Please enter your Connect ID.',
-  invalid: 'A Connect ID has no spaces and none of these characters: { } % < >',
+  empty: 'Please enter your Prolific ID.',
+  invalid: 'A Prolific ID has no spaces and none of these characters: { } % < >',
 } as const;
 
 async function start(endpoint: string, connectId: string): Promise<void> {
@@ -203,7 +203,7 @@ async function start(endpoint: string, connectId: string): Promise<void> {
     keep(connectId, answer.cond, answer.room ?? '');
     if (await cameraOk(camera)) go(connectId, answer.cond, answer.room ?? '');
   } else if (answer.kind === 'used') {
-    message('You have already taken part', 'Our records show this Connect ID has already started this study, so it cannot be taken again. Thank you for your interest.');
+    message('You have already taken part', 'Our records show this Prolific ID has already started this study, so it cannot be taken again. Thank you for your interest.');
   } else if (answer.kind === 'full') {
     message('This study is full', 'All places have been filled. Thank you for your interest.');
   } else {

@@ -42,7 +42,7 @@ test('an empty or odd ID is refused before anything is sent, and there is one bo
   await expect(page.locator('.entry-form input')).toHaveCount(1);
   const hint = page.locator('[data-entry-hint]');
   await typeId(page, '   ');
-  await expect(hint).toHaveText('Please enter your Connect ID.');
+  await expect(hint).toHaveText('Please enter your Prolific ID.');
   await typeId(page, 'CLAUDE TEST');
   await expect(hint).toContainText('no spaces');
   expect(asked).toEqual([]);

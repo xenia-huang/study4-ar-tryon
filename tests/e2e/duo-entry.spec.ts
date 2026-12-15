@@ -53,16 +53,16 @@ test('a duo link with no endpoint set says so and asks nothing', async ({ page }
   await expect(page.locator('h1')).toHaveText('Something went wrong');
 });
 
-test("the friend's room link asks for the inviting friend's Connect ID; the host's page does not", async ({ page }) => {
+test("the friend's room link asks for the inviting friend's Prolific ID; the host's page does not", async ({ page }) => {
   await page.route(/script\.google\.com\/macros\/s\/.*\/exec/, (route) => route.abort());
   await page.goto(`/?k=${K}&cond=JL&room=ab12cd&partner=live&entry=1&sim=1`);
-  await expect(page.locator('label[for="connect-id"]')).toHaveText("Your friend's Connect ID");
-  await expect(page.locator('.consent-side')).toContainText('You do not need a CloudResearch account.');
+  await expect(page.locator('label[for="connect-id"]')).toHaveText("Your friend's Prolific ID");
+  await expect(page.locator('.consent-side')).toContainText('You do not need a Prolific account.');
   await page.goto(`/?k=${K}&cond=JL&room=ab12cd&partner=live&entry=1&sim=1&hostid=CLAUDE_TEST_HOST`);
   await expect(page.locator('#connect-id')).toHaveValue('CLAUDE_TEST_HOST');
   await expect(page.locator('.consent-side')).toContainText('already filled in');
   await page.goto(`/?k=${K}&cond=JL&room=ab12cd&partner=live&entry=1&sim=1&participantId=CLAUDE_TEST_D2&hostid=OTHER`);
   await expect(page.locator('#connect-id')).not.toHaveValue('OTHER');
-  await expect(page.locator('label[for="connect-id"]')).toHaveText('Your Connect ID');
+  await expect(page.locator('label[for="connect-id"]')).toHaveText('Your Prolific ID');
   await expect(page.locator('.consent-side')).not.toContainText('invited you');
 });

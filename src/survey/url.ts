@@ -79,7 +79,7 @@ export interface SummaryParams {
   cond: string;
   status: SessionStatus;
   reason?: BlockReason;
-  /** The participant's Connect ID, typed on the first page. */
+  /** The participant's Prolific ID, typed on the first page. */
   connectid?: string;
   /** Last page reached (for sessions that did not finish), e.g. "store 商店". */
   laststep?: string;
@@ -108,7 +108,7 @@ export interface SummaryParams {
   seat?: 'host' | 'guest';
   partnerpid?: string;
   /**
-   * Two-person rooms from the shared duo link: H for the person from CloudResearch (host), G for the friend they
+   * Two-person rooms from the shared duo link: H for the person from Prolific (host), G for the friend they
    * invited (guest). Added to the Session reference (e.g. JL-P-7KQ2-G); not a Sheet column.
    */
   pair?: 'H' | 'G';
@@ -169,7 +169,7 @@ const COND_SLOT = /^\{?cond\}?$/i;
 const CONNECT_SLOT = /^\{?connect_?id\}?$/i;
 /** COND-PID in one answer: the group and the participant code together (e.g. IH-P-7KQ2). */
 const COND_PID_SLOT = /^\{?cond\}?-\{?pid\}?$/i;
-/** The Connect ID for the invited friend only (they enter the host's); left out for everyone else. */
+/** The Prolific ID for the invited friend only (they enter the host's); left out for everyone else. */
 const GUEST_CONNECT_SLOT = /^\{?guest[-_]?connect_?id\}?$/i;
 
 /** True for a Google Forms link (docs.google.com/forms or forms.gle). */
@@ -186,7 +186,7 @@ export function isGoogleForm(href: string): boolean {
  * Puts the participant code into a pre-filled survey link: every query value written as PID or {pid}
  * (for a Google Form, the answer typed in "Get pre-filled link") becomes the code, COND or {cond} the condition,
  * and COND-PID both, as group then code (then -H or -G in a two-person room from the duo link).
- * GUEST-CONNECTID becomes the Connect ID for the invited friend (pair G) and is left out for everyone else.
+ * GUEST-CONNECTID becomes the Prolific ID for the invited friend (pair G) and is left out for everyone else.
  */
 export function fillSurveySlots(href: string, pid: string, cond?: string, connectId?: string, pair?: 'H' | 'G'): string {
   const url = new URL(href);
@@ -224,18 +224,19 @@ export function postMessageTarget(returnUrl: string | null): string {
 /**
  * Link the first participant sends to their partner: same condition, room and return URL,
  * no participant id (the partner gets a code of their own when the page opens), and no fixed seat.
- * The host's Connect ID goes along as hostid: on the shared duo link the friend has no Connect ID and uses the host's.
+ * The host's Prolific ID goes along as hostid: on the shared duo link the friend has no Prolific ID and uses the host's.
  */
 export function partnerShareLink(href: string, room: string): string {
   const url = new URL(href);
   const q = url.searchParams;
-  const hostId = (q.get('participantId') || q.get('connectid') || q.get('workerId') || q.get('hostid') || '').trim();
+  const hostId = (q.get('participantId') || q.get('connectid') || q.get('workerId') || q.get('PROLIFIC_PID') || q.get('hostid') || '').trim();
   url.searchParams.set('room', room);
   url.searchParams.set('partner', 'live');
   url.searchParams.delete('seat');
   url.searchParams.delete('pid');
   // The friend's page must not look like the host's own page, so the ID travels as hostid, not participantId.
-  for (const name of ['participantId', 'connectid', 'workerId', 'go', 'hostid']) url.searchParams.delete(name);
+  // Prolific's own parameters (PROLIFIC_PID, STUDY_ID, SESSION_ID) belong to the host's submission and are dropped.
+  for (const name of ['participantId', 'connectid', 'workerId', 'go', 'hostid', 'PROLIFIC_PID', 'STUDY_ID', 'SESSION_ID']) url.searchParams.delete(name);
   if (hostId && !/^\{.*\}$|%|\s/.test(hostId)) url.searchParams.set('hostid', hostId.slice(0, 64));
   return url.toString();
 }

@@ -315,7 +315,7 @@ export interface Inbound {
   audio: 'on' | 'off' | null;
   /** Opened from the shared start page (solo.html or duo.html), or from a room link it made (entry=1). */
   entry: boolean;
-  /** go=camera: the start page already took the Connect ID and the camera, so start at the camera check. */
+  /** go=camera: the start page already took the Prolific ID and the camera, so start at the camera check. */
   goCamera: boolean;
 }
 

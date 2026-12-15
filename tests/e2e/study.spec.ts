@@ -1791,7 +1791,7 @@ test('no face on the camera for 1 minute stops the study', async () => {
     // The old 10-second fallback is gone: Continue stays off without a face.
     await expect(page.locator('#webcam-next')).toBeDisabled();
     await expect(page.locator('h1')).toHaveText('Cannot continue', { timeout: 60000 });
-    await expect(page.locator('.stage')).toContainText('Please go back to CloudResearch Connect and click Return.');
+    await expect(page.locator('.stage')).toContainText('Please go back to Prolific and return your submission.');
     await expect(page.locator('.stage')).not.toContainText('攝影機');
     expect(await page.locator('#webcam-next').count()).toBe(0);
     const rows = await sheetRows(page);
@@ -1846,9 +1846,9 @@ test('with no usable camera the page asks the person to go back to Connect', asy
     await page.locator('#connect-id').fill('CLAUDE_TEST_NOCAM');
     await page.locator('#allow').click();
     await expect(page.locator('h1')).toHaveText(/Cannot continue/);
-    await expect(page.locator('.stage')).toContainText('please go back to CloudResearch Connect and click Return.');
+    await expect(page.locator('.stage')).toContainText('please go back to Prolific and return your submission.');
     await expect(page.locator('.stage')).not.toContainText('return to the survey');
-    if (cond === 'JH') await expect(page.locator('.stage')).toContainText('請回到 CloudResearch Connect 按 Return');
+    if (cond === 'JH') await expect(page.locator('.stage')).toContainText('請回到 Prolific 退回（return）這次的參與');
     await context.close();
   }
 });

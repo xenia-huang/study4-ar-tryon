@@ -132,12 +132,16 @@ describe('survey url', () => {
     expect(share.searchParams.get('seat')).toBeNull();
     expect(share.searchParams.get('return')).toBe('https://s.example/x');
     expect(share.searchParams.get('hostid')).toBeNull();
-    // From the duo link: the host's Connect ID goes along as hostid, never as participantId.
+    // From the duo link: the host's Prolific ID goes along as hostid, never as participantId.
     const duo = new URL(partnerShareLink('https://study.example/?k=x&cond=JL&entry=1&participantId=HOSTID1&go=camera', 'ab12cd'));
     expect(duo.searchParams.get('hostid')).toBe('HOSTID1');
     expect(duo.searchParams.get('participantId')).toBeNull();
     expect(duo.searchParams.get('go')).toBeNull();
     expect(duo.searchParams.get('entry')).toBe('1');
+    // Prolific's own parameters on the host's page never reach the friend's room link.
+    const pro = new URL(partnerShareLink('https://study.example/?k=x&cond=JL&entry=1&participantId=HOSTID1&PROLIFIC_PID=HOSTID1&STUDY_ID=S1&SESSION_ID=X1', 'ab12cd'));
+    for (const name of ['PROLIFIC_PID', 'STUDY_ID', 'SESSION_ID', 'participantId']) expect(pro.searchParams.get(name)).toBeNull();
+    expect(pro.searchParams.get('hostid')).toBe('HOSTID1');
     expect(newParticipantCode()).toMatch(/^S4[A-HJ-NP-Z2-9]{8}$/);
   });
 

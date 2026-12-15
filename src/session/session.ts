@@ -414,7 +414,7 @@ export class Session {
     this.link?.start();
     if (this.liveAudio) window.addEventListener('pointerdown', this.onVoiceGesture, true);
     if (this.inbound.goCamera) {
-      // The start page took the Connect ID and asked for the camera already: go straight to the camera check.
+      // The start page took the Prolific ID and asked for the camera already: go straight to the camera check.
       // go=camera leaves the address so a reload or a copied link does not skip the start page.
       try {
         const url = new URL(window.location.href);
@@ -645,15 +645,15 @@ export class Session {
   }
 
   private connectIdBox(): string {
-    const label = this.invitedFriend() ? "Your friend's Connect ID" : 'Your Connect ID';
+    const label = this.invitedFriend() ? "Your friend's Prolific ID" : 'Your Prolific ID';
     return `<div class="connect-id">
       <label for="connect-id">${esc(bi(label))}</label>
-      <input id="connect-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" value="${esc(this.connectId || this.invitedHostId())}" placeholder="Connect ID">
+      <input id="connect-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" value="${esc(this.connectId || this.invitedHostId())}" placeholder="Prolific ID">
       <p class="join-hint" data-connect-hint hidden></p>
     </div>`;
   }
 
-  /** Reads and keeps the Connect ID; false (with a message) when it is empty. */
+  /** Reads and keeps the Prolific ID; false (with a message) when it is empty. */
   private takeConnectId(): boolean {
     const input = this.q<HTMLInputElement>('#connect-id');
     if (!input) return true;
@@ -661,7 +661,7 @@ export class Session {
     const value = input.value.trim();
     if (!value) {
       const hint = this.q('[data-connect-hint]');
-      if (hint) { hint.hidden = false; setText(hint, bi(this.invitedFriend() ? "Please enter your friend's Connect ID first." : 'Please enter your Connect ID first.')); }
+      if (hint) { hint.hidden = false; setText(hint, bi(this.invitedFriend() ? "Please enter your friend's Prolific ID first." : 'Please enter your Prolific ID first.')); }
       input.focus();
       return false;
     }
@@ -873,8 +873,8 @@ export class Session {
   }
 
   /**
-   * The friend who opened a room link from the shared duo link (duo.html). The friend has no Connect ID of
-   * their own and types the host's. The host's own page carries the Connect ID in the link; the friend's does not.
+   * The friend who opened a room link from the shared duo link (duo.html). The friend has no Prolific ID of
+   * their own and types the host's. The host's own page carries the Prolific ID in the link; the friend's does not.
    */
   private invitedFriend(): boolean {
     if (!this.inbound.entry || this.plan.participation !== 'joint' || !this.liveCopy) return false;
@@ -886,7 +886,7 @@ export class Session {
     }
   }
 
-  /** The host's Connect ID that came with the friend's room link (hostid), for the friend's box. */
+  /** The host's Prolific ID that came with the friend's room link (hostid), for the friend's box. */
   private invitedHostId(): string {
     if (!this.invitedFriend()) return '';
     try {
@@ -910,8 +910,8 @@ export class Session {
   private friendNote(): string {
     if (this.plan.participation !== 'joint' || !this.liveCopy) return '';
     const text = this.invitedHostId()
-      ? "Your friend invited you to this room. You do not need a CloudResearch account. Your friend's Connect ID is already filled in below, so just allow the camera."
-      : 'Your friend invited you to this room. You do not need a CloudResearch account. Enter the Connect ID of the friend who invited you (ask them for it), then allow the camera.';
+      ? "Your friend invited you to this room. You do not need a Prolific account. Your friend's Prolific ID is already filled in below, so just allow the camera."
+      : 'Your friend invited you to this room. You do not need a Prolific account. Enter the Prolific ID of the friend who invited you (ask them for it), then allow the camera.';
     return `<p class="note">${esc(bi(text))}</p>`;
   }
 
@@ -1390,7 +1390,7 @@ export class Session {
   }
 
   private partnerFinished = false;
-  /** The participant's Connect ID from the first page (kept across a reload in this tab). */
+  /** The participant's Prolific ID from the first page (kept across a reload in this tab). */
   private connectId = readConnectId();
   /** Last page reached before the survey, for the Sheet's laststep column. */
   private lastStep: Phase = 'boot';
@@ -2518,7 +2518,7 @@ export class Session {
 
   /** How participants get paid: the completion code comes at the end of the survey. The participant code is not shown. */
   private payNotice(): string {
-    // The invited friend is not paid through CloudResearch: they only need to finish the survey.
+    // The invited friend is not paid through Prolific: they only need to finish the survey.
     if (this.pairRole() === 'G' && this.invitedFriend()) {
       return `<div class="pay-notice" data-pay-notice>
       <p class="pay-heading">${esc(bi('Please complete the survey below.'))}</p>
@@ -2527,7 +2527,7 @@ export class Session {
     }
     return `<div class="pay-notice" data-pay-notice>
       <p class="pay-heading">${esc(bi('Important: How to get paid'))}</p>
-      <p>${esc(bi('You must complete and submit the survey to receive your completion code. Paste that code back into CloudResearch so we can approve your payment. If you do not paste the completion code, or paste it incorrectly, you will not be paid.'))}</p>
+      <p>${esc(bi('You must complete and submit the survey. After you submit it, you will see a link back to Prolific and a completion code. Click the link, or paste the code into Prolific, so we can approve your payment. If you skip this step, you will not be paid.'))}</p>
     </div>`;
   }
 
@@ -2550,7 +2550,7 @@ export class Session {
     }
     const params = this.summaryParams(status, reason);
     const rows = Object.entries(params)
-      // The participant code and Connect ID are not shown to participants; they still go to the Sheet and the survey.
+      // The participant code and Prolific ID are not shown to participants; they still go to the Sheet and the survey.
       .filter((entry) => entry[1] != null && entry[0] !== 'rid' && entry[0] !== 'pid' && entry[0] !== 'connectid')
       .map(([key, value]) => `<div><span>${esc(key)}</span><b>${esc(String(value))}</b></div>`)
       .join('');
@@ -4418,7 +4418,7 @@ function railForHand(hand: GestureEvent['hand'] | undefined): 'sunglasses' | 'ha
 const SAVE_WAIT_MAX_MS = 180000;
 const CONNECT_KEY = 'study4.connectid';
 
-/** Connect ID from the link (connectid or participantId), else the one typed earlier in this tab. */
+/** Prolific ID from the link (connectid or participantId), else the one typed earlier in this tab. */
 function readConnectId(): string {
   try {
     const q = new URLSearchParams(location.search);
