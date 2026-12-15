@@ -86,6 +86,21 @@ Randomization stays in the survey. The app runs the code it is given.
 | `PJSMOKE` | — | Joint scripted partner, high PSC, for a partner dry run |
 | `PB` `PC` `PD` | `B` `C` `D` | Blocked. `status=blocked&reason=other` |
 
+### One link for both solo groups (`solo.html`)
+
+Post one link on CloudResearch Connect for the two solo groups:
+
+`https://xenia-huang.github.io/study4-ar-tryon/solo.html?k=<access key>`
+
+Connect adds the person's Connect ID as `participantId` (`connectid` and `workerId` also work). With no ID in the link, the page asks for it. The page asks the receiver (`soloEntryEndpoint` in `config/session.json`, `?action=assign`), which:
+
+- refuses an ID that already has a row in the IH or IL Sheet (any status) or was already sent by this link ("You have already taken part");
+- sends the same ID back to the same group if it returns within 10 minutes with no row yet (a reload or double click);
+- otherwise picks the group with fewer people: completed (sent by this link and `status` complete) plus on the way (sent less than 60 minutes ago, not complete). A tie is random. A group stops at 100 completed; when both have 100 the page says the study is full;
+- writes every answer to the Sheet "Study 4 單人入口分配紀錄". Deleting a row there undoes it.
+
+Requests are handled one at a time under the script lock, so people arriving together cannot unbalance the groups. The page then opens `./?k=…&cond=IH|IL&participantId=<ID>`, and the study page fills in the Connect ID from `participantId`. The numbers live in `tools/sheets-receiver/Code.gs` (`ENTRY_*`).
+
 `JL`, `IL`, and `WL` read `lowProfile` from `config/psc.json` (default `C`) and record it as `pscAssigned`. The applied profile is still `A`. The log sets `pscDeferred: true`. Do not use this build to compare high and low PSC.
 
 ## What participants do

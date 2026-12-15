@@ -156,6 +156,8 @@ export interface SessionConfig {
   surveyUrl?: string | Partial<Record<string, string>>;
   /** Google Apps Script web app that writes each finished session into the condition's Google Sheet. Empty = off. */
   sheetsEndpoint?: string;
+  /** Apps Script web app for the solo entry link (solo.html, ?action=assign). Falls back to sheetsEndpoint. */
+  soloEntryEndpoint?: string;
   /** The Finish button appears after this long in the store; 0 = from the start. The store still ends at storeDurationMs. */
   minStoreMs?: number;
   /** SHA-256 of the study access key (the k= link parameter). Empty: no key needed. */
