@@ -26,6 +26,8 @@
   "webcamFallback": "The face check is still unsure. You can continue.",
   "faceDetected": "Face detected",
   "cameraDenied": "The camera is blocked. In the address bar, allow the camera for this site, then reload. You can also return to the survey.",
+  "noFace": "We could not see your face on the camera for 1 minute, so the study cannot continue. Please go back to CloudResearch Connect and click Return.",
+  "partnerBlocked": "Your partner's camera could not be used, so the study cannot continue. Please go back to CloudResearch Connect and click Return.",
   "cameraMissing": "No camera was found. Check that a webcam is connected, then reload, or return to the survey.",
   "httpsRequired": "This page needs a secure connection (HTTPS) before it can use the camera.",
   "useChrome": "Open this study in Google Chrome or Microsoft Edge on a laptop or desktop.",

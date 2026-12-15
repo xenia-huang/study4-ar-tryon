@@ -12,8 +12,8 @@ export function freshWebcamGate(): WebcamGate {
 }
 
 /**
- * Continue stays off until a face has been visible for stableMs, or until fallbackMs
- * from the start of the check. A brief drop (under gapMs) does not reset the run.
+ * Continue stays off until a face has been visible for stableMs. With a fallbackMs (researcher
+ * test runs only), Continue also opens fallbackMs from the start of the check; null means never. A brief drop (under gapMs) does not reset the run.
  * Once Continue is allowed, a later drop does not take it away.
  */
 export function advanceWebcamGate(
@@ -22,11 +22,11 @@ export function advanceWebcamGate(
   now: number,
   startedAt: number,
   stableMs: number,
-  fallbackMs: number,
+  fallbackMs: number | null,
   gapMs: number,
 ): { gate: WebcamGate; status: WebcamStatus } {
   let { passed, fallback, stableSince, gapSince } = gate;
-  if (!passed && now - startedAt >= fallbackMs) {
+  if (!passed && fallbackMs != null && now - startedAt >= fallbackMs) {
     passed = true;
     fallback = true;
   }

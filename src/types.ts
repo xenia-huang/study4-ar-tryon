@@ -28,6 +28,10 @@ export type BlockReason =
   | 'timeout'
   | 'left_page'
   | 'partner_disconnected'
+  /** The camera worked, but no face was seen for webcamTimeoutMs. */
+  | 'no_face'
+  /** The partner was stopped at the camera check, so this person cannot go on either. */
+  | 'partner_blocked'
   | 'other';
 export type SessionStatus = 'complete' | 'incomplete' | 'blocked';
 export type ActionSource = 'solo' | 'joint' | 'replay';
@@ -148,7 +152,10 @@ export interface SessionConfig {
   clipDurationMs: number;
   maxClips: number;
   webcamStableMs: number;
+  /** Researcher test runs with facecheck=skip only: Continue opens after this long even without a face. */
   webcamFallbackMs: number;
+  /** No steady face within this long on the camera check: the study stops. */
+  webcamTimeoutMs?: number;
   webcamGapMs: number;
   handoffDelayMs: number;
   /** Survey to open from the Take survey button when the link has no return URL. Empty: not set yet. */
@@ -203,6 +210,8 @@ export interface CopyConfig {
   faceDetected: string;
   cameraDenied: string;
   cameraMissing: string;
+  noFace: string;
+  partnerBlocked: string;
   httpsRequired: string;
   useChrome: string;
   useDesktop: string;
@@ -292,6 +301,8 @@ export interface Inbound {
   handoffMs: number | null;
   clipsMs: number | null;
   stableMs: number | null;
+  /** Researcher-only (facecheck=skip): the old face check that lets Continue open after webcamFallbackMs. For tests with a fake camera. */
+  faceFallback: boolean;
   /** `live` only when the URL asks for a real partner. Otherwise the scripted partner stays. */
   partnerMode: 'scripted' | 'live';
   room: string | null;

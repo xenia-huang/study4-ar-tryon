@@ -16,7 +16,7 @@ const key = JSON.parse(readFileSync('config/local.json', 'utf8')).researcherKey 
 const shots = 'docs/screenshots';
 
 function url(query: Record<string, string>): string {
-  const params = new URLSearchParams({ key, sim: '1', stableMs: '150', handoffMs: '60000', ...query });
+  const params = new URLSearchParams({ key, sim: '1', stableMs: '150', handoffMs: '60000', facecheck: 'skip', ...query });
   return `/?${params.toString()}`;
 }
 
@@ -1729,4 +1729,111 @@ test('entering the store and returning from the cart keeps two-way audio', async
   await expectInboundAudio(guest);
   await context.close();
   await browser.close();
+});
+
+/** Keeps Sheet rows in the page (never sent): fetch and sendBeacon to Apps Script are caught before they leave. */
+async function catchSheetRows(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const rows: string[] = [];
+    (window as unknown as { __rows: string[] }).__rows = rows;
+    const original = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (href.includes('script.google.com') && init?.method === 'POST') {
+        rows.push(String(init.body ?? ''));
+        return Promise.resolve(new Response('{}'));
+      }
+      return original(input, init);
+    };
+    navigator.sendBeacon = (href: string | URL, body?: BodyInit | null) => {
+      if (String(href).includes('script.google.com')) { rows.push(String(body ?? '')); return true; }
+      return false;
+    };
+  });
+}
+
+async function sheetRows(page: Page): Promise<{ row: { status?: string; reason?: string } }[]> {
+  return page.evaluate(() => (window as unknown as { __rows: string[] }).__rows.map((body) => JSON.parse(body)));
+}
+
+test('the end page shows how to get paid, not the participant code', async ({ page }) => {
+  for (const cond of ['IH', 'JH'] as const) {
+    await page.goto(url({ pid: `pay-${cond}`, cond, storeMs: '2500' }));
+    await practice(page);
+    if (await page.locator('[data-phase="store"]').count()) await page.keyboard.press('KeyE');
+    await page.locator('#confirm-clips').click();
+    const notice = page.locator('[data-pay-notice]');
+    await expect(notice).toContainText('Important: How to get paid');
+    await expect(notice).toContainText('If you do not paste the completion code, or paste it incorrectly, you will not be paid.');
+    await expect(page.locator('#copy-pid')).toHaveCount(0);
+    const text = await page.locator('.stage').innerText();
+    expect(text).not.toContain(`pay-${cond}`);
+    expect(text).not.toContain('participant code');
+    if (cond === 'JH') await expect(notice).toContainText('重要：如何獲得報酬');
+    else expect(/[㐀-鿿]/.test(text)).toBe(false);
+  }
+});
+
+test('no face on the camera for 1 minute stops the study', async () => {
+  test.setTimeout(150000);
+  const camera = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const page = await camera.newPage({ viewport: { width: 1366, height: 768 } });
+  try {
+    await catchSheetRows(page);
+    // The fake camera shows a test pattern with no face, and facecheck=skip is not set.
+    await page.goto(`http://127.0.0.1:4173${url({ pid: 'noface-ih', cond: 'IH', sim: '0', facecheck: 'no', storeMs: '300000' })}`);
+    await page.locator('#connect-id').fill('CLAUDE_TEST_NOFACE');
+    await page.locator('#allow').click();
+    await expect(page.locator('[data-phase="webcam"]')).toBeVisible({ timeout: 20000 });
+    await page.waitForTimeout(15000);
+    // The old 10-second fallback is gone: Continue stays off without a face.
+    await expect(page.locator('#webcam-next')).toBeDisabled();
+    await expect(page.locator('h1')).toHaveText('Cannot continue', { timeout: 60000 });
+    await expect(page.locator('.stage')).toContainText('Please go back to CloudResearch Connect and click Return.');
+    await expect(page.locator('.stage')).not.toContainText('攝影機');
+    expect(await page.locator('#webcam-next').count()).toBe(0);
+    const rows = await sheetRows(page);
+    expect(rows.filter((body) => body.row.reason === 'no_face' && body.row.status === 'blocked')).toHaveLength(1);
+    const types = await page.evaluate(() => window.__study4.events().map((event) => event.type));
+    expect(types).toContain('webcam_check_timeout');
+    // Closing the page afterwards does not write a second row.
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect((await sheetRows(page)).length).toBe(1);
+  } finally {
+    await camera.close();
+  }
+});
+
+test('when one person is stopped at the camera check, the partner is told and not left waiting', async () => {
+  test.setTimeout(150000);
+  const camera = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const context = await camera.newContext({ viewport: { width: 1366, height: 768 } });
+  try {
+    const host = await context.newPage();
+    const guest = await context.newPage();
+    await catchSheetRows(host);
+    await catchSheetRows(guest);
+    const shared = { cond: 'JH', partner: 'live', room: 'camstop1', signal: 'local', storeMs: '300000' };
+    // The host has a real (fake) camera with no face; the guest is simulated, so its face check passes.
+    await host.goto(`http://127.0.0.1:4173${url({ ...shared, pid: 'stop-host', seat: 'host', sim: '0', facecheck: 'no' })}`);
+    await guest.goto(`http://127.0.0.1:4173${url({ ...shared, pid: 'stop-guest', seat: 'guest' })}`);
+    await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 15000 });
+    await host.locator('#connect-id').fill('CLAUDE_TEST_HOST');
+    await host.locator('#allow').click();
+    await guest.locator('#allow').click();
+    await expect(guest.locator('#webcam-next')).toBeEnabled();
+    await guest.locator('#webcam-next').click();
+    await expect(host.locator('h1')).toHaveText(/Cannot continue/, { timeout: 80000 });
+    await expect(host.locator('.stage')).toContainText('攝影機 1 分鐘內都沒有偵測到你的臉');
+    await expect(guest.locator('h1')).toHaveText(/Cannot continue/, { timeout: 15000 });
+    await expect(guest.locator('.stage')).toContainText("Your partner's camera could not be used");
+    await expect(guest.locator('.stage')).toContainText('你的同伴的攝影機無法使用');
+    await expect(guest.locator('[data-block-reason="partner_blocked"]')).toHaveCount(1);
+    const hostRows = await sheetRows(host);
+    expect(hostRows.filter((body) => body.row.reason === 'no_face')).toHaveLength(1);
+    const guestTypes = await guest.evaluate(() => window.__study4.events().map((event) => event.type));
+    expect(guestTypes).toContain('partner_blocked');
+  } finally {
+    await camera.close();
+  }
 });

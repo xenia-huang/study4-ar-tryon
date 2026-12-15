@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 const key = JSON.parse(readFileSync('config/local.json', 'utf8')).researcherKey as string;
 
 function url(query: Record<string, string>): string {
-  const params = new URLSearchParams({ key, sim: '1', stableMs: '150', handoffMs: '60000', ...query });
+  const params = new URLSearchParams({ key, sim: '1', stableMs: '150', handoffMs: '60000', facecheck: 'skip', ...query });
   return `/?${params.toString()}`;
 }
 

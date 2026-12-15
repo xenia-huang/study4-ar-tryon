@@ -202,6 +202,8 @@ export class Session {
   private outgoing: MediaStream | null = null;
   private handedOff = false;
   private blockReason: BlockReason | null = null;
+  /** Set once the study stopped at the camera check (this person's camera, no face, or the partner's). */
+  private cameraStop: 'camera' | 'no_face' | 'partner_blocked' | null = null;
   private frozenStoreMs = 0;
   private frozenLostMs = 0;
   private frozenHandMs = 0;
@@ -258,6 +260,8 @@ export class Session {
             this.link?.sendStage(this.sentInStore);
             this.startRtcWatch();
             if (this.phase === 'store' || this.phase === 'cart') this.joinVoice();
+            // Stopped at the camera check: say so again, in case the partner was not connected the first time.
+            if (this.cameraStop && this.cameraStop !== 'partner_blocked') this.link?.sendBlocked(this.cameraStop);
           }
           this.updatePartnerWait();
           this.paintLiveStatus();
@@ -309,6 +313,7 @@ export class Session {
         onCancel: (name) => this.cancelEffect(name, 'partner'),
         onFinished: () => this.onPartnerFinished(),
         onResumed: () => this.onPartnerResumed(),
+        onBlocked: (reason) => this.onPartnerBlocked(reason),
         onStage: (store) => {
           this.partnerInStore = store;
           this.log.push(performance.now(), { type: 'partner_stage', actor: 'partner', store });
@@ -533,7 +538,6 @@ export class Session {
     else if (id === 'clip-btn') this.markClip();
     else if (id === 'confirm-clips') void this.finishClips();
     else if (id === 'download-log') this.downloadLog(false);
-    else if (id === 'copy-pid') void this.copyPid();
     else if (id === 'continue-survey' && this.handoffUrl) location.replace(this.handoffUrl);
     else if (id === 'end-store') this.endStore('researcher');
     else if (button?.dataset.copyLink) void this.copyShareLink(button);
@@ -733,7 +737,7 @@ export class Session {
     } catch (error) {
       this.log.push(performance.now(), { type: 'camera_denied', actor: 'system' });
       const missing = error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'NotReadableError');
-      this.renderBlocked('camera', missing ? this.config.copy.cameraMissing : this.config.copy.cameraDenied);
+      this.stopAtCamera('camera', missing ? this.config.copy.cameraMissing : this.config.copy.cameraDenied);
     } finally {
       if (allow) allow.disabled = false;
     }
@@ -771,9 +775,17 @@ export class Session {
         });
     }
     window.clearTimeout(this.webcamTimer);
-    this.webcamTimer = window.setTimeout(() => {
-      if (this.phase === 'webcam') this.noteFace(false, performance.now());
-    }, this.config.session.webcamFallbackMs);
+    if (this.inbound.faceFallback) {
+      // Researcher test runs with a fake camera (no face): Continue opens after webcamFallbackMs.
+      this.webcamTimer = window.setTimeout(() => {
+        if (this.phase === 'webcam') this.noteFace(false, performance.now());
+      }, this.config.session.webcamFallbackMs);
+    } else {
+      // No steady face within the time limit: the study stops here.
+      this.webcamTimer = window.setTimeout(() => {
+        if (this.phase === 'webcam' && !this.webcamPassed) this.stopNoFace();
+      }, this.config.session.webcamTimeoutMs ?? 60000);
+    }
     this.startLoop();
   }
 
@@ -786,7 +798,7 @@ export class Session {
       now,
       this.webcamStarted,
       this.inbound.stableMs ?? this.config.session.webcamStableMs,
-      this.config.session.webcamFallbackMs,
+      this.inbound.faceFallback ? this.config.session.webcamFallbackMs : null,
       this.config.session.webcamGapMs,
     );
     this.webcamGate = advanced.gate;
@@ -814,6 +826,57 @@ export class Session {
             : copy.lookingForFace);
     }
     if (button) button.disabled = !advanced.gate.passed;
+  }
+
+  /** The camera worked, but no steady face was seen in time. */
+  private stopNoFace(): void {
+    const ms = Math.round(performance.now() - this.webcamStarted);
+    this.log.push(performance.now(), { type: 'webcam_check_timeout', actor: 'system', ms });
+    this.stopAtCamera('no_face', this.config.copy.noFace);
+  }
+
+  /** The partner was stopped at the camera check, so this person cannot do the joint study either. */
+  private onPartnerBlocked(reason: 'camera' | 'no_face'): void {
+    this.log.push(performance.now(), { type: 'partner_blocked', actor: 'partner', reason });
+    if (this.cameraStop || this.handedOff) return;
+    // Both have to pass the camera check before the store opens, so this cannot come later; ignore it there anyway.
+    if (this.phase === 'store' || this.phase === 'cart' || this.phase === 'clips' || this.phase === 'handoff') return;
+    this.stopAtCamera('partner_blocked', this.config.copy.partnerBlocked);
+  }
+
+  /**
+   * Stops the study at the camera check: camera off, the "Cannot continue" page, and in a joint room the partner
+   * is told so they are not left waiting. No face and a stopped partner also write their row to the Sheet now.
+   */
+  private stopAtCamera(reason: 'camera' | 'no_face' | 'partner_blocked', message: string): void {
+    if (this.cameraStop || this.handedOff) return;
+    this.cameraStop = reason;
+    window.clearTimeout(this.webcamTimer);
+    this.looping = false;
+    this.tracker.stop();
+    this.stopCamera();
+    if (reason !== 'camera') {
+      this.setPhase('handoff');
+      this.summary = buildSummary(this.log.events, {
+        tutok: this.tutok,
+        tutorialMs: this.tutorialMs,
+        storeMs: this.frozenStoreMs,
+        storeStartedAt: this.storeStartedAt,
+        storeEndedAt: this.storeEndedAt,
+        trackingLostMs: this.frozenLostMs,
+        handLostMs: this.frozenHandMs,
+        clipsSaved: this.highlightsSaved(),
+      });
+      if (!this.inbound.sim && !this.dropoutSent) {
+        this.dropoutSent = true;
+        this.sendToSheets(this.summaryParams('blocked', reason));
+      }
+    }
+    if (reason === 'partner_blocked') this.link?.stop();
+    else if (this.link) {
+      try { this.link.sendBlocked(reason); } catch { /* Sent again when the partner connects. */ }
+    }
+    this.renderBlocked(reason, message);
   }
 
   private renderTutorial(): void {
@@ -2260,7 +2323,7 @@ export class Session {
     this.releaseMedia();
     // Every ending goes on to the survey by itself; Take survey stays on the page in case the browser blocks it.
     if (this.handoffUrl) {
-      // A finished session stays long enough to copy the participant code (it is also pre-filled in the survey).
+      // A finished session stays long enough to read how to get paid (the participant code is pre-filled in the survey).
       const wait = this.inbound.handoffMs ?? (status === 'complete' ? Math.max(15000, this.config.session.handoffDelayMs) : this.config.session.handoffDelayMs);
       const due = performance.now() + wait;
       const tick = (): void => {
@@ -2339,25 +2402,12 @@ export class Session {
     };
   }
 
-  /** The participant code to copy back into CloudResearch Connect. */
-  private pidBox(): string {
-    return `<div class="pid-box">
-      <p class="pid-label">${esc(bi('Your participant code (copy it back into CloudResearch):'))}</p>
-      <div class="pid-row"><code class="pid-code" data-pid-code>${esc(this.pid)}</code><button type="button" class="ghost" id="copy-pid">${esc(bi('Copy'))}</button></div>
-      <p class="note">${esc(bi('The same code is already filled in as the first question of the survey.'))}</p>
+  /** How participants get paid: the completion code comes at the end of the survey. The participant code is not shown. */
+  private payNotice(): string {
+    return `<div class="pay-notice" data-pay-notice>
+      <p class="pay-heading">${esc(bi('Important: How to get paid'))}</p>
+      <p>${esc(bi('You must complete and submit the survey to receive your completion code. Paste that code back into CloudResearch so we can approve your payment. If you do not paste the completion code, or paste it incorrectly, you will not be paid.'))}</p>
     </div>`;
-  }
-
-  private async copyPid(): Promise<void> {
-    const button = this.q('#copy-pid');
-    try {
-      await navigator.clipboard.writeText(this.pid);
-    } catch {
-      const code = this.q('[data-pid-code]');
-      if (code) { const range = document.createRange(); range.selectNodeContents(code); const sel = getSelection(); sel?.removeAllRanges(); sel?.addRange(range); document.execCommand('copy'); }
-    }
-    if (button) setText(button, bi('Copied'));
-    this.log.push(performance.now(), { type: 'pid_copied', actor: 'participant' });
   }
 
   private renderHandoff(status: SessionStatus, reason: BlockReason | null): void {
@@ -2369,7 +2419,7 @@ export class Session {
         <section class="card">
           ${this.brandLockup()}
           <h1>${esc(bi('Thank you! Now please take the survey.'))}</h1>
-          ${this.pidBox()}
+          ${this.payNotice()}
           <p>${esc(bi(this.handoffUrl ? 'The store part is done. The questionnaire opens in a moment. If it does not, press the button.' : 'The store part is done. Press the button to answer a short questionnaire.'))}</p>
           ${button}
           ${this.handoffUrl ? `<p class="note" data-survey-countdown></p>` : ''}
@@ -2379,7 +2429,8 @@ export class Session {
     }
     const params = this.summaryParams(status, reason);
     const rows = Object.entries(params)
-      .filter((entry) => entry[1] != null && entry[0] !== 'rid')
+      // The participant code and Connect ID are not shown to participants; they still go to the Sheet and the survey.
+      .filter((entry) => entry[1] != null && entry[0] !== 'rid' && entry[0] !== 'pid' && entry[0] !== 'connectid')
       .map(([key, value]) => `<div><span>${esc(key)}</span><b>${esc(String(value))}</b></div>`)
       .join('');
     const returning = this.handoffUrl ? `<p>${esc(this.config.copy.returning)}</p><p class="note">${esc(this.config.copy.redirectStuck)}</p>` : `<p>${esc(this.config.copy.returnFallback)}</p>`;
@@ -2427,12 +2478,12 @@ export class Session {
         ${this.brandLockup()}
         <h1>${esc(this.config.copy.resumeHeading)}</h1>
         <p>${esc(this.config.copy.resumeBody)}</p>
+        ${saved && this.surveyTarget() ? this.payNotice() : ''}
         <div class="row">
           ${saved && this.surveyTarget() ? `<a class="primary link take-survey" href="${esc(buildHandoffUrl(this.surveyTarget() ?? '', saved).url)}">${esc(bi('Take survey'))}</a>` : ''}
           ${this.inbound.researcher ? `<button type="button" id="download-log">${esc(this.config.copy.downloadLog)}</button>` : ''}
           ${restart}
         </div>
-        <p class="note">${esc(`Your participant code: ${this.pid}\n你的受試者代碼：${this.pid}`)}</p>
       </section>`);
   }
 

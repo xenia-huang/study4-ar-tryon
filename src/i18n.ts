@@ -247,6 +247,13 @@ export const ZH: Record<string, string> = {
   'No clips yet.': '還沒有片段。',
   'Session ended': '實驗已結束',
   'Cannot continue': '無法繼續',
+  'Important: How to get paid': '重要：如何獲得報酬',
+  'You must complete and submit the survey to receive your completion code. Paste that code back into CloudResearch so we can approve your payment. If you do not paste the completion code, or paste it incorrectly, you will not be paid.':
+    '你必須填完並送出問卷，才會看到完成任務代碼。請把這組代碼貼回 CloudResearch，我們才能核准付款。沒有貼上完成任務代碼，或代碼貼錯，將無法獲得報酬。',
+  'We could not see your face on the camera for 1 minute, so the study cannot continue. Please go back to CloudResearch Connect and click Return.':
+    '攝影機 1 分鐘內都沒有偵測到你的臉，所以實驗無法繼續。請回到 CloudResearch Connect 按 Return。',
+  "Your partner's camera could not be used, so the study cannot continue. Please go back to CloudResearch Connect and click Return.":
+    '你的同伴的攝影機無法使用，所以實驗無法繼續。請回到 CloudResearch Connect 按 Return。',
   'Simulation mode: the camera stays off.': '模擬模式：攝影機保持關閉。',
   'Simulation mode: no camera': '模擬模式：無攝影機',
   'Room': '房間',
