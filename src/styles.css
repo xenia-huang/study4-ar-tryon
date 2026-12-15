@@ -883,3 +883,9 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .tutorial-media video { position: absolute; inset: 0; }
 .hold-cue { position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; margin: 0; background: rgba(224, 138, 60, 0.95); color: white; font-weight: 800; font-size: 22px; border-radius: 999px; padding: 8px 22px; text-align: center; white-space: nowrap; pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
 .hold-cue .zh { display: inline; margin-left: 0.4em; margin-top: 0; font-size: 1em; }
+
+/* Solo entry link (solo.html) */
+.entry-page { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+.entry-page .card { max-height: none; }
+.entry-form { display: grid; gap: 10px; }
+.entry-form input { padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(58, 51, 44, 0.25); background: white; }

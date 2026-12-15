@@ -1,0 +1,117 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { describe, expect, it } from 'vitest';
+import { askAssign, cleanConnectId, connectIdFromLink, parseAssign, studyPageUrl } from '../../src/entry/soloEntry';
+
+const ENTRY = 'https://xenia-huang.github.io/study4-ar-tryon/solo.html';
+
+describe('solo entry link: page side', () => {
+  it('reads the Connect ID that CloudResearch adds as participantId', () => {
+    expect(connectIdFromLink(`${ENTRY}?k=abc&participantId=5f1a2b3c&assignmentId=x&projectId=y`)).toBe('5f1a2b3c');
+    expect(connectIdFromLink(`${ENTRY}?k=abc&connectid=%20AB12%20`)).toBe('AB12');
+  });
+
+  it('ignores a missing or unfilled placeholder', () => {
+    expect(connectIdFromLink(`${ENTRY}?k=abc`)).toBe('');
+    expect(connectIdFromLink(`${ENTRY}?k=abc&participantId=%7B%25PARTICIPANT_ID%25%7D`)).toBe('');
+    expect(cleanConnectId('{participantId}')).toBe('');
+    expect(cleanConnectId('a b')).toBe('');
+  });
+
+  it('opens the group page with k kept, cond set and the ID as participantId', () => {
+    const url = new URL(studyPageUrl(`${ENTRY}?k=58xq&participantId=ID9&assignmentId=A1&cond=JH`, 'IL', 'ID9'));
+    expect(url.pathname).toBe('/study4-ar-tryon/');
+    expect(url.searchParams.get('k')).toBe('58xq');
+    expect(url.searchParams.get('cond')).toBe('IL');
+    expect(url.searchParams.get('participantId')).toBe('ID9');
+    expect(url.searchParams.getAll('cond')).toHaveLength(1);
+  });
+
+  it('understands the receiver answers', () => {
+    expect(parseAssign({ ok: true, result: 'assigned', cond: 'IH' })).toEqual({ kind: 'go', cond: 'IH' });
+    expect(parseAssign({ ok: true, result: 'again', cond: 'IL' })).toEqual({ kind: 'go', cond: 'IL' });
+    expect(parseAssign({ ok: true, result: 'assigned', cond: 'JH' }).kind).toBe('error');
+    expect(parseAssign({ ok: true, result: 'used' })).toEqual({ kind: 'used' });
+    expect(parseAssign({ ok: true, result: 'full' })).toEqual({ kind: 'full' });
+    expect(parseAssign({ ok: false, error: 'boom' })).toEqual({ kind: 'error', error: 'boom' });
+  });
+
+  it('asks with action=assign and the ID', async () => {
+    let asked = '';
+    const fetchImpl = (async (url: string) => {
+      asked = url;
+      return new Response(JSON.stringify({ ok: true, result: 'assigned', cond: 'IH' }));
+    }) as unknown as typeof fetch;
+    expect(await askAssign('https://script.google.com/macros/s/x/exec', 'ID 7', fetchImpl)).toEqual({ kind: 'go', cond: 'IH' });
+    const q = new URL(asked).searchParams;
+    expect(q.get('action')).toBe('assign');
+    expect(q.get('id')).toBe('ID 7');
+  });
+});
+
+// The decision inside the Apps Script receiver (no Google services needed).
+type Row = { at: number; id: string; result: string; cond: string };
+type Group = { any: string[]; complete: string[] };
+const code = readFileSync('tools/sheets-receiver/Code.gs', 'utf8');
+const ctx: Record<string, unknown> = {};
+runInNewContext(code, ctx);
+const decide = ctx.decideSolo as (s: unknown, rand: () => number) => { result: string; cond?: string; counts: Record<string, { done: number; pending: number }> };
+
+const NOW = Date.UTC(2026, 11, 15, 4, 0, 0);
+const MIN = 60000;
+function state(id: string, log: Row[], groups: Partial<Record<'IH' | 'IL', Group>> = {}, target = 100) {
+  return {
+    id, now: NOW, log, order: ['IH', 'IL'], target, pendingMs: 60 * MIN, againMs: 10 * MIN,
+    groups: { IH: groups.IH ?? { any: [], complete: [] }, IL: groups.IL ?? { any: [], complete: [] } },
+  };
+}
+const sent = (id: string, cond: string, minutesAgo: number, result = 'assigned'): Row => ({ at: NOW - minutesAgo * MIN, id, result, cond });
+
+describe('solo entry link: receiver decision', () => {
+  it('picks at random on a tie', () => {
+    expect(decide(state('new', []), () => 0).cond).toBe('IH');
+    expect(decide(state('new', []), () => 0.99).cond).toBe('IL');
+  });
+
+  it('sends to the group with fewer completed plus on-the-way people', () => {
+    const log = [sent('a', 'IH', 120), sent('b', 'IH', 100), sent('c', 'IL', 90)];
+    const groups = { IH: { any: ['a', 'b'], complete: ['a', 'b'] }, IL: { any: ['c'], complete: ['c'] } };
+    const out = decide(state('new', log, groups), () => 0);
+    expect(out).toMatchObject({ result: 'assigned', cond: 'IL' });
+    expect(out.counts).toEqual({ IH: { done: 2, pending: 0 }, IL: { done: 1, pending: 0 } });
+  });
+
+  it('counts recent unfinished people as on the way, and forgets them after an hour', () => {
+    const groups = { IH: { any: ['a'], complete: ['a'] }, IL: { any: [], complete: [] } };
+    // IL has one person sent 5 min ago: 1 vs 1, tie.
+    expect(decide(state('new', [sent('a', 'IH', 200), sent('x', 'IL', 5)], groups), () => 0.99).counts.IL).toEqual({ done: 0, pending: 1 });
+    // Two recent IL people outweigh one done IH.
+    expect(decide(state('new', [sent('a', 'IH', 200), sent('x', 'IL', 5), sent('y', 'IL', 3)], groups), () => 0.99).cond).toBe('IH');
+    // Sent 2 hours ago and never finished: a dropout, not counted.
+    expect(decide(state('new', [sent('a', 'IH', 200), sent('x', 'IL', 120)], groups), () => 0).cond).toBe('IL');
+  });
+
+  it('refuses an ID already in either sheet, any status, any letter case', () => {
+    const groups = { IH: { any: [], complete: [] }, IL: { any: ['robert'], complete: [] } };
+    expect(decide(state('Robert', [], groups), () => 0)).toMatchObject({ result: 'used' });
+  });
+
+  it('refuses an ID the entry already sent, once 10 minutes have passed or a row exists', () => {
+    expect(decide(state('z', [sent('z', 'IL', 30)]), () => 0).result).toBe('used');
+    expect(decide(state('z', [sent('z', 'IL', 2)], { IL: { any: ['z'], complete: [] } }), () => 0).result).toBe('used');
+  });
+
+  it('sends a quick reload (no row yet, under 10 minutes) back to the same group', () => {
+    expect(decide(state('z', [sent('z', 'IL', 2)]), () => 0)).toMatchObject({ result: 'again', cond: 'IL' });
+  });
+
+  it('does not count used / again rows, and closes a group at the target', () => {
+    const log = [sent('a', 'IH', 50), sent('a', 'IH', 49, 'again'), sent('q', '', 1, 'used'), sent('b', 'IL', 40)];
+    const groups = { IH: { any: ['a'], complete: ['a'] }, IL: { any: ['b'], complete: [] } };
+    const out = decide(state('new', log, groups, 1), () => 0);
+    expect(out.counts).toEqual({ IH: { done: 1, pending: 0 }, IL: { done: 0, pending: 1 } });
+    expect(out.cond).toBe('IL');
+    const full = decide(state('new', log, { IH: groups.IH, IL: { any: ['b'], complete: ['b'] } }, 1), () => 0);
+    expect(full.result).toBe('full');
+  });
+});

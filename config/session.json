@@ -23,6 +23,7 @@
   "webcamGapMs": 400,
   "handoffDelayMs": 1500,
   "surveyUrl": { "JH": "https://docs.google.com/forms/d/e/1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw/viewform?usp=pp_url&entry.114413608=PID&entry.1386010221=COND", "JL": "https://docs.google.com/forms/d/e/1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw/viewform?usp=pp_url&entry.114413608=PID&entry.1386010221=COND", "JH-EN": "https://docs.google.com/forms/d/e/1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw/viewform?usp=pp_url&entry.114413608=PID&entry.1386010221=COND" },
+  "soloEntryEndpoint": "https://script.google.com/macros/s/AKfycbzqvyX6TTw3ZItFW2dSlKWCXpvEfa_JTbDdgFnsfGbrq0bY_Ax013mSDmyKkjynRRETrw/exec",
   "sheetsEndpoint": "https://script.google.com/macros/s/AKfycbxtz3e-HPow2m0_cL_dJceqEP9sZM7dDaS4Byp-VZP95VXuvaAiKNlRVMdLipKNnDEx3g/exec",
   "minStoreMs": 0,
   "accessKeySha256": "598e7a54d365a0e5d74e92bebb37e4abadf1b52f24534148f3a26a391be3cfdf",

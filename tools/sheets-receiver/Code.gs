@@ -8,6 +8,12 @@
  * Relay (TURN) for the two-person rooms: Project Settings → Script Properties → add
  * CF_TURN_KEY_ID and CF_TURN_API_TOKEN (from Cloudflare → Realtime → TURN Server → the TURN key).
  * The site then calls this URL with ?action=turn and gets short-lived relay credentials.
+ *
+ * One link for both solo conditions: solo.html calls this URL with ?action=assign&id=<Connect ID>.
+ * It refuses an ID already seen (in the IH/IL sheets or the assignment log), else sends the person to
+ * the solo group with fewer completed participants (random on a tie) and writes a row in ENTRY_BOOK.
+ * It has its own deployment ("Study 4 solo entry", soloEntryEndpoint in config/session.json), so the
+ * receiver deployment the study pages post to keeps its version.
  */
 
 var SHEETS = {
@@ -24,8 +30,23 @@ var FIRST_DATA_ROW = 3; // rows 1–2 are the English and Chinese headers
 var TURN_TTL_SECONDS = 86400; // credentials Cloudflare hands out last 24 h
 var TURN_CACHE_SECONDS = 21600; // reuse one set for 6 h (the cache maximum), well inside the 24 h
 
+// Solo entry link (solo.html): assignment log, groups and target.
+var ENTRY_BOOK = '1XSr0dUFWlTTKJExpqg48vxmj1uai0z6VJM7kPsHb6og'; // "Study 4 單人入口分配紀錄"
+var ENTRY_TAB = '分配紀錄';
+var ENTRY_GROUPS = ['IH', 'IL'];
+var ENTRY_TARGET = 100; // completed participants per group; a group stops taking people at this number
+var ENTRY_PENDING_MINUTES = 60; // someone sent less than this long ago, not finished yet, still counts as on the way
+var ENTRY_AGAIN_MINUTES = 10; // the same ID back this soon, with no row yet in IH/IL (reload, double click): same group again
+
 function doGet(e) {
   var action = e && e.parameter ? String(e.parameter.action || '') : '';
+  if (action === 'assign') {
+    try {
+      return reply(assignSolo(e.parameter.id));
+    } catch (err) {
+      return reply({ ok: false, error: String(err).slice(0, 200) });
+    }
+  }
   if (action !== 'turn') return reply({ ok: false, error: 'unknown action' });
   try {
     return reply({ ok: true, iceServers: turnServers() });
@@ -65,6 +86,96 @@ function testTurn() {
   CacheService.getScriptCache().remove('turn');
   var servers = turnServers();
   Logger.log('relay entries: ' + servers.length + ', addresses: ' + servers.reduce(function (n, s) { return n + [].concat(s.urls).length; }, 0));
+}
+
+/** Solo entry: check the Connect ID, pick IH or IL, log it. Runs under the script lock, so two people at once are handled one after the other. */
+function assignSolo(rawId) {
+  var id = String(rawId || '').trim();
+  if (!id || id.length > 64) return { ok: false, error: 'missing id' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    var groups = {};
+    ENTRY_GROUPS.forEach(function (g) { groups[g] = readGroup(SHEETS[g]); });
+    var log = SpreadsheetApp.openById(ENTRY_BOOK).getSheetByName(ENTRY_TAB);
+    var lastRow = log.getLastRow();
+    var past = lastRow >= FIRST_DATA_ROW
+      ? log.getRange(FIRST_DATA_ROW, 1, lastRow - FIRST_DATA_ROW + 1, 4).getValues().map(function (r) {
+        return { at: r[0] instanceof Date ? r[0].getTime() : new Date(String(r[0]).replace(' ', 'T') + '+08:00').getTime(), id: String(r[1]), result: String(r[2]), cond: String(r[3]) };
+      })
+      : [];
+    var out = decideSolo({
+      id: id, now: Date.now(), groups: groups, log: past, order: ENTRY_GROUPS,
+      target: ENTRY_TARGET, pendingMs: ENTRY_PENDING_MINUTES * 60000, againMs: ENTRY_AGAIN_MINUTES * 60000
+    }, Math.random);
+    // The apostrophe keeps an ID like 00123 as text.
+    var row = [taipeiNow(), "'" + id, out.result, out.cond || ''];
+    ENTRY_GROUPS.forEach(function (g) { row.push(out.counts[g].done, out.counts[g].pending); });
+    log.appendRow(row);
+    return out.cond ? { ok: true, result: out.result, cond: out.cond } : { ok: true, result: out.result };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Connect IDs on any row, and on rows with status complete, of one condition's sheet (lower case). */
+function readGroup(sheetId) {
+  var sheet = SpreadsheetApp.openById(sheetId).getSheetByName(DATA_TAB);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var idCol = headers.indexOf('connectid');
+  var statusCol = headers.indexOf('status');
+  var any = [];
+  var complete = [];
+  var last = sheet.getLastRow();
+  if (idCol >= 0 && last >= FIRST_DATA_ROW) {
+    sheet.getRange(FIRST_DATA_ROW, 1, last - FIRST_DATA_ROW + 1, headers.length).getValues().forEach(function (r) {
+      var cid = String(r[idCol] || '').trim().toLowerCase();
+      if (!cid) return;
+      any.push(cid);
+      if (statusCol >= 0 && String(r[statusCol]) === 'complete') complete.push(cid);
+    });
+  }
+  return { any: any, complete: complete };
+}
+
+/**
+ * The decision, with no Google services (unit-tested in tests/unit/soloEntry.test.ts).
+ * Counts only people this entry sent: done = sent here and has a complete row in that group's sheet;
+ * pending = sent less than pendingMs ago and not complete yet. Rows typed in by hand or from the old
+ * direct links don't count toward the 100, but their Connect IDs are still refused.
+ * Returns { result: 'assigned' | 'again' | 'used' | 'full', cond?, counts }.
+ */
+function decideSolo(s, rand) {
+  var key = s.id.trim().toLowerCase();
+  var counts = {};
+  s.order.forEach(function (g) { counts[g] = { done: 0, pending: 0 }; });
+  var has = function (list, v) { return list.indexOf(v) >= 0; };
+  var mine = null;
+  var seenDone = {};
+  s.log.forEach(function (row) {
+    if (row.result !== 'assigned' && row.result !== 'again') return;
+    var g = row.cond;
+    if (!counts[g]) return;
+    var cid = row.id.trim().toLowerCase();
+    if (cid === key && !mine) mine = row;
+    if (row.result === 'again' || seenDone[g + '|' + cid]) return;
+    seenDone[g + '|' + cid] = true;
+    if (has(s.groups[g].complete, cid)) counts[g].done++;
+    else if (s.now - row.at < s.pendingMs) counts[g].pending++;
+  });
+  var inSheets = s.order.some(function (g) { return has(s.groups[g].any, key); });
+  if (mine && !inSheets && s.now - mine.at < s.againMs) return { result: 'again', cond: mine.cond, counts: counts };
+  if (mine || inSheets) return { result: 'used', counts: counts };
+  var open = s.order.filter(function (g) { return counts[g].done < s.target; });
+  if (!open.length) return { result: 'full', counts: counts };
+  var load = function (g) { return counts[g].done + counts[g].pending; };
+  var low = Math.min.apply(null, open.map(load));
+  var best = open.filter(function (g) { return load(g) === low; });
+  return { result: 'assigned', cond: best[Math.floor(rand() * best.length) % best.length], counts: counts };
+}
+
+function taipeiNow() {
+  return Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss');
 }
 
 function doPost(e) {
