@@ -634,7 +634,7 @@ export class Session {
         <div class="consent-side">
           ${this.connectIdBox()}
           ${this.inbound.entry ? this.friendNote() : ''}
-          ${this.liveBanner()}
+          ${this.inbound.entry ? '' : this.liveBanner()}
           ${this.inbound.entry ? '' : this.joinRoomBox()}
           ${sim}
           <p data-mic-permission role="alert" hidden></p>
@@ -3967,6 +3967,7 @@ export class Session {
 
   private liveStatusText(): string {
     if (!this.liveCopy) return '';
+    if (this.liveStatus.state === 'waiting' && this.inbound.entry) return bi('Waiting for your partner. Send them the room link below.');
     if (this.liveStatus.state === 'waiting') return bi('Not connected yet. Your partner must open this same link (it contains the room). Opening the survey link again starts a different room, so microphones, emoji, and effects will not cross.');
     if (this.liveStatus.state === 'connecting') return bi('Connecting…');
     if (this.liveStatus.state === 'connected') return bi('Connected');
