@@ -21,14 +21,10 @@ jobs:
           curl -s "$B/config/copy.json" -o c.json
           printf 'copy.json CloudResearch: '; grep -c CloudResearch c.json || true
           printf 'copy.json Prolific return: '; grep -c 'return your submission' c.json || true
-      - name: where Connect ID still appears on the public form
+      - name: public form text after Prolific edits
         run: |
           F="https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform"
           curl -sL "$F" -o f.html
-          grep -o -F -n "Connect ID" f.html | head
-          python3 -c "
-          import re
-          t=open('f.html',encoding='utf-8').read()
-          for m in re.finditer('Connect ID',t):
-              print(repr(t[max(0,m.start()-200):m.end()+80]))
-          "
+          for s in "Payment is made through Prolific" "Your Prolific ID is used only" "your Prolific account" "a link back to Prolific and a completion code" "enter your Prolific ID" "Prolific ID (the same ID" "CloudResearch" "Connect ID" "C12248D7" "7ThM" "Please enter your Prolific ID without spaces." "wait for a while" "time delay" "lagged significantly."; do
+            printf 'FORM %s: ' "$s"; grep -c -F "$s" f.html || true
+          done
