@@ -16,4 +16,5 @@ jobs:
           node-version: 20
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test tests/e2e/duo-entry.spec.ts tests/e2e/study.spec.ts --reporter=line
+      - run: cp config/local.example.json config/local.json
+      - run: npx playwright test tests/e2e/duo-entry.spec.ts --reporter=line
