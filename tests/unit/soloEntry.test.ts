@@ -153,6 +153,12 @@ describe('solo entry link: receiver decision', () => {
     expect(decide(state('z', [sent('z', 'IL', 2)], { IL: { any: ['z'], complete: [] } }), () => 0).result).toBe('used');
   });
 
+  it('refuses an ID the other shared link already let in (solo vs duo, either way)', () => {
+    const s = { ...state('Robert', []), otherIds: ['robert'] };
+    expect(decide(s, () => 0)).toMatchObject({ result: 'used' });
+    expect(decide({ ...state('new', []), otherIds: ['robert'] }, () => 0).result).toBe('assigned');
+  });
+
   it('sends a quick reload (no row yet, under 10 minutes) back to the same group', () => {
     expect(decide(state('z', [sent('z', 'IL', 2)]), () => 0)).toMatchObject({ result: 'again', cond: 'IL' });
   });

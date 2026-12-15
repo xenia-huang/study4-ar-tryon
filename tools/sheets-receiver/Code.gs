@@ -10,8 +10,8 @@
  * The site then calls this URL with ?action=turn and gets short-lived relay credentials.
  *
  * Shared links: solo.html calls this URL with ?action=assign&id=<Connect ID> (IH or IL), duo.html with
- * &kind=duo (JH-EN or JL, plus a room code). It refuses an ID already seen (in that kind's sheets or its
- * assignment log), else sends the person to the group with fewer completed participants (random on a tie)
+ * &kind=duo (JH-EN or JL, plus a room code). It refuses an ID already seen (in the IH, IL, JH-EN or JL sheets,
+ * or in either assignment log: someone who did solo can't do duo, and the other way round), else sends the person to the group with fewer completed participants (random on a tie)
  * and writes a row in ENTRY_BOOK. ?action=room&room=<code> gives the group of a room the duo link handed out.
  * It has its own deployment ("Study 4 solo entry", soloEntryEndpoint in config/session.json), so the
  * receiver deployment the study pages post to keeps its version.
@@ -113,18 +113,32 @@ function assignEntry(rawId, kind) {
   if (!id || id.length > 64) return { ok: false, error: 'missing id' };
   var groups = {};
   entry.groups.forEach(function (g) { groups[g] = readGroup(SHEETS[g]); });
+  // The other shared link's people are refused too: their group sheets (JH, the bilingual site, is not checked).
+  var other = ENTRIES[kind === 'duo' ? 'solo' : 'duo'];
+  var otherIds = [];
+  other.groups.forEach(function (g) { otherIds = otherIds.concat(readGroup(SHEETS[g]).any); });
   var width = 4 + entry.groups.length * 2 + 1;
   var lock = LockService.getScriptLock();
   lock.waitLock(28000);
   try {
-    var log = SpreadsheetApp.openById(ENTRY_BOOK).getSheetByName(entry.tab);
+    var book = SpreadsheetApp.openById(ENTRY_BOOK);
+    var log = book.getSheetByName(entry.tab);
     var lastRow = log.getLastRow();
     var rows = lastRow >= FIRST_DATA_ROW ? log.getRange(FIRST_DATA_ROW, 1, lastRow - FIRST_DATA_ROW + 1, width).getValues() : [];
     var past = rows.map(function (r) {
       return { at: r[0] instanceof Date ? r[0].getTime() : new Date(String(r[0]).replace(' ', 'T') + '+08:00').getTime(), id: String(r[1]), result: String(r[2]), cond: String(r[3]), room: String(r[width - 1] || '') };
     });
+    // ...and the other link's assignment log (people it let in, even before they have a row).
+    var otherLog = book.getSheetByName(other.tab);
+    var otherLast = otherLog.getLastRow();
+    if (otherLast >= FIRST_DATA_ROW) {
+      otherLog.getRange(FIRST_DATA_ROW, 2, otherLast - FIRST_DATA_ROW + 1, 2).getValues().forEach(function (r) {
+        var result = String(r[1]);
+        if (result === 'assigned' || result === 'again') otherIds.push(String(r[0]).trim().toLowerCase());
+      });
+    }
     var out = decideSolo({
-      id: id, now: Date.now(), groups: groups, log: past, order: entry.groups,
+      id: id, now: Date.now(), groups: groups, log: past, order: entry.groups, otherIds: otherIds,
       target: entry.target, pendingMs: ENTRY_PENDING_MINUTES * 60000, againMs: ENTRY_AGAIN_MINUTES * 60000
     }, Math.random);
     var room = '';
@@ -222,6 +236,8 @@ function decideSolo(s, rand) {
     else if (s.now - row.at < s.pendingMs) counts[g].pending++;
   });
   var inSheets = s.order.some(function (g) { return has(s.groups[g].any, key); });
+  // Seen by the other shared link (its sheets or its log): never a place here.
+  if (has(s.otherIds || [], key)) return { result: 'used', counts: counts };
   if (mine && !inSheets && s.now - mine.at < s.againMs) return { result: 'again', cond: mine.cond, counts: counts };
   if (mine || inSheets) return { result: 'used', counts: counts };
   var open = s.order.filter(function (g) { return counts[g].done < s.target; });
