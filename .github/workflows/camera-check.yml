@@ -1,23 +1,28 @@
-name: Camera and end page check (diagnostic, never merged)
+name: Form field id check (diagnostic, never merged)
 on:
   push:
     branches: [claude-camera-check]
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run build
-      - run: mkdir -p /tmp/site && cp -r dist /tmp/site/study4-ar-tryon && (python3 -m http.server 4173 -d /tmp/site > /tmp/preview.log 2>&1 &) && sleep 2
-      - run: mkdir -p shots && node tools/shots.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: shots, path: shots }
-      - name: Print screenshots (mock data only)
-        if: always()
-        run: for f in shots/*.png; do echo "==B64 $(basename $f) $(base64 -w0 $f)"; done
+      - name: Read field ids of the public form
+        run: |
+          curl -sL "https://docs.google.com/forms/d/e/1FAIpQLSfy6fBe1YbH-kdr0YjlE44GeBmbwhK7XXgDVMet4-n_UA7ODg/viewform" -o /tmp/form.html
+          python3 - <<'PY'
+          import json, re
+          html = open('/tmp/form.html', encoding='utf-8').read()
+          m = re.search(r'FB_PUBLIC_LOAD_DATA_ = (.*?);</script>', html, re.S)
+          if not m:
+              print('no form data found'); raise SystemExit
+          d = json.loads(m.group(1))
+          print('form title:', d[1][8] if len(d[1]) > 8 else None)
+          items = d[1][1] or []
+          print('item count:', len(items))
+          for it in items:
+              t = (it[1] or '')
+              if t.startswith('Session reference') or t.startswith('Connect ID'):
+                  ids = [x[0] for x in (it[4] or [])]
+                  print('field:', t[:40], '| entry ids:', ids)
+          PY
