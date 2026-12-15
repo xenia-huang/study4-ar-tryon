@@ -1,0 +1,23 @@
+name: Solo entry check (diagnostic, never merged)
+on:
+  push:
+    branches: [claude-solo-entry-check]
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Mocked entry tests (dev server)
+        run: npx playwright test tests/e2e/solo-entry.spec.ts --reporter=line
+      - run: npm run build
+      - name: Live entry test (built site, real receiver, CLAUDE_TEST ids)
+        env: { RUN_TAG: "${{ github.run_number }}" }
+        run: npx playwright test -c playwright.live.config.ts tests/e2e/solo-entry-live.spec.ts --reporter=line
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: test-results }
