@@ -38,7 +38,9 @@ export type LiveWire =
   /** Whether this person is in the try-on store now. The partner's voice is heard only while both are. */
   | { type: 'stage'; store: boolean }
   /** The media call dropped. The other side should drop its call and let the host offer again. */
-  | { type: 'media_reset' };
+  | { type: 'media_reset' }
+  /** This person was stopped at the camera check and cannot go on. */
+  | { type: 'blocked'; reason: 'camera' | 'no_face' };
 
 /** Room codes are short and safe to put in a PeerJS id. */
 export function sanitizeRoom(raw: string | null | undefined): string | null {
@@ -89,5 +91,5 @@ export function isLiveWire(value: unknown): value is LiveWire {
   return type === 'hello' || type === 'welcome' || type === 'full' || type === 'bye'
     || type === 'ping' || type === 'pong' || type === 'look' || type === 'gesture' || type === 'emoji' || type === 'mic'
     || type === 'attempt' || type === 'effect' || type === 'id' || type === 'cancel' || type === 'finished' || type === 'resumed'
-    || type === 'media_reset' || type === 'stage';
+    || type === 'media_reset' || type === 'stage' || type === 'blocked';
 }

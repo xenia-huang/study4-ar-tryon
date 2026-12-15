@@ -63,6 +63,7 @@ https://xenia-huang.github.io/study4-ar-tryon/?pid={PID}&cond={CODE}&return={URL
 | `handoffMs` | No | With a valid key, delay before auto-redirect |
 | `clipsMs` | No | With a valid key, highlight-phase length |
 | `stableMs` | No | With a valid key, how long the face must stay visible at the camera check |
+| `facecheck` | No | `skip` with a valid key brings back the old check (Continue opens after `webcamFallbackMs` without a face). For tests with a fake camera. |
 | `hud` | No | `1` with a valid key shows FPS, face, hands, and tracking-lost % |
 
 Unknown parameters are ignored. The return URL is not sent anywhere except the final redirect and, if the app is in an iframe, as the `postMessage` target origin.
@@ -107,13 +108,15 @@ Requests are handled one at a time under the script lock, so people arriving tog
 
 1. Browser gate. Desktop Chrome or Edge, secure context, camera API present. Phones, tablets, Firefox, and Safari stop here with a return link. Chromium browsers that identify as Chrome are allowed.
 2. Short privacy reminder, then camera permission. Video is requested without audio.
-3. Webcam check. Continue stays off until a face is detected for 2 seconds (`webcamStableMs`).
+3. Webcam check. Continue stays off until a face is detected for 2 seconds (`webcamStableMs`). With no camera, a blocked camera, or no face within 1 minute (`webcamTimeoutMs`), the study stops and asks the person to go back to CloudResearch Connect and click Return. No face and a stopped partner each write one `blocked` row (`reason` `no_face` or `partner_blocked`). In a joint room the partner is told at once and stops too, so nobody waits for someone who cannot come.
 4. Practice, same for every condition: swipe, pinch, one hand, both hands, with immediate feedback and no partner. Help appears at 90 seconds. At 150 seconds, **Continue anyway** is offered and `tutok` stays 0 if any step was missed.
 5. A short interstitial, then the store. The countdown starts when the store is interactive. It cannot be skipped. Default length is 5 minutes (`storeDurationMs`).
 6. Highlight clips, up to 60 seconds. Saving is optional and local.
 7. Redirect back to `return` with `location.replace`.
 
 A finished `pid` + `cond` in the same tab does not start the store again. The tab shows the completion screen instead.
+
+The end page does not show the participant code; it is still written to the Sheet and pre-filled in the survey. Above Take survey it says how to get paid: submit the survey to get the completion code, then paste that code into CloudResearch.
 
 ## Gestures and effects
 

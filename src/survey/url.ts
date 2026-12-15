@@ -52,6 +52,7 @@ export function parseInbound(href: string, expectedKeySha256: string, providedKe
     handoffMs: clamp(num('handoffMs'), 200, 120000),
     clipsMs: clamp(num('clipsMs'), 1000, 120000),
     stableMs: clamp(num('stableMs'), 0, 10000),
+    faceFallback: researcher && q.get('facecheck') === 'skip',
     // Joint conditions use a live two-person room unless the URL asks for the scripted partner.
     partnerMode: q.get('partner') === 'scripted' ? 'scripted' : 'live',
     room: sanitizeRoom(q.get('room')),

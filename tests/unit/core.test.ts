@@ -591,6 +591,16 @@ describe('webcam continue gate', () => {
     expect(step.gate.fallback).toBe(true);
   });
 
+  it('never opens Continue without a face when there is no fallback (participants)', () => {
+    let step = advanceWebcamGate(freshWebcamGate(), false, 0, 0, stableMs, null, gapMs);
+    step = advanceWebcamGate(step.gate, false, 120000, 0, stableMs, null, gapMs);
+    expect(step.gate.passed).toBe(false);
+    expect(step.status).toBe('looking');
+    step = advanceWebcamGate(step.gate, true, 120000, 0, stableMs, null, gapMs);
+    step = advanceWebcamGate(step.gate, true, 120000 + stableMs, 0, stableMs, null, gapMs);
+    expect(step.status).toBe('detected');
+  });
+
   it('tracks the larger central face when another face is at the edge', () => {
     const edge = [
       { x: 0.02, y: 0.4 },

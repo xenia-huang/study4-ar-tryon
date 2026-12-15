@@ -845,10 +845,6 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .connect-id label .zh { display: inline; margin-left: 0.4em; }
 .connect-id input { padding: 8px 10px; border: 1px solid rgba(0,0,0,0.3); border-radius: 8px; font: inherit; }
 
-.pid-box { display: grid; gap: 6px; padding: 12px 16px; border: 2px solid var(--select, #2b2622); border-radius: 12px; text-align: left; }
-.pid-label { margin: 0; font-weight: 700; }
-.pid-row { display: flex; gap: 12px; align-items: center; }
-.pid-code { font-size: 26px; font-weight: 800; letter-spacing: 0.08em; user-select: all; }
 
 /* Consent page: one screen, no scrolling. Joint rooms put the text left and the room / Connect ID / Allow camera right. */
 .consent-main, .consent-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -889,3 +885,7 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .entry-page .card { max-height: none; }
 .entry-form { display: grid; gap: 10px; }
 .entry-form input { padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(58, 51, 44, 0.25); background: white; }
+
+.pay-notice { display: grid; gap: 6px; padding: 12px 16px; border: 2px solid var(--select, #2b2622); border-radius: 12px; text-align: left; }
+.pay-notice p { margin: 0; }
+.pay-notice .pay-heading { font-weight: 800; }

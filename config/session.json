@@ -20,6 +20,7 @@
   "maxClips": 3,
   "webcamStableMs": 2000,
   "webcamFallbackMs": 10000,
+  "webcamTimeoutMs": 60000,
   "webcamGapMs": 400,
   "handoffDelayMs": 1500,
   "surveyUrl": { "JH": "https://docs.google.com/forms/d/e/1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw/viewform?usp=pp_url&entry.114413608=PID&entry.1386010221=COND", "JL": "https://docs.google.com/forms/d/e/1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw/viewform?usp=pp_url&entry.114413608=PID&entry.1386010221=COND", "JH-EN": "https://docs.google.com/forms/d/e/1FAIpQLSc56DFS1ucynHsMJiAqTVUAtg0k49mRq_plniFjwwxnSsrhEw/viewform?usp=pp_url&entry.114413608=PID&entry.1386010221=COND" },

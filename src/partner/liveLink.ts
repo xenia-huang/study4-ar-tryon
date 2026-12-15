@@ -40,6 +40,8 @@ export interface LiveLinkOptions {
   onCancel?: (name: EffectName) => void;
   onFinished?: () => void;
   onResumed?: () => void;
+  /** The partner was stopped at the camera check. */
+  onBlocked?: (reason: 'camera' | 'no_face') => void;
   /** The partner entered (true) or left (false) the try-on store. */
   onStage?: (store: boolean) => void;
   /** Do not offer or answer until the microphone track is on the stream. */
@@ -237,6 +239,11 @@ export class LiveLink {
   /** Tell the partner this person pressed End, while the data channel is still open. */
   sendFinished(): void {
     this.send({ type: 'finished' });
+  }
+
+  /** Tell the partner this person was stopped at the camera check and cannot go on. */
+  sendBlocked(reason: 'camera' | 'no_face'): void {
+    this.send({ type: 'blocked', reason });
   }
 
   /** Tell the partner this person came back to the store from the cart. */
@@ -928,6 +935,7 @@ export class LiveLink {
     if (body.type === 'finished') this.opts.onFinished?.();
     if (body.type === 'resumed') this.opts.onResumed?.();
     if (body.type === 'stage') this.opts.onStage?.(!!body.store);
+    if (body.type === 'blocked') this.opts.onBlocked?.(body.reason === 'no_face' ? 'no_face' : 'camera');
   }
 
   private welcomePeer(from: string): void {
