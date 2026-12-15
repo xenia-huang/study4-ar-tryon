@@ -13,7 +13,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: (npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &) && sleep 4
+      - run: mkdir -p /tmp/site && cp -r dist /tmp/site/study4-ar-tryon && (python3 -m http.server 4173 -d /tmp/site > /tmp/preview.log 2>&1 &) && sleep 2
       - run: mkdir -p shots && node tools/shots.mjs
       - uses: actions/upload-artifact@v4
         if: always()
