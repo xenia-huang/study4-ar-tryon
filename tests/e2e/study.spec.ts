@@ -1173,6 +1173,24 @@ test('back on the cart returns to the store with the time left and keeps the car
   expect(types.filter((type) => type === 'store_end')).toHaveLength(2);
 });
 
+test('English-only sites show cart prices in US dollars, the bilingual site in NT$', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 640 });
+  for (const [cond, unit, total] of [['IH', '$59', '$84'], ['JH', 'NT$1,890', 'NT$2,680']] as const) {
+    await page.goto(url({ pid: `usd-${cond}`, cond, storeMs: '4000' }));
+    await reachStore(page);
+    await expect(page.locator('[data-cart-product]').first()).toBeVisible({ timeout: 15000 });
+    const aviator = page.locator('[data-cart-product="sunglass-aviator"]');
+    await expect(aviator.locator('.cart-price')).toHaveText(unit);
+    await aviator.click();
+    await page.locator('[data-cart-product="hat-cap"]').click();
+    await expect(page.locator('[data-cart-total]')).toContainText(`Total ${total}`);
+    if (cond === 'IH') {
+      await expect(page.locator('.cart-page')).not.toContainText('NT$');
+      await page.screenshot({ path: 'test-results/cart-usd-IH.png' });
+    }
+  }
+});
+
 test('a store that runs out of time opens the cart without Back', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 640 });
   await page.goto(url({ pid: 'no-back', cond: 'IH', storeMs: '4000' }));

@@ -1,7 +1,7 @@
 import { partnerVoiceOpen } from './voiceGate';
 import { ZH, bi, biJoin, biName, hasChinese, isEnglishOnly } from '../i18n';
 import { pickHighlights, type Highlight, type Moment } from '../clips/highlights';
-import { addOne, cartRecord, freshCart, priceOf, stepQty, totals, type CartTotals } from '../cart/cart';
+import { addOne, cartRecord, formatPrice, freshCart, priceOf, shownPrice, shownTotal, stepQty, totals, type CartTotals, type Currency } from '../cart/cart';
 import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
 import { canReturnToStore, cueActive, pauseStore, resumeStore, type StorePause } from './storePause';
@@ -1941,7 +1941,7 @@ export class Session {
       return `<div class="cart-card" data-cart-product="${esc(item.id)}">
         <canvas data-cart-icon="${esc(item.id)}" width="220" height="120"></canvas>
         <b>${esc(biName(item.name))}</b>
-        <span class="cart-price">${ntd(priceOf(item))}</span>
+        <span class="cart-price">${formatPrice(shownPrice(item, cartCurrency()), cartCurrency())}</span>
         <div class="cart-swatches">${swatches}</div>
         <span class="cart-color" data-cart-color="${esc(item.id)}">${esc(biName(item.colors[0]?.label ?? ''))}</span>
       </div>`;
@@ -2036,14 +2036,15 @@ export class Session {
         <button type="button" class="cart-step" data-cart-step="${index}|-1" aria-label="minus">−</button>
         <b class="cart-qty">${line.qty}</b>
         <button type="button" class="cart-step" data-cart-step="${index}|1" aria-label="plus">+</button>
-        <span class="cart-line-price">${ntd(line.qty * priceOf(item))}</span>
+        <span class="cart-line-price">${formatPrice(line.qty * shownPrice(item, cartCurrency()), cartCurrency())}</span>
       </div>`;
     }).join('');
     box.innerHTML = rows || `<p class="cart-empty">${esc(bi('Your cart is empty. Drop products here.'))}</p>`;
     this.cartRects = null;
     const sum = totals(this.cart, this.config.catalog);
     const total = this.q('[data-cart-total]');
-    if (total) setText(total, `${sum.units} items · Total ${ntd(sum.value)}\n共 ${sum.units} 件 · 總計 ${ntd(sum.value)}`);
+    const shown = formatPrice(shownTotal(this.cart, this.config.catalog, cartCurrency()), cartCurrency());
+    if (total) setText(total, `${sum.units} items · Total ${shown}\n共 ${sum.units} 件 · 總計 ${shown}`);
     const buy = this.q<HTMLButtonElement>('#cart-buy');
     if (buy) buy.disabled = sum.units === 0;
   }
@@ -4321,9 +4322,9 @@ function pinchSpan(landmarks: { x: number; y: number }[]): number {
   return Math.hypot(thumb.x - index.x, thumb.y - index.y);
 }
 
-/** Price in New Taiwan dollars, e.g. NT$1,890. */
-function ntd(value: number): string {
-  return `NT$${Math.round(value).toLocaleString('en-US')}`;
+/** Cart prices: US dollars on the English-only sites (IH, IL, JH-EN, JL), NT$ on the bilingual JH site. */
+function cartCurrency(): Currency {
+  return isEnglishOnly() ? 'USD' : 'NTD';
 }
 
 function esc(value: string): string {

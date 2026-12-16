@@ -23,6 +23,31 @@ export function priceOf(item: CatalogItem | undefined): number {
   return item?.price ?? 0;
 }
 
+/** Currency on the cart page: US dollars on the English-only sites, NT$ on the bilingual site. */
+export type Currency = 'NTD' | 'USD';
+
+/** Unit price the participant sees. The Sheet keeps NT$ (priceOf) whatever is shown. */
+export function shownPrice(item: CatalogItem | undefined, currency: Currency): number {
+  return currency === 'USD' ? item?.priceUsd ?? 0 : priceOf(item);
+}
+
+/** Cart total the participant sees, from the shown unit prices. */
+export function shownTotal(cart: CartState, catalog: Catalog, currency: Currency): number {
+  const items = [...catalog.sunglasses, ...catalog.hats];
+  let value = 0;
+  for (const line of cart.lines) value += line.qty * shownPrice(items.find((item) => item.id === line.itemId), currency);
+  return Math.round(value * 100) / 100;
+}
+
+/** e.g. NT$1,890 or $59 (cents only when the price has them, e.g. $59.06). */
+export function formatPrice(value: number, currency: Currency): string {
+  if (currency === 'USD') {
+    const cents = Math.round(value * 100) % 100 !== 0;
+    return `$${value.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 })}`;
+  }
+  return `NT$${Math.round(value).toLocaleString('en-US')}`;
+}
+
 /** Adds one unit of the item in the card's current color. Returns the line after the change. */
 export function addOne(cart: CartState, itemId: string, colorIndex = cart.cardColor[itemId] ?? 0): CartLine {
   let line = cart.lines.find((entry) => entry.itemId === itemId && entry.colorIndex === colorIndex);
