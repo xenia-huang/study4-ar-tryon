@@ -12,6 +12,7 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - run: echo '{"researcherKey":"ci-diagnostic-only"}' > config/local.json
       - run: npx playwright test tests/e2e/study.spec.ts -g "US dollars|goes to the cart in an individual|runs out of time" --reporter=line
       - if: always()
         uses: actions/upload-artifact@v4
