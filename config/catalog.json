@@ -6,6 +6,7 @@
       "category": "sunglasses",
       "asset": "assets/products/sunglass-aviator.png",
       "price": 1890,
+      "priceUsd": 59,
       "colors": [
         {
           "id": "gold",
@@ -35,6 +36,7 @@
       "category": "sunglasses",
       "asset": "assets/products/sunglass-wayfarer.png",
       "price": 1590,
+      "priceUsd": 50,
       "colors": [
         {
           "id": "black",
@@ -64,6 +66,7 @@
       "category": "sunglasses",
       "asset": "assets/products/sunglass-rectangle.png",
       "price": 1290,
+      "priceUsd": 40,
       "colors": [
         {
           "id": "black",
@@ -93,6 +96,7 @@
       "category": "sunglasses",
       "asset": "assets/products/sunglass-round.png",
       "price": 1490,
+      "priceUsd": 47,
       "colors": [
         {
           "id": "black",
@@ -122,6 +126,7 @@
       "category": "sunglasses",
       "asset": "assets/products/sunglass-cateye.png",
       "price": 1590,
+      "priceUsd": 50,
       "colors": [
         {
           "id": "black",
@@ -151,6 +156,7 @@
       "category": "sunglasses",
       "asset": "assets/products/sunglass-square.png",
       "price": 1390,
+      "priceUsd": 43,
       "colors": [
         {
           "id": "black",
@@ -182,6 +188,7 @@
       "category": "hats",
       "asset": "assets/products/hat-western.png",
       "price": 1790,
+      "priceUsd": 56,
       "colors": [
         {
           "id": "brown",
@@ -210,6 +217,7 @@
       "category": "hats",
       "asset": "assets/products/hat-newsboy.png",
       "price": 1190,
+      "priceUsd": 37,
       "colors": [
         {
           "id": "tweed",
@@ -238,6 +246,7 @@
       "category": "hats",
       "asset": "assets/products/hat-cap.png",
       "price": 790,
+      "priceUsd": 25,
       "colors": [
         {
           "id": "black",
@@ -266,6 +275,7 @@
       "category": "hats",
       "asset": "assets/products/hat-bucket.png",
       "price": 890,
+      "priceUsd": 28,
       "colors": [
         {
           "id": "cream",
@@ -294,6 +304,7 @@
       "category": "hats",
       "asset": "assets/products/hat-beanie.png",
       "price": 690,
+      "priceUsd": 22,
       "colors": [
         {
           "id": "charcoal",
@@ -322,6 +333,7 @@
       "category": "hats",
       "asset": "assets/products/hat-beret.png",
       "price": 990,
+      "priceUsd": 31,
       "colors": [
         {
           "id": "brown",

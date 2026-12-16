@@ -60,8 +60,10 @@ export interface CatalogItem {
   brim?: number;
   /** Hat width as a multiple of the face width. */
   wearScale?: number;
-  /** Price shown on the cart page, in New Taiwan dollars (NT$). */
+  /** Price in New Taiwan dollars (NT$): shown on the bilingual site and always the one saved to the Sheet. */
   price?: number;
+  /** Price shown on the cart page of the English-only sites, in US dollars. */
+  priceUsd?: number;
   colors: Colorway[];
 }
 
