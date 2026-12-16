@@ -1173,23 +1173,43 @@ test('back on the cart returns to the store with the time left and keeps the car
   expect(types.filter((type) => type === 'store_end')).toHaveLength(2);
 });
 
-test('English-only sites show cart prices in US dollars, the bilingual site in NT$', async ({ page }) => {
+test('the individual English site shows cart prices in US dollars', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 640 });
-  for (const [cond, unit, total] of [['IH', '$59', '$84'], ['JH', 'NT$1,890', 'NT$2,680']] as const) {
-    await page.goto(url({ pid: `usd-${cond}`, cond, storeMs: '4000' }));
-    await reachStore(page);
-    await expect(page.locator('[data-cart-product]').first()).toBeVisible({ timeout: 15000 });
-    const aviator = page.locator('[data-cart-product="sunglass-aviator"]');
-    await expect(aviator.locator('.cart-price')).toHaveText(unit);
-    await aviator.click();
-    await page.locator('[data-cart-product="hat-cap"]').click();
-    await expect(page.locator('[data-cart-total]')).toContainText(`Total ${total}`);
-    if (cond === 'IH') {
-      await expect(page.locator('.cart-page')).not.toContainText('NT$');
-      await page.screenshot({ path: 'test-results/cart-usd-IH.png' });
-    }
-  }
+  await page.goto(url({ pid: 'usd-IH', cond: 'IH', storeMs: '4000' }));
+  await reachStore(page);
+  await expect(page.locator('[data-cart-product]').first()).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('[data-cart-product="sunglass-aviator"] .cart-price')).toHaveText('$59');
+  await page.locator('[data-cart-product="sunglass-aviator"]').click();
+  await page.locator('[data-cart-product="hat-cap"]').click();
+  await expect(page.locator('[data-cart-lines]')).toContainText('$59');
+  await expect(page.locator('[data-cart-total]')).toContainText('Total $84');
+  await expect(page.locator('.cart-page')).not.toContainText('NT$');
+  await page.screenshot({ path: 'test-results/cart-usd-IH.png' });
 });
+
+for (const [cond, unit, total] of [['JL', '$59', '$84'], ['JH', 'NT$1,890', 'NT$2,680']] as const) {
+  test(`two-person ${cond} cart shows ${unit} for the Aviator`, async ({ browser }) => {
+    test.setTimeout(120000);
+    const context = await browser.newContext();
+    const host = await context.newPage();
+    const guest = await context.newPage();
+    await host.setViewportSize({ width: 1366, height: 640 });
+    await guest.setViewportSize({ width: 1366, height: 640 });
+    const shared = { cond, partner: 'live', room: `usd${cond.toLowerCase()}1`, signal: 'local', storeMs: '6000' };
+    await host.goto(url({ ...shared, pid: `usd-${cond}-host`, seat: 'host' }));
+    await guest.goto(url({ ...shared, pid: `usd-${cond}-guest`, seat: 'guest' }));
+    await expect(host.locator('[data-live-status]').first()).toContainText('Connected', { timeout: 15000 });
+    await Promise.all([reachStore(host), reachStore(guest)]);
+    await expect(host.locator('[data-cart-product]').first()).toBeVisible({ timeout: 20000 });
+    await expect(host.locator('[data-cart-product="sunglass-aviator"] .cart-price')).toHaveText(unit);
+    await host.locator('[data-cart-product="sunglass-aviator"]').click();
+    await host.locator('[data-cart-product="hat-cap"]').click();
+    await expect(host.locator('[data-cart-total]')).toContainText(`Total ${total}`);
+    if (cond === 'JL') await expect(host.locator('.cart-page')).not.toContainText('NT$');
+    await host.screenshot({ path: `test-results/cart-${cond}.png` });
+    await context.close();
+  });
+}
 
 test('a store that runs out of time opens the cart without Back', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 640 });
