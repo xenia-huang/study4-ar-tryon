@@ -19,7 +19,7 @@
     "Answer the survey."
   ],
   "handNotMouse": {
-    "conds": ["IH", "IL"],
+    "conds": ["IH", "IL", "JH-EN", "JL"],
     "step": "Use hand gestures in front of the camera, not your mouse.",
     "insertAt": 2,
     "hint": "Use your hand, not the mouse."
