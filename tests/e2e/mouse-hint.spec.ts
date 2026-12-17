@@ -122,7 +122,10 @@ for (const cond of ['IH', 'IL'] as const) {
       // The note is on top where it is drawn (not covered by the mirror or the rails).
       const onTop = await hint.evaluate((el) => {
         const r = el.getBoundingClientRect();
+        // Hit testing skips pointer-events: none, so let it be hit for this one look.
+        (el as HTMLElement).style.pointerEvents = 'auto';
         const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        (el as HTMLElement).style.pointerEvents = '';
         return { box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], top: top === el || el.contains(top), style: getComputedStyle(el).display };
       });
       console.log(`${cond} hint box:`, JSON.stringify(onTop));
