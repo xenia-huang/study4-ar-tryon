@@ -11,7 +11,7 @@ const shots = 'docs/screenshots';
 
 /** A real mouse click at the middle of the element, on whatever the page shows on top there. */
 async function mouseAt(page: Page, selector: string, dx = 0.5, dy = 0.5): Promise<string> {
-  const box = await page.locator(selector).first().boundingBox();
+  const box = await page.locator(selector).filter({ visible: true }).first().boundingBox();
   if (!box) throw new Error(`no box for ${selector}`);
   const x = box.x + box.width * dx;
   const y = box.y + box.height * dy;
