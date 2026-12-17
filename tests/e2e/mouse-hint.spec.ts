@@ -9,6 +9,20 @@ const STEP = 'Use hand gestures in front of the camera, not your mouse.';
 const HINT = 'Use your hand, not the mouse.';
 const shots = 'docs/screenshots';
 
+/** A real mouse click at the middle of the element, on whatever the page shows on top there. */
+async function mouseAt(page: Page, selector: string, dx = 0.5, dy = 0.5): Promise<string> {
+  const box = await page.locator(selector).first().boundingBox();
+  if (!box) throw new Error(`no box for ${selector}`);
+  const x = box.x + box.width * dx;
+  const y = box.y + box.height * dy;
+  const top = await page.evaluate(([px, py]) => {
+    const el = document.elementFromPoint(px, py);
+    return el ? `${el.tagName.toLowerCase()}.${el.className}` : 'none';
+  }, [x, y]);
+  await page.mouse.click(x, y);
+  return top;
+}
+
 test.beforeAll(async () => {
   await mkdir(shots, { recursive: true });
 });
@@ -76,16 +90,17 @@ for (const cond of ['IH', 'IL'] as const) {
         await page.waitForTimeout(500);
       }
       await expect(page.locator('[data-phase="store"]')).toBeVisible();
+      console.log(`${cond} in store`);
       const hint = page.locator('[data-mouse-hint]');
       await expect(hint).toBeHidden();
 
       const eventsBefore = await page.evaluate(() => (window as unknown as { __live: { events: () => { type: string }[] } }).__live.events().length);
       // Clip button is a real button: no hint.
-      await page.locator('#clip-btn').click();
+      console.log(`${cond} clip click top:`, await mouseAt(page, '#clip-btn'));
       await page.waitForTimeout(300);
       await expect(hint).toBeHidden();
       // Mouse on a product: hint shows, nothing is tried on.
-      await page.locator('[data-rail="sunglasses"] .item').first().click();
+      console.log(`${cond} item click top:`, await mouseAt(page, '[data-rail="sunglasses"] .item'));
       await expect(hint).toBeVisible();
       await expect(hint).toHaveText(HINT);
       await expect(page.locator('.item.is-worn')).toHaveCount(0);
@@ -94,9 +109,10 @@ for (const cond of ['IH', 'IL'] as const) {
       expect(await hint.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
       await expect(hint).toBeHidden({ timeout: 4000 });
       // Mouse on the mirror and on an effect: hint again.
-      await page.locator('.mirror').click({ position: { x: 40, y: 40 } });
+      console.log(`${cond} mirror click top:`, await mouseAt(page, '.mirror', 0.5, 0.35));
       await expect(hint).toBeVisible();
-      await page.locator('[data-effect="spotlight"]').click();
+      await expect(hint).toBeHidden({ timeout: 4000 });
+      console.log(`${cond} effect click top:`, await mouseAt(page, '[data-effect="spotlight"]'));
       await expect(hint).toBeVisible();
       const newTypes = await page.evaluate((from) => (window as unknown as { __live: { events: () => { type: string }[] } }).__live.events().slice(from).map((e) => e.type), eventsBefore);
       console.log(`${cond} events logged during the clicks:`, JSON.stringify(newTypes));
