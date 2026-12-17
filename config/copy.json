@@ -18,6 +18,12 @@
     "Save highlight clips of your try-ons (optional).",
     "Answer the survey."
   ],
+  "handNotMouse": {
+    "conds": ["IH", "IL"],
+    "step": "Use hand gestures in front of the camera, not your mouse.",
+    "insertAt": 2,
+    "hint": "Use your hand, not the mouse."
+  },
   "lightingHint": "Face the camera in a well-lit room. Your hands are not needed to continue.",
   "webcamHeading": "Check the camera",
   "modelsFailed": "The try-on models could not be loaded. Reload the page, or return to the survey.",

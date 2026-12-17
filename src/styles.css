@@ -900,3 +900,21 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .loading-line[hidden] { display: none; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 .entry-page .card.consent.wide { max-height: none; }
+
+/* Mouse click in the store (sites listed in copy.json handNotMouse): a short note that does not block the store. */
+.mouse-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  z-index: 7;
+  margin: 0;
+  background: rgba(28, 24, 20, 0.85);
+  color: white;
+  font-weight: 700;
+  font-size: 18px;
+  border-radius: 999px;
+  padding: 8px 18px;
+  pointer-events: none;
+  white-space: nowrap;
+}
