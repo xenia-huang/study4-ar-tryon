@@ -1185,9 +1185,19 @@ test('the individual English site shows cart prices in US dollars', async ({ pag
   await expect(page.locator('[data-cart-total]')).toContainText('Total $84');
   await expect(page.locator('.cart-page')).not.toContainText('NT$');
   await page.screenshot({ path: 'test-results/cart-usd-IH.png' });
+  await page.locator('#cart-buy').click();
+  await expect.poll(() => doneBuyval(page, 'usd-IH', 'IH'), { timeout: 15000 }).toBe(84);
 });
 
-for (const [cond, unit, total] of [['JL', '$59', '$84'], ['JH', 'NT$1,890', 'NT$2,680']] as const) {
+/** buyval from the row this page saved at the end (study4:done:<pid>:<cond>). */
+async function doneBuyval(page: import('@playwright/test').Page, pid: string, cond: string): Promise<number | null> {
+  return page.evaluate(([p, c]) => {
+    const raw = sessionStorage.getItem(`study4:done:${p}:${c}`);
+    return raw ? Number(JSON.parse(raw).buyval) : null;
+  }, [pid, cond]);
+}
+
+for (const [cond, unit, total, buyval] of [['JL', '$59', '$84', 84], ['JH', 'NT$1,890', 'NT$2,680', 2680]] as const) {
   test(`two-person ${cond} cart shows ${unit} for the Aviator`, async ({ browser }) => {
     test.setTimeout(120000);
     const context = await browser.newContext();
@@ -1207,6 +1217,8 @@ for (const [cond, unit, total] of [['JL', '$59', '$84'], ['JH', 'NT$1,890', 'NT$
     await expect(host.locator('[data-cart-total]')).toContainText(`Total ${total}`);
     if (cond === 'JL') await expect(host.locator('.cart-page')).not.toContainText('NT$');
     await host.screenshot({ path: `test-results/cart-${cond}.png` });
+    await host.locator('#cart-buy').click();
+    await expect.poll(() => doneBuyval(host, `usd-${cond}-host`, cond), { timeout: 20000 }).toBe(buyval);
     await context.close();
   });
 }

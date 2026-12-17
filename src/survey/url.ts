@@ -115,6 +115,7 @@ export interface SummaryParams {
   /** Cart page: 1 bought, 0 bought nothing; missing if the cart page was not reached. */
   buy?: 0 | 1;
   buyqty?: number;
+  /** Cart total in the currency the participant saw: US$ on IH, IL, JH-EN and JL; NT$ on JH. */
   buyval?: number;
   /** Bought lines as itemId:colorId:qty, comma separated (empty if nothing bought). */
   buyitems?: string;

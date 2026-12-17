@@ -26,7 +26,7 @@ export function priceOf(item: CatalogItem | undefined): number {
 /** Currency on the cart page: US dollars on the English-only sites, NT$ on the bilingual site. */
 export type Currency = 'NTD' | 'USD';
 
-/** Unit price the participant sees. The Sheet keeps NT$ (priceOf) whatever is shown. */
+/** Unit price the participant sees. The Sheet's buyval uses the shown prices; cart lines keep NT$ (priceOf). */
 export function shownPrice(item: CatalogItem | undefined, currency: Currency): number {
   return currency === 'USD' ? item?.priceUsd ?? 0 : priceOf(item);
 }
