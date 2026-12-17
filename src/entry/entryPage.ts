@@ -19,6 +19,7 @@ interface StartCopy {
   consentLive?: string;
   consentNext?: string;
   consentSteps?: string[];
+  consentStepsVirtual?: string[];
   allowCamera?: string;
   cameraDenied?: string;
   cameraMissing?: string;
@@ -101,7 +102,7 @@ function startPage(endpoint: string): void {
   const lead = duo
     ? copy.consentLive || 'This page uses your webcam and microphone so you can try on items with one other person. Your video and audio are sent to your partner live. They are not recorded or stored.'
     : copy.consentLead || 'This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.';
-  const steps = copy.consentSteps ?? [];
+  const steps = (copy.consentStepsVirtual?.length ? copy.consentStepsVirtual : copy.consentSteps) ?? [];
   const friend = duo
     ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend does not need a Prolific account. The link already includes your Prolific ID, so your friend only needs to open it.</p>'
     : '';

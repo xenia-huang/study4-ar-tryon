@@ -23,6 +23,8 @@ export const ZH: Record<string, string> = {
   'Watch a short introduction video.': '觀看介紹影片。',
   'Shop in the virtual store for five minutes.': '在虛擬商店體驗五分鐘。',
   'Put the items you want in the shopping cart.': '把想要的商品加入購物車。',
+  "Put the items you want in your virtual shopping cart. This is a simulation: you won't pay anything, so feel free to add whatever you like.":
+    '把想要的商品放進虛擬購物車。這是模擬購物，不會真的付錢，想放什麼都可以。',
   'Save highlight clips of your try-ons (optional).': '儲存你試戴的精彩片段（可不存）。',
   'Answer the survey.': '填寫問卷。',
   'Face the camera in a well-lit room. Your hands are not needed to continue.': '請在光線充足的地方面向攝影機。這一步不需要用手。',
@@ -52,8 +54,6 @@ export const ZH: Record<string, string> = {
   'Partner joined': '夥伴已加入',
   'You will now enter the store for five minutes.': '接下來你將進入商店五分鐘。',
   'A partner will be in the store with you.': '會有一位夥伴和你一起在商店裡。',
-  'This is a virtual store. You will not pay any real money and nothing will be shipped. Feel free to put any products you want in your cart.':
-    '這是虛擬商店，不會真的付錢，也不會寄出商品。想要的商品都可以放進購物車。',
   Practice: '練習',
   Spotlight: '聚光燈',
   'Window display': '櫥窗展示',

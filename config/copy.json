@@ -18,6 +18,13 @@
     "Save highlight clips of your try-ons (optional).",
     "Answer the survey."
   ],
+  "consentStepsVirtual": [
+    "Watch a short introduction video.",
+    "Shop in the virtual store for five minutes.",
+    "Put the items you want in your virtual shopping cart. This is a simulation: you won't pay anything, so feel free to add whatever you like.",
+    "Save highlight clips of your try-ons (optional).",
+    "Answer the survey."
+  ],
   "lightingHint": "Face the camera in a well-lit room. Your hands are not needed to continue.",
   "webcamHeading": "Check the camera",
   "modelsFailed": "The try-on models could not be loaded. Reload the page, or return to the survey.",
@@ -45,7 +52,6 @@
   "partnerJoined": "Partner joined",
   "interstitial": "You will now enter the store for five minutes.",
   "interstitialPartner": "A partner will be in the store with you.",
-  "virtualStoreNote": "This is a virtual store. You will not pay any real money and nothing will be shipped. Feel free to put any products you want in your cart.",
   "practiceEyebrow": "Practice",
   "effectCues": [
     "Spotlight",

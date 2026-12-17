@@ -617,6 +617,12 @@ export class Session {
     } else this.handleGesture(gesture);
   }
 
+  /** IH, IL, JH-EN and JL show consentStepsVirtual; every other condition keeps consentSteps. */
+  private consentSteps(): string[] {
+    const virtual = this.config.copy.consentStepsVirtual;
+    return virtual?.length && VIRTUAL_STEP_CONDS.has(this.plan.code) ? virtual : this.config.copy.consentSteps;
+  }
+
   private renderConsent(): void {
     this.setPhase('consent');
     const leave = this.inbound.returnUrl ? `<button type="button" class="ghost" id="leave">${esc(this.config.copy.leave)}</button>` : '';
@@ -629,7 +635,7 @@ export class Session {
           <h1>${esc(this.inbound.entry ? `Welcome to ${this.config.brand.name}` : this.config.copy.consentHeading)}</h1>
           <p>${esc(this.consentText())}</p>
           <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
-          <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
+          <ol class="consent-steps">${this.consentSteps().map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
         </div>
         <div class="consent-side">
           ${this.connectIdBox()}
@@ -1187,7 +1193,6 @@ export class Session {
       <section class="card">
         ${this.brandLockup()}
         <h1>${esc(this.config.copy.interstitial)}</h1>
-        ${this.virtualNote()}
         ${partner}
         <p class="wait-partner" data-wait-partner ${waiting ? '' : 'hidden'}>${esc(bi('Waiting for your partner…'))}</p>
         ${room}
@@ -1208,13 +1213,6 @@ export class Session {
     window.setTimeout(() => {
       if (this.phase === 'interstitial') this.startStore();
     }, this.config.session.interstitialMs);
-  }
-
-  /** "This is a virtual store…" line, only on the conditions listed in VIRTUAL_NOTE_CONDS. */
-  private virtualNote(): string {
-    const text = this.config.copy.virtualStoreNote;
-    if (!text || !VIRTUAL_NOTE_CONDS.has(this.plan.code)) return '';
-    return `<p class="virtual-note" data-virtual-note>${esc(text)}</p>`;
   }
 
   private mustWaitForPartner(): boolean {
@@ -1959,7 +1957,6 @@ export class Session {
         <header class="cart-head">
           <h1>${esc(bi('Shopping cart'))}</h1>
           <p>${esc(bi('Would you like to buy any of these? Pinch a color, then pinch a product and drop it in the cart. Add as many as you like.'))}</p>
-          ${this.virtualNote()}
         </header>
         <div class="cart-shelf">${this.config.catalog.sunglasses.map((item) => card(item.id)).join('')}</div>
         <aside class="cart-box" data-cart-drop="cart">
@@ -4332,8 +4329,8 @@ function pinchSpan(landmarks: { x: number; y: number }[]): number {
 }
 
 /** Cart prices: US dollars on the English-only sites (IH, IL, JH-EN, JL), NT$ on the bilingual JH site. */
-/** Conditions that show the virtual-store note (solo sites). Others are unchanged. */
-const VIRTUAL_NOTE_CONDS: ReadonlySet<string> = new Set(['IH', 'IL']);
+/** English sites whose start page uses consentStepsVirtual. JH (bilingual) keeps consentSteps. */
+const VIRTUAL_STEP_CONDS: ReadonlySet<string> = new Set(['IH', 'IL', 'JH-EN', 'JL']);
 
 function cartCurrency(): Currency {
   return isEnglishOnly() ? 'USD' : 'NTD';

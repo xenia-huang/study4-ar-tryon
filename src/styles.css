@@ -713,8 +713,6 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .cart-head h1 { margin: 0; font-size: 28px; }
 .cart-head h1 .zh { display: inline; margin-left: 0.4em; font-size: 0.85em; }
 .cart-head p { margin: 4px 0 0; font-size: 14px; color: var(--inkSoft); }
-.virtual-note { margin: 10px 0; padding: 8px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 16%, white); border: 1.5px solid var(--accent); color: var(--ink); font-weight: 700; line-height: 1.4; }
-.cart-head .virtual-note { display: inline-block; margin: 6px auto 0; font-size: 14px; color: var(--ink); }
 .cart-shelf { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 10px; min-height: 0; }
 .cart-card {
   position: relative;
