@@ -6,6 +6,7 @@ import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
 import { canReturnToStore, cueActive, pauseStore, resumeStore, type StorePause } from './storePause';
 import { planCondition } from '../conditions';
+import { handNotMouseOn, stepsWithHandNotMouse, wantsMouseHint } from '../handNotMouse';
 import { evaluateGate, readEnv, type GateResult } from '../gate';
 import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognizer';
 import { buildSummary, Logger, type SummaryNumbers } from '../log/logger';
@@ -181,6 +182,7 @@ export class Session {
   private reactiveTimers = new Map<string, number>();
   private actionCount = 0;
   private viewportBlocked = false;
+  private mouseHintTimer = 0;
   private pose: PoseName = 'idle';
   private poseUntil = 0;
   private selfEmoji: { code: string; until: number } | null = null;
@@ -527,6 +529,7 @@ export class Session {
     if (this.liveAudio) this.primeMeter();
     const target = event.target as HTMLElement | null;
     if (!target) return;
+    this.maybeMouseHint(event, target);
     const button = target.closest('button');
     const id = button?.id;
     if (id === 'join-room') { this.joinRoomFromInput(); return; }
@@ -629,7 +632,7 @@ export class Session {
           <h1>${esc(this.inbound.entry ? `Welcome to ${this.config.brand.name}` : this.config.copy.consentHeading)}</h1>
           <p>${esc(this.consentText())}</p>
           <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
-          <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
+          <ol class="consent-steps">${stepsWithHandNotMouse(this.config.copy.consentSteps, this.config.copy.handNotMouse, [this.plan.code]).map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
         </div>
         <div class="consent-side">
           ${this.connectIdBox()}
@@ -1507,6 +1510,7 @@ export class Session {
         ${partner}
         <div class="blocker" data-blocker hidden><p>${esc(copy.widen)}</p></div>
         <div class="emoji-stream" data-emoji-stream></div>
+        ${!practice && this.config.copy.handNotMouse?.hint && handNotMouseOn(this.config.copy.handNotMouse, [this.plan.code]) ? '<p class="mouse-hint" data-mouse-hint role="status" aria-live="polite" hidden></p>' : ''}
         <div class="hand-cursor" data-hand hidden></div>
         <div class="grab-ghost" data-ghost hidden><canvas data-ghost-icon width="160" height="100"></canvas></div>
       </div>`;
@@ -1792,6 +1796,18 @@ export class Session {
 
   private addLabel(text: string, x: number, y: number): void {
     this.storeState.labels.push({ text: bi(text), x, y, until: performance.now() + 900 });
+  }
+
+  /** A mouse click on a product or the store: say briefly to use the hands. Display only; nothing is logged or sent. */
+  private maybeMouseHint(event: MouseEvent, target: HTMLElement): void {
+    if (this.phase !== 'store' || this.inbound.sim || this.viewportBlocked) return;
+    const text = this.config.copy.handNotMouse?.hint;
+    const el = this.q<HTMLElement>('[data-mouse-hint]');
+    if (!text || !el || !wantsMouseHint(target, event.isTrusted)) return;
+    setText(el, text);
+    el.hidden = false;
+    window.clearTimeout(this.mouseHintTimer);
+    this.mouseHintTimer = window.setTimeout(() => { el.hidden = true; }, 2500);
   }
 
   private hint(text: string): void {

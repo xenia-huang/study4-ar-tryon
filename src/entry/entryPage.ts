@@ -1,6 +1,7 @@
 import '../styles.css';
 import { evaluateGate, readEnv } from '../gate';
 import { assetUrl, sha256Hex } from '../util';
+import { stepsWithHandNotMouse, type HandNotMouseCopy } from '../handNotMouse';
 import { askAssign, checkTypedId, groupsOf, studyPageUrl, type AssignAnswer, type EntryGroup, type EntryKind } from './soloEntry';
 
 /**
@@ -19,6 +20,7 @@ interface StartCopy {
   consentLive?: string;
   consentNext?: string;
   consentSteps?: string[];
+  handNotMouse?: HandNotMouseCopy;
   allowCamera?: string;
   cameraDenied?: string;
   cameraMissing?: string;
@@ -101,7 +103,8 @@ function startPage(endpoint: string): void {
   const lead = duo
     ? copy.consentLive || 'This page uses your webcam and microphone so you can try on items with one other person. Your video and audio are sent to your partner live. They are not recorded or stored.'
     : copy.consentLead || 'This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.';
-  const steps = copy.consentSteps ?? [];
+  // The entry page does not know the group yet: show the extra step when any group this link can hand out has it.
+  const steps = stepsWithHandNotMouse(copy.consentSteps ?? [], copy.handNotMouse, groupsOf(kind));
   const friend = duo
     ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend does not need a Prolific account. The link already includes your Prolific ID, so your friend only needs to open it.</p>'
     : '';

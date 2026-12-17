@@ -26,6 +26,8 @@ export const ZH: Record<string, string> = {
     '把想要的商品放進虛擬購物車。這是模擬購物，不會真的付錢，想放什麼都可以。',
   'Save highlight clips of your try-ons (optional).': '儲存你試戴的精彩片段（可不存）。',
   'Answer the survey.': '填寫問卷。',
+  'Use hand gestures in front of the camera, not your mouse.': '請在攝影機前用手勢操作，不要用滑鼠。',
+  'Use your hand, not the mouse.': '請用手，不要用滑鼠。',
   'Face the camera in a well-lit room. Your hands are not needed to continue.': '請在光線充足的地方面向攝影機。這一步不需要用手。',
   'Check the camera': '檢查攝影機',
   'The try-on models could not be loaded. Reload the page, or return to the survey.': '試戴模型無法載入。請重新整理頁面，或返回問卷。',
@@ -296,8 +298,8 @@ export function biInline(en: string): string {
   return zh ? `${en} ${zh}` : en;
 }
 
-/** Translate every string in a config object, except keys listed in `skip` (ids such as tutorialSteps[].gesture). */
-export function biDeep<T>(value: T, skip: ReadonlySet<string> = new Set(['gesture'])): T {
+/** Translate every string in a config object, except keys listed in `skip` (ids such as tutorialSteps[].gesture and handNotMouse.conds). */
+export function biDeep<T>(value: T, skip: ReadonlySet<string> = new Set(['gesture', 'conds'])): T {
   if (typeof value === 'string') return bi(value) as T;
   if (Array.isArray(value)) return value.map((entry) => biDeep(entry, skip)) as T;
   if (value && typeof value === 'object') {

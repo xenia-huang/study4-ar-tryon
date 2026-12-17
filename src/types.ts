@@ -1,3 +1,4 @@
+import type { HandNotMouseCopy } from './handNotMouse';
 export type Phase =
   | 'boot'
   | 'gate'
@@ -205,6 +206,8 @@ export interface CopyConfig {
   consentLiveQuiet: string;
   consentNext: string;
   consentSteps: string[];
+  /** Extra start step and store hint, only for the condition codes it lists. */
+  handNotMouse?: HandNotMouseCopy;
   lightingHint: string;
   webcamHeading: string;
   modelsFailed: string;

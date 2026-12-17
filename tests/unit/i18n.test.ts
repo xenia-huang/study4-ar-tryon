@@ -13,7 +13,9 @@ function strings(value: unknown, skip = new Set(['gesture']), key = ''): string[
 
 describe('bilingual interface', () => {
   it('has Chinese for every participant-facing config string', () => {
-    const copy = strings(read('copy.json')).filter((text) => !text.startsWith('Simulation keys'));
+    // handNotMouse.conds holds condition codes, not text.
+    const { handNotMouse, ...rest } = read('copy.json');
+    const copy = strings({ ...rest, handNotMouse: { ...handNotMouse, conds: [] } }).filter((text) => !text.startsWith('Simulation keys'));
     const prompts = read('prompts.json').prompts.flatMap((p: { text: string; jointExtra?: string }) => [p.text, p.jointExtra].filter(Boolean));
     const script = read('partner-script.json');
     const scriptPrompts = strings(script).filter((text) => text.startsWith('Your partner'));
