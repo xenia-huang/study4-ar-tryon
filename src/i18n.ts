@@ -22,7 +22,8 @@ export const ZH: Record<string, string> = {
   'What will happen:': '流程：',
   'Watch a short introduction video.': '觀看介紹影片。',
   'Shop in the virtual store for five minutes.': '在虛擬商店體驗五分鐘。',
-  'Put the items you want in the shopping cart.': '把想要的商品加入購物車。',
+  "Put the items you want in your virtual shopping cart. This is a simulation: you won't pay anything, so feel free to add whatever you like.":
+    '把想要的商品放進虛擬購物車。這是模擬購物，不會真的付錢，想放什麼都可以。',
   'Save highlight clips of your try-ons (optional).': '儲存你試戴的精彩片段（可不存）。',
   'Answer the survey.': '填寫問卷。',
   'Face the camera in a well-lit room. Your hands are not needed to continue.': '請在光線充足的地方面向攝影機。這一步不需要用手。',
