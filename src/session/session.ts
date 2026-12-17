@@ -2512,7 +2512,8 @@ export class Session {
       pair: this.pairRole(),
       buy: this.cartResult ? (this.cartResult.decision === 'buy' ? 1 : 0) : undefined,
       buyqty: this.cartResult?.decision === 'buy' ? this.cartResult.totals.units : 0,
-      buyval: this.cartResult?.decision === 'buy' ? this.cartResult.totals.value : 0,
+      // Same currency as the cart page: US$ on the English-only sites (shown unit prices summed), NT$ on JH.
+      buyval: this.cartResult?.decision === 'buy' ? shownTotal(this.cart, this.config.catalog, cartCurrency()) : 0,
       buyitems: this.cartResult?.decision === 'buy' ? cartRecord(this.cart, this.config.catalog).map((line) => `${line.itemId}:${line.colorId}:${line.qty}`).join(',') : '',
     };
   }
