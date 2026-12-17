@@ -52,6 +52,8 @@ export const ZH: Record<string, string> = {
   'Partner joined': '夥伴已加入',
   'You will now enter the store for five minutes.': '接下來你將進入商店五分鐘。',
   'A partner will be in the store with you.': '會有一位夥伴和你一起在商店裡。',
+  'This is a virtual store. You will not pay any real money and nothing will be shipped. Feel free to put any products you want in your cart.':
+    '這是虛擬商店，不會真的付錢，也不會寄出商品。想要的商品都可以放進購物車。',
   Practice: '練習',
   Spotlight: '聚光燈',
   'Window display': '櫥窗展示',

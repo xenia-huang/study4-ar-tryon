@@ -238,6 +238,8 @@ export interface CopyConfig {
   partnerJoined: string;
   interstitial: string;
   interstitialPartner: string;
+  /** Shown on the store intro and the cart page, only for the conditions in VIRTUAL_NOTE_CONDS. */
+  virtualStoreNote?: string;
   practiceEyebrow: string;
   effectCues: string[];
   tutorialSteps: { gesture: GestureName | 'effect'; title: string; body: string }[];
