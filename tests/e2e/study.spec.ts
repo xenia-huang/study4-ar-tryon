@@ -1186,6 +1186,8 @@ test('the individual English site shows cart prices in US dollars', async ({ pag
   await expect(page.locator('.cart-page')).not.toContainText('NT$');
   await page.screenshot({ path: 'test-results/cart-usd-IH.png' });
   await page.locator('#cart-buy').click();
+  await expect(page.locator('#confirm-clips')).toBeVisible({ timeout: 15000 });
+  await page.locator('#confirm-clips').click();
   await expect.poll(() => doneBuyval(page, 'usd-IH', 'IH'), { timeout: 15000 }).toBe(84);
 });
 
@@ -1218,6 +1220,12 @@ for (const [cond, unit, total, buyval] of [['JL', '$59', '$84', 84], ['JH', 'NT$
     if (cond === 'JL') await expect(host.locator('.cart-page')).not.toContainText('NT$');
     await host.screenshot({ path: `test-results/cart-${cond}.png` });
     await host.locator('#cart-buy').click();
+    await expect(guest.locator('#cart-skip')).toBeVisible({ timeout: 20000 });
+    await guest.locator('#cart-skip').click();
+    for (const page of [host, guest]) {
+      await expect(page.locator('#confirm-clips')).toBeVisible({ timeout: 20000 });
+      await page.locator('#confirm-clips').click();
+    }
     await expect.poll(() => doneBuyval(host, `usd-${cond}-host`, cond), { timeout: 20000 }).toBe(buyval);
     await context.close();
   });
