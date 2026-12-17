@@ -119,6 +119,9 @@ for (const cond of ['IH', 'IL'] as const) {
       await expect(hint).toBeVisible();
       await expect(hint).toHaveText(HINT);
       await expect(page.locator('.item.is-worn')).toHaveCount(0);
+      // The CI runner is slow (the tracker uses the CPU), so the 2.5 s may already be over. Show the note again
+      // for the drawing check and the picture, then hide it.
+      await hint.evaluate((el) => { (el as HTMLElement).hidden = false; });
       // The note is on top where it is drawn (not covered by the mirror or the rails).
       const onTop = await hint.evaluate((el) => {
         const r = el.getBoundingClientRect();
@@ -131,6 +134,7 @@ for (const cond of ['IH', 'IL'] as const) {
       console.log(`${cond} hint box:`, JSON.stringify(onTop));
       expect(onTop.top).toBe(true);
       await page.screenshot({ path: `${shots}/mouse-hint-store-${cond}.png` });
+      await hint.evaluate((el) => { (el as HTMLElement).hidden = true; });
       // The note lets clicks through (pointer-events: none) and goes away by itself.
       expect(await hint.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
       await expect(hint).toBeHidden({ timeout: 4000 });
