@@ -119,6 +119,14 @@ for (const cond of ['IH', 'IL'] as const) {
       await expect(hint).toBeVisible();
       await expect(hint).toHaveText(HINT);
       await expect(page.locator('.item.is-worn')).toHaveCount(0);
+      // The note is on top where it is drawn (not covered by the mirror or the rails).
+      const onTop = await hint.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], top: top === el || el.contains(top), style: getComputedStyle(el).display };
+      });
+      console.log(`${cond} hint box:`, JSON.stringify(onTop));
+      expect(onTop.top).toBe(true);
       await page.screenshot({ path: `${shots}/mouse-hint-store-${cond}.png` });
       // The note lets clicks through (pointer-events: none) and goes away by itself.
       expect(await hint.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
