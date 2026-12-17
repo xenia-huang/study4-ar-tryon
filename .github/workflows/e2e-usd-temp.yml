@@ -1,0 +1,17 @@
+name: e2e USD buyval (temporary)
+on:
+  push:
+    branches: [claude-e2e-usd]
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: echo '{"researcherKey":"ci-e2e-test-key-0001"}' > config/local.json
+      - run: npx playwright test tests/e2e/study.spec.ts -g "US dollars|cart shows" --reporter=line
