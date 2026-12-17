@@ -11,7 +11,7 @@
  *
  * Shared links: solo.html calls this URL with ?action=assign&id=<Connect ID> (IH or IL), duo.html with
  * &kind=duo (JH-EN or JL, plus a room code). It refuses an ID already seen (in the IH, IL, JH-EN or JL sheets,
- * or in either assignment log: someone who did solo can't do duo, and the other way round), else sends the person to the group with fewer completed participants (random on a tie)
+ * or in either assignment log: someone who did solo can't do duo, and the other way round), else sends the person to the group with fewer completed plus on-the-way participants (random on a tie; a group is full once those reach its target)
  * and writes a row in ENTRY_BOOK. ?action=room&room=<code> gives the group of a room the duo link handed out.
  * It has its own deployment ("Study 4 solo entry", soloEntryEndpoint in config/session.json), so the
  * receiver deployment the study pages post to keeps its version.
@@ -213,7 +213,8 @@ function readGroup(sheetId) {
 /**
  * The decision, with no Google services (unit-tested in tests/unit/soloEntry.test.ts).
  * Counts only people this entry sent: done = sent here and has a complete row in that group's sheet;
- * pending = sent less than pendingMs ago and not complete yet. Rows typed in by hand or from the old
+ * pending = sent less than pendingMs ago and not complete yet. A group takes no one new once done + pending
+ * reaches the target. Rows typed in by hand or from the old
  * direct links don't count toward the 100, but their Connect IDs are still refused.
  * Returns { result: 'assigned' | 'again' | 'used' | 'full', cond?, counts }.
  */
@@ -240,9 +241,11 @@ function decideSolo(s, rand) {
   if (has(s.otherIds || [], key)) return { result: 'used', counts: counts };
   if (mine && !inSheets && s.now - mine.at < s.againMs) return { result: 'again', cond: mine.cond, counts: counts };
   if (mine || inSheets) return { result: 'used', counts: counts };
-  var open = s.order.filter(function (g) { return counts[g].done < s.target; });
-  if (!open.length) return { result: 'full', counts: counts };
+  // A place is taken by someone done or still on the way, so a group never ends past the target;
+  // a place held by a dropout opens again once pendingMs has passed.
   var load = function (g) { return counts[g].done + counts[g].pending; };
+  var open = s.order.filter(function (g) { return load(g) < s.target; });
+  if (!open.length) return { result: 'full', counts: counts };
   var low = Math.min.apply(null, open.map(load));
   var best = open.filter(function (g) { return load(g) === low; });
   return { result: 'assigned', cond: best[Math.floor(rand() * best.length) % best.length], counts: counts };
