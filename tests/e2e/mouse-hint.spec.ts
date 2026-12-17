@@ -105,6 +105,14 @@ for (const cond of ['IH', 'IL'] as const) {
         console.log(`${cond} button click top:`, await mouseAt(page, '#clip-btn, [data-mic], #finish-store'));
         await page.waitForTimeout(300);
         await expect(hint).toBeHidden();
+        // Finish shopping opens the end dialog: a click there gets no hint, and Cancel goes back to the store.
+        if (await page.locator('[data-confirm-end]').count()) {
+          console.log(`${cond} dialog click top:`, await mouseAt(page, '.confirm-card', 0.5, 0.2));
+          await page.waitForTimeout(300);
+          await expect(hint).toBeHidden();
+          await mouseAt(page, '#finish-cancel');
+          await expect(page.locator('[data-confirm-end]')).toHaveCount(0);
+        }
       } else console.log(`${cond} no working button on screen to click`);
       // Mouse on a product: hint shows, nothing is tried on.
       console.log(`${cond} item click top:`, await mouseAt(page, '[data-rail="sunglasses"] .item'));
