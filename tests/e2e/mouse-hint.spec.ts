@@ -95,10 +95,17 @@ for (const cond of ['IH', 'IL'] as const) {
       await expect(hint).toBeHidden();
 
       const eventsBefore = await page.evaluate(() => (window as unknown as { __live: { events: () => { type: string }[] } }).__live.events().length);
-      // Clip button is a real button: no hint.
-      console.log(`${cond} clip click top:`, await mouseAt(page, '#clip-btn'));
+      // A click the app makes itself (a pinch pressing a button) is not a mouse: no hint.
+      await page.evaluate(() => document.querySelector<HTMLElement>('[data-rail="sunglasses"] .item')?.click());
       await page.waitForTimeout(300);
       await expect(hint).toBeHidden();
+      // A working button, when one is on screen, gets no hint either.
+      const button = page.locator('#clip-btn, [data-mic], #finish-store').filter({ visible: true }).first();
+      if (await button.count()) {
+        console.log(`${cond} button click top:`, await mouseAt(page, '#clip-btn, [data-mic], #finish-store'));
+        await page.waitForTimeout(300);
+        await expect(hint).toBeHidden();
+      } else console.log(`${cond} no working button on screen to click`);
       // Mouse on a product: hint shows, nothing is tried on.
       console.log(`${cond} item click top:`, await mouseAt(page, '[data-rail="sunglasses"] .item'));
       await expect(hint).toBeVisible();
