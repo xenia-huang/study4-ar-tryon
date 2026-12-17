@@ -205,8 +205,6 @@ export interface CopyConfig {
   consentLiveQuiet: string;
   consentNext: string;
   consentSteps: string[];
-  /** Start-page steps for the English sites (IH, IL, JH-EN, JL), solo.html and duo.html. JH keeps consentSteps. */
-  consentStepsVirtual?: string[];
   lightingHint: string;
   webcamHeading: string;
   modelsFailed: string;

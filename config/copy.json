@@ -14,13 +14,6 @@
   "consentSteps": [
     "Watch a short introduction video.",
     "Shop in the virtual store for five minutes.",
-    "Put the items you want in the shopping cart.",
-    "Save highlight clips of your try-ons (optional).",
-    "Answer the survey."
-  ],
-  "consentStepsVirtual": [
-    "Watch a short introduction video.",
-    "Shop in the virtual store for five minutes.",
     "Put the items you want in your virtual shopping cart. This is a simulation: you won't pay anything, so feel free to add whatever you like.",
     "Save highlight clips of your try-ons (optional).",
     "Answer the survey."

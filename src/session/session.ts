@@ -617,12 +617,6 @@ export class Session {
     } else this.handleGesture(gesture);
   }
 
-  /** IH, IL, JH-EN and JL show consentStepsVirtual; every other condition keeps consentSteps. */
-  private consentSteps(): string[] {
-    const virtual = this.config.copy.consentStepsVirtual;
-    return virtual?.length && VIRTUAL_STEP_CONDS.has(this.plan.code) ? virtual : this.config.copy.consentSteps;
-  }
-
   private renderConsent(): void {
     this.setPhase('consent');
     const leave = this.inbound.returnUrl ? `<button type="button" class="ghost" id="leave">${esc(this.config.copy.leave)}</button>` : '';
@@ -635,7 +629,7 @@ export class Session {
           <h1>${esc(this.inbound.entry ? `Welcome to ${this.config.brand.name}` : this.config.copy.consentHeading)}</h1>
           <p>${esc(this.consentText())}</p>
           <p class="consent-next">${esc(this.config.copy.consentNext)}</p>
-          <ol class="consent-steps">${this.consentSteps().map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
+          <ol class="consent-steps">${this.config.copy.consentSteps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
         </div>
         <div class="consent-side">
           ${this.connectIdBox()}
@@ -4329,9 +4323,6 @@ function pinchSpan(landmarks: { x: number; y: number }[]): number {
 }
 
 /** Cart prices: US dollars on the English-only sites (IH, IL, JH-EN, JL), NT$ on the bilingual JH site. */
-/** English sites whose start page uses consentStepsVirtual. JH (bilingual) keeps consentSteps. */
-const VIRTUAL_STEP_CONDS: ReadonlySet<string> = new Set(['IH', 'IL', 'JH-EN', 'JL']);
-
 function cartCurrency(): Currency {
   return isEnglishOnly() ? 'USD' : 'NTD';
 }
