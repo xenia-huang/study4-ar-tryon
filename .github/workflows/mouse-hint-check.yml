@@ -1,0 +1,32 @@
+name: Mouse hint check (diagnostic, never merged)
+on:
+  push:
+    branches: [claude-mouse-hint-check]
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: echo "{\"researcherKey\":\"ci-$(openssl rand -hex 16)\"}" > config/local.json
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/e2e/mouse-hint.spec.ts --reporter=list
+      - if: always()
+        run: |
+          for f in test-results/*/error-context.md; do echo "=== $f"; head -120 "$f"; done || true
+          for f in docs/screenshots/mouse-hint-*.png test-results/*/*.png; do [ -f "$f" ] || continue; echo "=== PNG $f"; base64 -w0 "$f"; echo; echo "=== END"; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mouse-hint
+          path: |
+            docs/screenshots/mouse-hint-*.png
+            test-results/
