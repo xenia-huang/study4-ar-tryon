@@ -180,8 +180,29 @@ describe('solo entry link: receiver decision', () => {
     const groups = { IH: { any: ['a'], complete: ['a'] }, IL: { any: ['b'], complete: [] } };
     const out = decide(state('new', log, groups, 1), () => 0);
     expect(out.counts).toEqual({ IH: { done: 1, pending: 0 }, IL: { done: 0, pending: 1 } });
-    expect(out.cond).toBe('IL');
+    // IH is done; IL's one place is held by the person on the way.
+    expect(out.result).toBe('full');
     const full = decide(state('new', log, { IH: groups.IH, IL: { any: ['b'], complete: ['b'] } }, 1), () => 0);
     expect(full.result).toBe('full');
+  });
+
+  it('counts people still on the way toward the target, so a group never ends past it', () => {
+    // target 2: IH has 1 done + 1 on the way = full; IL has 1 done, so IL gets the next person.
+    const log = [sent('a', 'IH', 50), sent('b', 'IH', 5), sent('c', 'IL', 40)];
+    const groups = { IH: { any: ['a', 'b'], complete: ['a'] }, IL: { any: ['c'], complete: ['c'] } };
+    expect(decide(state('new', log, groups, 2), () => 0)).toMatchObject({ result: 'assigned', cond: 'IL' });
+    // Both at the target counting the ones on the way: nobody new, though only 2 of 4 are done.
+    const log2 = [...log, sent('d', 'IL', 3)];
+    const groups2 = { IH: groups.IH, IL: { any: ['c', 'd'], complete: ['c'] } };
+    expect(decide(state('new', log2, groups2, 2), () => 0).result).toBe('full');
+    // An hour later the unfinished ones are dropouts and their places open again.
+    const late = [sent('a', 'IH', 120), sent('b', 'IH', 70), sent('c', 'IL', 110), sent('d', 'IL', 65)];
+    expect(decide(state('new', late, groups2, 2), () => 0)).toMatchObject({ result: 'assigned', cond: 'IH' });
+    // Duo uses the same rule with its own groups and target.
+    const duo = {
+      id: 'new', now: NOW, order: ['JH-EN', 'JL'], target: 1, pendingMs: 60 * MIN, againMs: 10 * MIN,
+      log: [sent('h1', 'JH-EN', 5)], groups: { 'JH-EN': { any: [], complete: [] }, JL: { any: [], complete: [] } },
+    };
+    expect(decide(duo, () => 0)).toMatchObject({ result: 'assigned', cond: 'JL' });
   });
 });
