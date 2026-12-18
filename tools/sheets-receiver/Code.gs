@@ -11,7 +11,7 @@
  *
  * Shared links: solo.html calls this URL with ?action=assign&id=<Connect ID> (IH or IL), duo.html with
  * &kind=duo (JH-EN or JL, plus a room code). It refuses an ID already seen (in the IH, IL, JH-EN or JL sheets,
- * or in either assignment log: someone who did solo can't do duo, and the other way round), else sends the person to the group with fewer completed plus on-the-way participants (random on a tie; a group is full once those reach its target)
+ * or in either assignment log: someone who did solo can't do duo, and the other way round), else sends the person to the group with fewer completed plus on-the-way participants (random on a tie; a duo group is full once those reach its target; solo has no target, Prolific's own place count limits it)
  * and writes a row in ENTRY_BOOK. ?action=room&room=<code> gives the group of a room the duo link handed out.
  * It has its own deployment ("Study 4 solo entry", soloEntryEndpoint in config/session.json), so the
  * receiver deployment the study pages post to keeps its version.
@@ -32,14 +32,14 @@ var POST_LOCK_MS = 8000; // a session write waits this long for its turn, then a
 var TURN_TTL_SECONDS = 86400; // credentials Cloudflare hands out last 24 h
 var TURN_CACHE_SECONDS = 21600; // reuse one set for 6 h (the cache maximum), well inside the 24 h
 
-// Solo entry link (solo.html): assignment log, groups and target.
+// Solo entry link (solo.html): assignment log and groups (no target: Prolific stops the study at its own count).
 var ENTRY_BOOK = '1XSr0dUFWlTTKJExpqg48vxmj1uai0z6VJM7kPsHb6og'; // "Study 4 單人入口分配紀錄"
 var ENTRY_PENDING_MINUTES = 60; // someone sent less than this long ago, not finished yet, still counts as on the way
 var ENTRY_AGAIN_MINUTES = 10; // the same ID back this soon, with no row yet in the group sheets (reload, double click): same group again
 // The two shared links. solo.html: one person, IH or IL. duo.html: the person from CloudResearch, who then
 // brings a friend into a room; JH-EN or JL, the room code is chosen here so the friend lands in the same group.
 var ENTRIES = {
-  solo: { tab: '分配紀錄', groups: ['IH', 'IL'], target: 100 }, // completed participants per group
+  solo: { tab: '分配紀錄', groups: ['IH', 'IL'], target: null }, // null = no cap: groups stay balanced, nobody is turned away as full
   duo: { tab: '雙人分配紀錄', groups: ['JH-EN', 'JL'], target: 50 } // completed CloudResearch participants (pairs) per group
 };
 var ROOM_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -214,7 +214,7 @@ function readGroup(sheetId) {
  * The decision, with no Google services (unit-tested in tests/unit/soloEntry.test.ts).
  * Counts only people this entry sent: done = sent here and has a complete row in that group's sheet;
  * pending = sent less than pendingMs ago and not complete yet. A group takes no one new once done + pending
- * reaches the target. Rows typed in by hand or from the old
+ * reaches the target; with target null (solo) there is no cap. Rows typed in by hand or from the old
  * direct links don't count toward the 100, but their Connect IDs are still refused.
  * Returns { result: 'assigned' | 'again' | 'used' | 'full', cond?, counts }.
  */
@@ -244,7 +244,8 @@ function decideSolo(s, rand) {
   // A place is taken by someone done or still on the way, so a group never ends past the target;
   // a place held by a dropout opens again once pendingMs has passed.
   var load = function (g) { return counts[g].done + counts[g].pending; };
-  var open = s.order.filter(function (g) { return load(g) < s.target; });
+  var noCap = s.target === null || s.target === undefined;
+  var open = s.order.filter(function (g) { return noCap || load(g) < s.target; });
   if (!open.length) return { result: 'full', counts: counts };
   var low = Math.min.apply(null, open.map(load));
   var best = open.filter(function (g) { return load(g) === low; });

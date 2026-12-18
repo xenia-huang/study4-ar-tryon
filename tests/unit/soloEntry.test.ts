@@ -123,7 +123,7 @@ const decide = ctx.decideSolo as (s: unknown, rand: () => number) => { result: s
 
 const NOW = Date.UTC(2026, 11, 15, 4, 0, 0);
 const MIN = 60000;
-function state(id: string, log: Row[], groups: Partial<Record<'IH' | 'IL', Group>> = {}, target = 100) {
+function state(id: string, log: Row[], groups: Partial<Record<'IH' | 'IL', Group>> = {}, target: number | null = 100) {
   return {
     id, now: NOW, log, order: ['IH', 'IL'], target, pendingMs: 60 * MIN, againMs: 10 * MIN,
     groups: { IH: groups.IH ?? { any: [], complete: [] }, IL: groups.IL ?? { any: [], complete: [] } },
@@ -204,5 +204,36 @@ describe('solo entry link: receiver decision', () => {
       log: [sent('h1', 'JH-EN', 5)], groups: { 'JH-EN': { any: [], complete: [] }, JL: { any: [], complete: [] } },
     };
     expect(decide(duo, () => 0)).toMatchObject({ result: 'assigned', cond: 'JL' });
+  });
+
+  it('solo has no cap: never full, still balanced, repeats still refused; duo keeps its 50', () => {
+    const entries = ctx.ENTRIES as Record<string, { target: number | null }>;
+    expect(entries.solo.target).toBeNull();
+    expect(entries.duo.target).toBe(50);
+    // IH 99 done + 1 on the way, IL 97 done + 3 on the way: the old cap of 100 said full to everyone.
+    const log: Row[] = [];
+    const ihDone: string[] = [];
+    const ilDone: string[] = [];
+    for (let i = 0; i < 99; i++) { log.push(sent(`h${i}`, 'IH', 300)); ihDone.push(`h${i}`); }
+    for (let i = 0; i < 97; i++) { log.push(sent(`l${i}`, 'IL', 300)); ilDone.push(`l${i}`); }
+    log.push(sent('hp', 'IH', 5), sent('lp1', 'IL', 5), sent('lp2', 'IL', 5), sent('lp3', 'IL', 5));
+    const groups = { IH: { any: [...ihDone, 'hp'], complete: ihDone }, IL: { any: [...ilDone, 'lp1', 'lp2', 'lp3'], complete: ilDone } };
+    expect(decide(state('new', log, groups, 100), () => 0).result).toBe('full');
+    expect(decide(state('new', log, groups, null), () => 0)).toMatchObject({ result: 'assigned', cond: 'IH' });
+    // One more done in IH: IL is now lower and gets the next person.
+    const groups101 = { ...groups, IH: { any: [...groups.IH.any, 'h99'], complete: [...ihDone, 'h99'] } };
+    expect(decide(state('new', [...log, sent('h99', 'IH', 300)], groups101, null), () => 0)).toMatchObject({ result: 'assigned', cond: 'IL' });
+    // Far past 100 in both: still assigned, to the lower group, random on a tie.
+    const big: Row[] = [];
+    const bigIH: string[] = [];
+    const bigIL: string[] = [];
+    for (let i = 0; i < 150; i++) { big.push(sent(`H${i}`, 'IH', 300)); bigIH.push(`H${i}`); }
+    for (let i = 0; i < 150; i++) { big.push(sent(`L${i}`, 'IL', 300)); bigIL.push(`L${i}`); }
+    const bigGroups = { IH: { any: bigIH, complete: bigIH }, IL: { any: bigIL, complete: bigIL } };
+    expect(decide(state('new', big, bigGroups, null), () => 0)).toMatchObject({ result: 'assigned', cond: 'IH' });
+    expect(decide(state('new', big, bigGroups, null), () => 0.99)).toMatchObject({ result: 'assigned', cond: 'IL' });
+    // Someone already in a sheet, in the log, or seen by the duo link is still refused.
+    expect(decide(state('H3', big, bigGroups, null), () => 0).result).toBe('used');
+    expect(decide({ ...state('dx', big, bigGroups, null), otherIds: ['dx'] }, () => 0).result).toBe('used');
   });
 });
