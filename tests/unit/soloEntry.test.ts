@@ -206,10 +206,10 @@ describe('solo entry link: receiver decision', () => {
     expect(decide(duo, () => 0)).toMatchObject({ result: 'assigned', cond: 'JL' });
   });
 
-  it('solo has no cap: never full, still balanced, repeats still refused; duo keeps its 50', () => {
+  it('no cap on either link: never full, still balanced, repeats still refused', () => {
     const entries = ctx.ENTRIES as Record<string, { target: number | null }>;
-    expect(entries.solo.target).toBeNull();
-    expect(entries.duo.target).toBe(50);
+    expect(entries.solo.target).toBe(Infinity);
+    expect(entries.duo.target).toBe(Infinity);
     // IH 99 done + 1 on the way, IL 97 done + 3 on the way: the old cap of 100 said full to everyone.
     const log: Row[] = [];
     const ihDone: string[] = [];
@@ -235,5 +235,19 @@ describe('solo entry link: receiver decision', () => {
     // Someone already in a sheet, in the log, or seen by the duo link is still refused.
     expect(decide(state('H3', big, bigGroups, null), () => 0).result).toBe('used');
     expect(decide({ ...state('dx', big, bigGroups, null), otherIds: ['dx'] }, () => 0).result).toBe('used');
+    // The same with Infinity, as ENTRIES now has it.
+    expect(decide(state('new', log, groups, Infinity), () => 0)).toMatchObject({ result: 'assigned', cond: 'IH' });
+    // Duo past 50 pairs in both groups: still assigned, a solo ID still refused.
+    const duoLog: Row[] = [];
+    const dH: string[] = [];
+    const dL: string[] = [];
+    for (let i = 0; i < 60; i++) { duoLog.push(sent(`dh${i}`, 'JH-EN', 300)); dH.push(`dh${i}`); }
+    for (let i = 0; i < 55; i++) { duoLog.push(sent(`dl${i}`, 'JL', 300)); dL.push(`dl${i}`); }
+    const duo = {
+      id: 'new', now: NOW, order: ['JH-EN', 'JL'], target: entries.duo.target, pendingMs: 60 * MIN, againMs: 10 * MIN,
+      log: duoLog, groups: { 'JH-EN': { any: dH, complete: dH }, JL: { any: dL, complete: dL } }, otherIds: ['solo1'],
+    };
+    expect(decide(duo, () => 0)).toMatchObject({ result: 'assigned', cond: 'JL' });
+    expect(decide({ ...duo, id: 'SOLO1' }, () => 0).result).toBe('used');
   });
 });
