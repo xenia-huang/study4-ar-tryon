@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { askAssign, askRoomGroup, checkTypedId, cleanConnectId, cleanRoom, connectIdFromLink, parseAssign, studyPageUrl } from '../../src/entry/soloEntry';
+import { askAssign, askRoomGroup, checkTypedId, cleanConnectId, cleanRoom, connectIdFromLink, fixedGroup, parseAssign, studyPageUrl } from '../../src/entry/soloEntry';
 
 const ENTRY = 'https://xenia-huang.github.io/study4-ar-tryon/solo.html';
 
@@ -249,5 +249,32 @@ describe('solo entry link: receiver decision', () => {
     };
     expect(decide(duo, () => 0)).toMatchObject({ result: 'assigned', cond: 'JL' });
     expect(decide({ ...duo, id: 'SOLO1' }, () => 0).result).toBe('used');
+  });
+});
+
+describe('link that fixes the group (&only=)', () => {
+  it('reads a group of the link kind, any case, and nothing else', () => {
+    expect(fixedGroup('https://x.test/duo.html?k=a&only=JL', 'duo')).toBe('JL');
+    expect(fixedGroup('https://x.test/duo.html?k=a&only=jl', 'duo')).toBe('JL');
+    expect(fixedGroup('https://x.test/duo.html?k=a&only=IH', 'duo')).toBe('');
+    expect(fixedGroup('https://x.test/duo.html?k=a', 'duo')).toBe('');
+    expect(fixedGroup('https://x.test/solo.html?k=a&only=IL', 'solo')).toBe('IL');
+  });
+  it('does not pass only on to the study page', () => {
+    const url = new URL(studyPageUrl('https://x.test/study/duo.html?k=a&only=JL', 'JL', 'ABC123', 'room42'));
+    expect(url.searchParams.get('only')).toBeNull();
+    expect(url.searchParams.get('cond')).toBe('JL');
+    expect(url.searchParams.get('k')).toBe('a');
+    expect(url.searchParams.get('room')).toBe('room42');
+  });
+});
+
+describe('receiver with only=', () => {
+  it('askAssign sends only, and decideSolo hands out only that group but still refuses repeats', async () => {
+    let seen = '';
+    await askAssign('https://x.test/exec', 'P1', (async (u: string) => { seen = u; return { ok: true, json: async () => ({ ok: true, result: 'assigned', cond: 'JL', room: 'abc234' }) }; }) as unknown as typeof fetch, 1000, 'duo', 'JL');
+    expect(new URL(seen).searchParams.get('only')).toBe('JL');
+    const src = readFileSync('tools/sheets-receiver/Code.gs', 'utf8');
+    expect(src).toContain('g === s.only');
   });
 });

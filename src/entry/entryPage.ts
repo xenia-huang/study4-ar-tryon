@@ -2,7 +2,7 @@ import '../styles.css';
 import { evaluateGate, readEnv } from '../gate';
 import { assetUrl, sha256Hex } from '../util';
 import { stepsWithHandNotMouse, type HandNotMouseCopy } from '../handNotMouse';
-import { askAssign, checkTypedId, groupsOf, studyPageUrl, type AssignAnswer, type EntryGroup, type EntryKind } from './soloEntry';
+import { askAssign, checkTypedId, fixedGroup, groupsOf, studyPageUrl, type AssignAnswer, type EntryGroup, type EntryKind } from './soloEntry';
 
 /**
  * A shared link: solo.html (IH or IL) or duo.html (JH-EN or JL, plus the room the friend joins). It checks the
@@ -104,7 +104,7 @@ function startPage(endpoint: string): void {
     ? copy.consentLive || 'This page uses your webcam and microphone so you can try on items with one other person. Your video and audio are sent to your partner live. They are not recorded or stored.'
     : copy.consentLead || 'This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.';
   // The entry page does not know the group yet: show the extra step when any group this link can hand out has it.
-  const steps = stepsWithHandNotMouse(copy.consentSteps ?? [], copy.handNotMouse, groupsOf(kind));
+  const steps = stepsWithHandNotMouse(copy.consentSteps ?? [], copy.handNotMouse, fixedGroup(window.location.href, kind) ? [fixedGroup(window.location.href, kind) as EntryGroup] : groupsOf(kind));
   const friend = duo
     ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend does not need a Prolific account. The link already includes your Prolific ID, so your friend only needs to open it.</p>'
     : '';
@@ -194,14 +194,18 @@ async function start(endpoint: string, connectId: string): Promise<void> {
     if (await cameraOk(camera)) go(connectId, kept.cond, kept.room);
     return;
   }
-  let answer: AssignAnswer = await askAssign(endpoint, connectId, fetch, 40000, kind);
+  // A link with &only=GROUP asks the receiver for that group alone (repeat IDs are still refused).
+  const fixed = fixedGroup(window.location.href, kind);
+  let answer: AssignAnswer = await askAssign(endpoint, connectId, fetch, 40000, kind, fixed);
   // When many people start at once the receiver answers them one by one, so a call can time out.
   // Try again a few times, a little apart; a place given to a call that timed out comes back as the same group.
   for (let attempt = 2; answer.kind === 'error' && attempt <= ASSIGN_ATTEMPTS; attempt++) {
     busy('Many people are starting right now. Please keep this page open. This can take up to a minute.');
     await wait(1500 + Math.random() * 2500);
-    answer = await askAssign(endpoint, connectId, fetch, 40000, kind);
+    answer = await askAssign(endpoint, connectId, fetch, 40000, kind, fixed);
   }
+  // An older receiver ignores &only and may hand out another group: never let that person in.
+  if (fixed && answer.kind === 'go' && answer.cond !== fixed) answer = { kind: 'error', error: 'receiver does not support only' };
   if (answer.kind === 'go') {
     keep(connectId, answer.cond, answer.room ?? '');
     if (await cameraOk(camera)) go(connectId, answer.cond, answer.room ?? '');

@@ -14,6 +14,15 @@ export function groupsOf(kind: EntryKind): readonly EntryGroup[] {
   return kind === 'duo' ? DUO_GROUPS : SOLO_GROUPS;
 }
 
+/**
+ * A group fixed by the link itself (`&only=JL`): a group of this link's kind. Everyone who opens the link goes
+ * to that group, with no balancing and no receiver call; '' when the link has no `only` or names another group.
+ */
+export function fixedGroup(href: string, kind: EntryKind): EntryGroup | '' {
+  const raw = (new URL(href).searchParams.get('only') ?? '').trim().toUpperCase();
+  return (groupsOf(kind) as readonly string[]).includes(raw) ? (raw as EntryGroup) : '';
+}
+
 /** A room code as the study page accepts it (4 to 12 letters or numbers, lower case), or ''. */
 export function cleanRoom(raw: unknown): string {
   const room = String(raw ?? '').trim().toLowerCase();
@@ -77,11 +86,12 @@ export function parseAssign(body: unknown, kind: EntryKind = 'solo'): AssignAnsw
   return { kind: 'error', error: 'unexpected answer' };
 }
 
-export async function askAssign(endpoint: string, connectId: string, fetchImpl: typeof fetch = fetch, timeoutMs = 40000, kind: EntryKind = 'solo'): Promise<AssignAnswer> {
+export async function askAssign(endpoint: string, connectId: string, fetchImpl: typeof fetch = fetch, timeoutMs = 40000, kind: EntryKind = 'solo', only = ''): Promise<AssignAnswer> {
   const url = new URL(endpoint);
   url.searchParams.set('action', 'assign');
   url.searchParams.set('id', connectId);
   if (kind === 'duo') url.searchParams.set('kind', 'duo');
+  if (only) url.searchParams.set('only', only);
   url.searchParams.set('t', Date.now().toString(36));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -105,7 +115,7 @@ export function studyPageUrl(entryHref: string, cond: EntryGroup, connectId: str
   const entry = new URL(entryHref);
   const target = new URL('./', entry);
   entry.searchParams.forEach((value, key) => {
-    if (key === 'cond' || key === 'room' || key === 'partner' || key === 'seat' || ID_PARAMS.includes(key) || PROLIFIC_PARAMS.includes(key)) return;
+    if (key === 'cond' || key === 'only' || key === 'room' || key === 'partner' || key === 'seat' || ID_PARAMS.includes(key) || PROLIFIC_PARAMS.includes(key)) return;
     target.searchParams.set(key, value);
   });
   target.searchParams.set('cond', cond);
