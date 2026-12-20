@@ -210,7 +210,7 @@ async function start(endpoint: string, connectId: string): Promise<void> {
     keep(connectId, answer.cond, answer.room ?? '');
     if (await cameraOk(camera)) go(connectId, answer.cond, answer.room ?? '');
   } else if (answer.kind === 'used') {
-    message('You have already taken part', 'Our records show this Prolific ID has already taken part in this study, so it cannot take part again. Please go back to Prolific and return this study. Do not enter a completion code.');
+    message('You have already taken part', 'Our records show this Prolific ID has already taken part in this study, so it cannot take part again. Please go back to Prolific and return this study.');
   } else if (answer.kind === 'full') {
     message('This study is full', 'All places have been filled. Thank you for your interest.');
   } else {
