@@ -114,7 +114,7 @@ test('JL with no try-on: no clips, no survey, a page to return the study', async
   await practice(page);
   if (await page.locator('[data-phase="store"]').count()) await page.keyboard.press('KeyE');
   await expect(page.locator('[data-block-reason="no_tryon"]')).toBeVisible({ timeout: 15000 });
-  await expect(page.locator('body')).toContainText('return your submission');
+  await expect(page.locator('body')).toContainText('return this study');
   await expect(page.locator('#confirm-clips')).toHaveCount(0);
   await expect(page.locator('#return-blocked')).toHaveCount(0);
   await page.waitForTimeout(1500);

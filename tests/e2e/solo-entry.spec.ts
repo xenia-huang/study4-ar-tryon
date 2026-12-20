@@ -57,6 +57,7 @@ test('used, full and a failed call each show an English message', async ({ page 
   await page.goto(`/solo.html?k=${K}`);
   await typeId(page, 'CLAUDE_TEST_A3');
   await expect(page.locator('h1')).toHaveText('You have already taken part');
+  await expect(page.locator('body')).toContainText('return this study');
   answer = { ok: true, result: 'full' };
   await page.goto(`/solo.html?k=${K}`);
   await typeId(page, 'CLAUDE_TEST_A4');
