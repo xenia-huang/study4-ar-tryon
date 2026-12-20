@@ -121,6 +121,8 @@ function assignEntry(rawId, kind, rawOnly) {
   var other = ENTRIES[kind === 'duo' ? 'solo' : 'duo'];
   var otherIds = [];
   other.groups.forEach(function (g) { otherIds = otherIds.concat(readGroup(SHEETS[g]).any); });
+  // The bilingual joint site (JH) is no group of either link, but its people already took part: refuse them too.
+  otherIds = otherIds.concat(readGroup(SHEETS.JH).any);
   var width = 4 + entry.groups.length * 2 + 1;
   var lock = LockService.getScriptLock();
   lock.waitLock(28000);
