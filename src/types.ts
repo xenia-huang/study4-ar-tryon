@@ -33,6 +33,8 @@ export type BlockReason =
   | 'no_face'
   /** The partner was stopped at the camera check, so this person cannot go on either. */
   | 'partner_blocked'
+  /** The store ended with no try-on by hand (sites listed in session.surveyNeedsTryOn): no survey. */
+  | 'no_tryon'
   | 'other';
 export type SessionStatus = 'complete' | 'incomplete' | 'blocked';
 export type ActionSource = 'solo' | 'joint' | 'replay';
@@ -161,6 +163,11 @@ export interface SessionConfig {
   webcamTimeoutMs?: number;
   webcamGapMs: number;
   handoffDelayMs: number;
+  /**
+   * Conditions whose survey needs at least one try-on by hand in the store (sunglasses or a hat).
+   * With none, the person sees no highlight clips and no survey, only a page asking them to return the study.
+   */
+  surveyNeedsTryOn?: string[];
   /** Survey to open from the Take survey button when the link has no return URL. Empty: not set yet. */
   /** One survey link for all, or one per condition ({ IH, IL, JH, JL }). PID / {pid} in the link becomes the participant code. */
   surveyUrl?: string | Partial<Record<string, string>>;
@@ -218,6 +225,10 @@ export interface CopyConfig {
   cameraDenied: string;
   cameraMissing: string;
   noFace: string;
+  /** No try-on in the store on a site that needs one: no survey (host or solo). */
+  noTryOn?: string;
+  /** The same for an invited friend. */
+  noTryOnFriend?: string;
   partnerBlocked: string;
   httpsRequired: string;
   useChrome: string;

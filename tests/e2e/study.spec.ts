@@ -103,10 +103,30 @@ test('tutorial, joint store, individual store, effects, and handoff', async ({ p
   await page.screenshot({ path: `${shots}/08-end.png` });
 });
 
+test('JL with no try-on: no clips, no survey, a page to return the study', async ({ page }) => {
+  await page.goto(url({
+    pid: 'p-notry',
+    cond: 'jl',
+    storeMs: '2500',
+    handoffMs: '400',
+    return: 'https://example.com/survey?keep=1',
+  }));
+  await practice(page);
+  if (await page.locator('[data-phase="store"]').count()) await page.keyboard.press('KeyE');
+  await expect(page.locator('[data-block-reason="no_tryon"]')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('body')).toContainText('return your submission');
+  await expect(page.locator('#confirm-clips')).toHaveCount(0);
+  await expect(page.locator('#return-blocked')).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  expect(page.url()).not.toContain('example.com');
+  await page.reload();
+  await expect(page.locator('[data-block-reason="no_tryon"]')).toBeVisible();
+});
+
 test('joint task redirects with the summary contract', async ({ page }) => {
   await page.goto(url({
     pid: 'p-redirect',
-    cond: 'jl',
+    cond: 'jh-en',
     storeMs: '2500',
     handoffMs: '400',
     return: 'https://example.com/survey?keep=1',
@@ -118,7 +138,7 @@ test('joint task redirects with the summary contract', async ({ page }) => {
   await page.waitForURL(/example\.com\/survey/);
   const landed = new URL(page.url());
   expect(landed.searchParams.get('keep')).toBe('1');
-  expect(landed.searchParams.get('cond')).toBe('JL');
+  expect(landed.searchParams.get('cond')).toBe('JH-EN');
   expect(landed.searchParams.get('status')).toBe('complete');
   expect(landed.searchParams.get('pid')).toBe('p-redirect');
   expect(landed.searchParams.get('clips')).toBe('0');

@@ -253,6 +253,12 @@ export const ZH: Record<string, string> = {
   'Important: How to get paid': '重要：如何獲得報酬',
   'You must complete and submit the survey. After you submit it, you will see a link back to Prolific and a completion code. Click the link, or paste the code into Prolific, so we can approve your payment. If you skip this step, you will not be paid.':
     '你必須填完並送出問卷。送出後會看到回到 Prolific 的連結和完成代碼。請點連結，或把代碼貼到 Prolific，我們才能核准付款。沒有完成這一步，將無法獲得報酬。',
+  'You did not try on any item with your hands in front of the camera, so we cannot use this session and the survey is not available. Please go back to Prolific and return your submission. Do not enter a completion code.':
+    '你在鏡頭前沒有用手試戴任何商品，所以這次的資料無法使用，也不能填寫問卷。請回到 Prolific 退回（return）這份研究，不要輸入完成代碼。',
+  'You did not try on any item with your hands in front of the camera, so the survey is not available for you. Your friend will not receive a bonus for your part. Thank you for your time.':
+    '你在鏡頭前沒有用手試戴任何商品，所以你不能填寫問卷，你的朋友也不會因為你這部分拿到獎金。謝謝你撥空參加。',
+  'You did not try on any item with your hands, so the survey is not available. Please return your submission on Prolific.':
+    '你沒有用手試戴任何商品，所以不能填寫問卷。請到 Prolific 退回這份研究。',
   'We could not see your face on the camera for 1 minute, so the study cannot continue. Please go back to Prolific and return your submission.':
     '攝影機 1 分鐘內都沒有偵測到你的臉，所以實驗無法繼續。請回到 Prolific 退回（return）這次的參與。',
   "Your partner's camera could not be used, so the study cannot continue. Please go back to Prolific and return your submission.":
