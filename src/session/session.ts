@@ -99,6 +99,8 @@ export class Session {
   private voiceOpenNow: boolean | null = null;
   /** What the participant did in the store (counted when the store shows the result). */
   private counts = { glassTry: 0, hatTry: 0, glassColor: 0, hatColor: 0, light: 0 };
+  /** Try-ons the participant started by hand in the store, counted before any PSC delay or change. */
+  private tryOnAttempts = 0;
   private lastSamplePerf = -Infinity;
   private partnerPid: string | null = null;
   private liveRole: 'host' | 'guest' | null = null;
@@ -387,6 +389,10 @@ export class Session {
       return;
     }
     const saved = readDone(this.pid, this.plan.code);
+    if (saved?.reason === 'no_tryon') {
+      this.renderBlocked('no_tryon', this.noTryOnMessage());
+      return;
+    }
     if (saved?.status === 'complete') {
       this.renderResume(saved);
       return;
@@ -1714,6 +1720,7 @@ export class Session {
 
   private commit(intent: ActionIntent, meta: CommitMeta, playVisual = true): void {
     if (intent.noop) return;
+    if (meta.actor === 'participant' && intent.action === 'tryon' && this.phase === 'store') this.tryOnAttempts += 1;
     const outcome = applyPsc(intent, {
       params: this.resolved.params,
       rand: mulberry32(hashSeed(`${this.pid}:${this.actionCount}`)),
@@ -2245,7 +2252,19 @@ export class Session {
     else if (intent.action === 'lighting' && intent.to) this.noteMoment('lighting', `Light: ${intent.to}`, `燈光：${ZH[intent.to] ?? intent.to}`);
   }
 
+  /** This site's survey needs a try-on, and the participant made none (started by hand, or landed). */
+  private missedTryOn(): boolean {
+    const needs = this.config.session.surveyNeedsTryOn ?? [];
+    if (!needs.includes(this.plan.code)) return false;
+    return this.tryOnAttempts === 0 && this.counts.glassTry + this.counts.hatTry === 0;
+  }
+
   private renderClips(): void {
+    if (this.missedTryOn()) {
+      this.log.push(performance.now(), { type: 'no_tryon_block', actor: 'system', cond: this.plan.code });
+      void this.handoff('incomplete', 'no_tryon');
+      return;
+    }
     this.setPhase('clips');
     this.looping = false;
     const span = this.recorder.span;
@@ -2403,8 +2422,9 @@ export class Session {
     const params = this.summaryParams(status, reason);
     const surveyTarget = this.surveyTarget();
     const built = surveyTarget ? buildHandoffUrl(surveyTarget, params) : null;
-    this.handoffUrl = built?.url ?? '';
-    if (status === 'complete') writeDone(this.pid, this.plan.code, params);
+    // No try-on: no survey link at all, and a reload shows the same page instead of a new start.
+    this.handoffUrl = reason === 'no_tryon' ? '' : built?.url ?? '';
+    if (status === 'complete' || reason === 'no_tryon') writeDone(this.pid, this.plan.code, params);
     this.sendToSheets(params);
     try {
       sessionStorage.setItem('study4.lastLog', JSON.stringify(this.rootLog));
@@ -2550,6 +2570,10 @@ export class Session {
   }
 
   private renderHandoff(status: SessionStatus, reason: BlockReason | null): void {
+    if (reason === 'no_tryon') {
+      this.renderBlocked('no_tryon', this.noTryOnMessage());
+      return;
+    }
     if (status === 'complete') {
       const button = this.handoffUrl
         ? `<a class="primary link take-survey" id="continue-survey" href="${esc(this.handoffUrl)}">${esc(bi('Take survey'))}</a>`
@@ -2587,6 +2611,12 @@ export class Session {
       </section>`);
   }
 
+  private noTryOnMessage(): string {
+    const friend = this.pairRole() === 'G' && this.invitedFriend();
+    const fallback = 'You did not try on any item with your hands, so the survey is not available. Please return your submission on Prolific.';
+    return (friend ? this.config.copy.noTryOnFriend : this.config.copy.noTryOn) ?? fallback;
+  }
+
   /** Where Take survey goes: the link's return URL, else the configured survey. */
   private surveyTarget(): string | null {
     if (this.inbound.returnUrl) return this.inbound.returnUrl;
@@ -2597,7 +2627,8 @@ export class Session {
 
   private renderBlocked(reason: BlockReason, message: string): void {
     this.blockReason = reason;
-    const back = this.inbound.returnUrl ? `<button type="button" class="primary" id="return-blocked">${esc(this.config.copy.returnToSurvey)}</button>` : '';
+    // No try-on: no way on to the survey from this page.
+    const back = this.inbound.returnUrl && reason !== 'no_tryon' ? `<button type="button" class="primary" id="return-blocked">${esc(this.config.copy.returnToSurvey)}</button>` : '';
     this.shell.stage.dataset.reason = reason;
     this.shell.stage.innerHTML = this.frame(`
       <section class="card">
