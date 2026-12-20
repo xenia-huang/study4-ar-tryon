@@ -86,11 +86,12 @@ export function parseAssign(body: unknown, kind: EntryKind = 'solo'): AssignAnsw
   return { kind: 'error', error: 'unexpected answer' };
 }
 
-export async function askAssign(endpoint: string, connectId: string, fetchImpl: typeof fetch = fetch, timeoutMs = 40000, kind: EntryKind = 'solo'): Promise<AssignAnswer> {
+export async function askAssign(endpoint: string, connectId: string, fetchImpl: typeof fetch = fetch, timeoutMs = 40000, kind: EntryKind = 'solo', only = ''): Promise<AssignAnswer> {
   const url = new URL(endpoint);
   url.searchParams.set('action', 'assign');
   url.searchParams.set('id', connectId);
   if (kind === 'duo') url.searchParams.set('kind', 'duo');
+  if (only) url.searchParams.set('only', only);
   url.searchParams.set('t', Date.now().toString(36));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

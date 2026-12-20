@@ -49,7 +49,7 @@ function doGet(e) {
   var action = e && e.parameter ? String(e.parameter.action || '') : '';
   if (action === 'assign') {
     try {
-      return reply(assignEntry(e.parameter.id, e.parameter.kind === 'duo' ? 'duo' : 'solo'));
+      return reply(assignEntry(e.parameter.id, e.parameter.kind === 'duo' ? 'duo' : 'solo', e.parameter.only));
     } catch (err) {
       return reply({ ok: false, error: String(err).slice(0, 200) });
     }
@@ -108,8 +108,11 @@ function testTurn() {
  * ones before; the group sheets (completed rows and used IDs) are read before the lock, so the queue moves fast.
  * duo also hands out the room code (kept in the log's last column), and the same code again on a repeat.
  */
-function assignEntry(rawId, kind) {
+function assignEntry(rawId, kind, rawOnly) {
   var entry = ENTRIES[kind];
+  // &only=GROUP: still refuses repeat IDs and logs, but only ever hands out this group (a group of this link's kind).
+  var only = String(rawOnly || '').trim().toUpperCase();
+  if (entry.groups.indexOf(only) < 0) only = '';
   var id = String(rawId || '').trim();
   if (!id || id.length > 64) return { ok: false, error: 'missing id' };
   var groups = {};
@@ -140,7 +143,7 @@ function assignEntry(rawId, kind) {
     }
     var out = decideSolo({
       id: id, now: Date.now(), groups: groups, log: past, order: entry.groups, otherIds: otherIds,
-      target: entry.target, pendingMs: ENTRY_PENDING_MINUTES * 60000, againMs: ENTRY_AGAIN_MINUTES * 60000
+      target: entry.target, only: only, pendingMs: ENTRY_PENDING_MINUTES * 60000, againMs: ENTRY_AGAIN_MINUTES * 60000
     }, Math.random);
     var room = '';
     if (kind === 'duo' && out.cond) {
@@ -246,7 +249,7 @@ function decideSolo(s, rand) {
   // a place held by a dropout opens again once pendingMs has passed.
   var load = function (g) { return counts[g].done + counts[g].pending; };
   var noCap = s.target === null || s.target === undefined;
-  var open = s.order.filter(function (g) { return noCap || load(g) < s.target; });
+  var open = s.order.filter(function (g) { return (!s.only || g === s.only) && (noCap || load(g) < s.target); });
   if (!open.length) return { result: 'full', counts: counts };
   var low = Math.min.apply(null, open.map(load));
   var best = open.filter(function (g) { return load(g) === low; });

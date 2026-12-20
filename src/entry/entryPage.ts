@@ -1,7 +1,6 @@
 import '../styles.css';
 import { evaluateGate, readEnv } from '../gate';
 import { assetUrl, sha256Hex } from '../util';
-import { randomRoom } from '../partner/protocol';
 import { stepsWithHandNotMouse, type HandNotMouseCopy } from '../handNotMouse';
 import { askAssign, checkTypedId, fixedGroup, groupsOf, studyPageUrl, type AssignAnswer, type EntryGroup, type EntryKind } from './soloEntry';
 
@@ -195,23 +194,18 @@ async function start(endpoint: string, connectId: string): Promise<void> {
     if (await cameraOk(camera)) go(connectId, kept.cond, kept.room);
     return;
   }
-  // A link with &only=GROUP puts everyone in that group: no receiver call, no balancing. Prolific's own place count and
-  // its exclusion of earlier participants stop repeats and set the size; a room is made here for a duo link.
+  // A link with &only=GROUP asks the receiver for that group alone (repeat IDs are still refused).
   const fixed = fixedGroup(window.location.href, kind);
-  if (fixed) {
-    const room = kind === 'duo' ? randomRoom() : '';
-    keep(connectId, fixed, room);
-    if (await cameraOk(camera)) go(connectId, fixed, room);
-    return;
-  }
-  let answer: AssignAnswer = await askAssign(endpoint, connectId, fetch, 40000, kind);
+  let answer: AssignAnswer = await askAssign(endpoint, connectId, fetch, 40000, kind, fixed);
   // When many people start at once the receiver answers them one by one, so a call can time out.
   // Try again a few times, a little apart; a place given to a call that timed out comes back as the same group.
   for (let attempt = 2; answer.kind === 'error' && attempt <= ASSIGN_ATTEMPTS; attempt++) {
     busy('Many people are starting right now. Please keep this page open. This can take up to a minute.');
     await wait(1500 + Math.random() * 2500);
-    answer = await askAssign(endpoint, connectId, fetch, 40000, kind);
+    answer = await askAssign(endpoint, connectId, fetch, 40000, kind, fixed);
   }
+  // An older receiver ignores &only and may hand out another group: never let that person in.
+  if (fixed && answer.kind === 'go' && answer.cond !== fixed) answer = { kind: 'error', error: 'receiver does not support only' };
   if (answer.kind === 'go') {
     keep(connectId, answer.cond, answer.room ?? '');
     if (await cameraOk(camera)) go(connectId, answer.cond, answer.room ?? '');

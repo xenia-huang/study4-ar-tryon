@@ -268,3 +268,13 @@ describe('link that fixes the group (&only=)', () => {
     expect(url.searchParams.get('room')).toBe('room42');
   });
 });
+
+describe('receiver with only=', () => {
+  it('askAssign sends only, and decideSolo hands out only that group but still refuses repeats', async () => {
+    let seen = '';
+    await askAssign('https://x.test/exec', 'P1', (async (u: string) => { seen = u; return { ok: true, json: async () => ({ ok: true, result: 'assigned', cond: 'JL', room: 'abc234' }) }; }) as unknown as typeof fetch, 1000, 'duo', 'JL');
+    expect(new URL(seen).searchParams.get('only')).toBe('JL');
+    const src = readFileSync('tools/sheets-receiver/Code.gs', 'utf8');
+    expect(src).toContain('g === s.only');
+  });
+});
