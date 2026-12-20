@@ -1,8 +1,9 @@
 import '../styles.css';
 import { evaluateGate, readEnv } from '../gate';
 import { assetUrl, sha256Hex } from '../util';
+import { randomRoom } from '../partner/protocol';
 import { stepsWithHandNotMouse, type HandNotMouseCopy } from '../handNotMouse';
-import { askAssign, checkTypedId, groupsOf, studyPageUrl, type AssignAnswer, type EntryGroup, type EntryKind } from './soloEntry';
+import { askAssign, checkTypedId, fixedGroup, groupsOf, studyPageUrl, type AssignAnswer, type EntryGroup, type EntryKind } from './soloEntry';
 
 /**
  * A shared link: solo.html (IH or IL) or duo.html (JH-EN or JL, plus the room the friend joins). It checks the
@@ -104,7 +105,7 @@ function startPage(endpoint: string): void {
     ? copy.consentLive || 'This page uses your webcam and microphone so you can try on items with one other person. Your video and audio are sent to your partner live. They are not recorded or stored.'
     : copy.consentLead || 'This page uses your webcam so you can try on items. Tracking runs on your computer. No video is uploaded or stored on a server.';
   // The entry page does not know the group yet: show the extra step when any group this link can hand out has it.
-  const steps = stepsWithHandNotMouse(copy.consentSteps ?? [], copy.handNotMouse, groupsOf(kind));
+  const steps = stepsWithHandNotMouse(copy.consentSteps ?? [], copy.handNotMouse, fixedGroup(window.location.href, kind) ? [fixedGroup(window.location.href, kind) as EntryGroup] : groupsOf(kind));
   const friend = duo
     ? '<p class="note">You will do this study together with one friend. After you allow the camera, you will get a room link. Send it to your friend. Your friend does not need a Prolific account. The link already includes your Prolific ID, so your friend only needs to open it.</p>'
     : '';
@@ -192,6 +193,15 @@ async function start(endpoint: string, connectId: string): Promise<void> {
   const kept = readKept();
   if (kept && kept.id === connectId) {
     if (await cameraOk(camera)) go(connectId, kept.cond, kept.room);
+    return;
+  }
+  // A link with &only=GROUP puts everyone in that group: no receiver call, no balancing. Prolific's own place count and
+  // its exclusion of earlier participants stop repeats and set the size; a room is made here for a duo link.
+  const fixed = fixedGroup(window.location.href, kind);
+  if (fixed) {
+    const room = kind === 'duo' ? randomRoom() : '';
+    keep(connectId, fixed, room);
+    if (await cameraOk(camera)) go(connectId, fixed, room);
     return;
   }
   let answer: AssignAnswer = await askAssign(endpoint, connectId, fetch, 40000, kind);
