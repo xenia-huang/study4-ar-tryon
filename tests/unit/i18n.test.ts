@@ -34,6 +34,7 @@ describe('bilingual interface', () => {
   it('shows English only on IH, IL, JL and JH-EN, and keeps both languages on JH', () => {
     expect([...ENGLISH_ONLY_CONDS].sort()).toEqual(['IH', 'IL', 'JH-EN', 'JL']);
     expect(ENGLISH_ONLY_CONDS.has('JH')).toBe(false);
+    expect(ENGLISH_ONLY_CONDS.has('JL-ZH')).toBe(false);
     setEnglishOnly(true);
     try {
       expect(bi('Continue')).toBe('Continue');

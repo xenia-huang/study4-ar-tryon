@@ -5,7 +5,7 @@ import { addOne, cartRecord, formatPrice, freshCart, priceOf, shownPrice, shownT
 import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
 import { canReturnToStore, cueActive, pauseStore, resumeStore, type StorePause } from './storePause';
-import { planCondition } from '../conditions';
+import { isLowCond, planCondition } from '../conditions';
 import { handNotMouseOn, stepsWithHandNotMouse, wantsMouseHint } from '../handNotMouse';
 import { evaluateGate, readEnv, type GateResult } from '../gate';
 import { GestureRecognizer, type RecognizedGesture } from '../gestures/recognizer';
@@ -2520,7 +2520,7 @@ export class Session {
     return {
       pid: this.pid,
       mode: this.plan.participation === 'joint' ? 2 : 1,
-      psc: this.plan.code.endsWith('L') ? 0 : 1,
+      psc: isLowCond(this.plan.code) ? 0 : 1,
       rid: this.inbound.rid ?? undefined,
       cond: this.plan.code || this.inbound.condRaw || 'NA',
       status,

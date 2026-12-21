@@ -8,6 +8,9 @@ const ALIAS: Record<string, string> = {
   JHEN: 'JH-EN',
   '2': 'JL',
   JL: 'JL',
+  // Joint, variant profile like JL, bilingual (English + Traditional Chinese, NT$, the JH survey). Its own Sheet; JL stays English.
+  'JL-ZH': 'JL-ZH',
+  JLZH: 'JL-ZH',
   '3': 'IH',
   IH: 'IH',
   '4': 'IL',
@@ -28,6 +31,14 @@ const ALIAS: Record<string, string> = {
 /** Codes this build will not run, because their only purpose is a variant or replay pretest. */
 const PSC_DISABLED = new Set(['PB', 'PC', 'PD']);
 
+/** Codes that use the variant profile. */
+const LOW_CODES = new Set(['JL', 'JL-ZH', 'IL', 'WL']);
+
+/** True for a code that uses the variant profile (canonical form). */
+export function isLowCond(code: string | null | undefined): boolean {
+  return LOW_CODES.has(code ?? '');
+}
+
 export function canonicalizeCond(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const key = raw.trim().toUpperCase();
@@ -42,10 +53,10 @@ export function planCondition(raw: string | null | undefined, lowProfile: PscPro
   if (PSC_DISABLED.has(code)) {
     return { code, participation: 'individual', assignedProfile: code.slice(1) as PscProfileId, runnable: false, block: 'psc_disabled' };
   }
-  const joint = code === 'JH' || code === 'JH-EN' || code === 'JL' || code === 'PJSMOKE';
+  const joint = code === 'JH' || code === 'JH-EN' || code === 'JL' || code === 'JL-ZH' || code === 'PJSMOKE';
   const watch = code === 'WH' || code === 'WL';
   const participation = joint ? 'joint' : watch ? 'watch' : 'individual';
-  const low = code === 'JL' || code === 'IL' || code === 'WL';
+  const low = isLowCond(code);
   return {
     code,
     participation,

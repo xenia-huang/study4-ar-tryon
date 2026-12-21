@@ -1219,7 +1219,7 @@ async function doneBuyval(page: import('@playwright/test').Page, pid: string, co
   }, [pid, cond]);
 }
 
-for (const [cond, unit, total, buyval] of [['JL', '$59', '$84', 84], ['JH', 'NT$1,890', 'NT$2,680', 2680]] as const) {
+for (const [cond, unit, total, buyval] of [['JL', '$59', '$84', 84], ['JH', 'NT$1,890', 'NT$2,680', 2680], ['JL-ZH', 'NT$1,890', 'NT$2,680', 2680]] as const) {
   test(`two-person ${cond} cart shows ${unit} for the Aviator`, async ({ browser }) => {
     test.setTimeout(120000);
     const context = await browser.newContext();

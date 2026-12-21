@@ -38,7 +38,7 @@ async function render(host: HTMLElement): Promise<void> {
 }
 
 function page(config: AppConfig): string {
-  const conds = ['JH', 'JH-EN', 'JL', 'IH', 'IL', 'WH', 'WL', 'PA', 'PJSMOKE'];
+  const conds = ['JH', 'JH-EN', 'JL', 'JL-ZH', 'IH', 'IL', 'WH', 'WL', 'PA', 'PJSMOKE'];
   return `<main class="debug">
     <header><p class="brand">${escapeHtml(config.brand.name)}</p><h1>Researcher debug</h1></header>
     <p class="note">Sliders are stored on the session and written into the log as configured values.</p>

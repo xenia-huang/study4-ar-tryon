@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { canonicalizeCond, planCondition } from '../../src/conditions';
+import { canonicalizeCond, isLowCond, planCondition } from '../../src/conditions';
 import { evaluateGate } from '../../src/gate';
 import { makeHand, GestureRecognizer } from '../../src/gestures/recognizer';
 import { buildSummary, Logger } from '../../src/log/logger';
@@ -48,6 +48,8 @@ describe('conditions', () => {
     expect(canonicalizeCond('nope')).toBeNull();
     expect(canonicalizeCond('jh-en')).toBe('JH-EN');
     expect(canonicalizeCond('JHEN')).toBe('JH-EN');
+    expect(canonicalizeCond('jl-zh')).toBe('JL-ZH');
+    expect(canonicalizeCond('JLZH')).toBe('JL-ZH');
   });
 
   it('runs JH-EN as joint standard, like JH', () => {
@@ -57,6 +59,10 @@ describe('conditions', () => {
   it('maps the 2x2 and blocks unimplemented pretest profiles', () => {
     expect(planCondition('JH', 'C')).toMatchObject({ participation: 'joint', assignedProfile: 'A', runnable: true });
     expect(planCondition('JL', 'C')).toMatchObject({ participation: 'joint', assignedProfile: 'C', runnable: true });
+    expect(planCondition('JL-ZH', 'C')).toMatchObject({ code: 'JL-ZH', participation: 'joint', assignedProfile: 'C', runnable: true });
+    expect(planCondition('JL-ZH', 'C', 'F').assignedProfile).toBe('F');
+    expect(['JL', 'JL-ZH', 'IL', 'WL'].every((c) => isLowCond(c))).toBe(true);
+    expect(['JH', 'JH-EN', 'IH', 'WH', 'PA', 'PJSMOKE'].some((c) => isLowCond(c))).toBe(false);
     expect(planCondition('IH', 'C')).toMatchObject({ participation: 'individual', assignedProfile: 'A' });
     expect(planCondition('4', 'B')).toMatchObject({ code: 'IL', assignedProfile: 'B' });
     expect(planCondition('WH', 'C')).toMatchObject({ participation: 'watch', assignedProfile: 'A' });
@@ -778,6 +784,13 @@ describe('Google Form pre-filled participant code', () => {
     expect(new URL(url).searchParams.get('entry.333')).toBe('JL-P-7KQ2');
     const en = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.333=COND-PID', { ...summary, psc: 1, cond: 'JH-EN' } as never).url;
     expect(new URL(en).searchParams.get('entry.333')).toBe('JH-EN-P-7KQ2');
+  });
+  it('the bilingual low joint site (JL-ZH) fills COND as JL in the JH bilingual form', () => {
+    const session = JSON.parse(readFileSync('config/session.json', 'utf8')) as { surveyUrl: Record<string, string> };
+    expect(session.surveyUrl['JL-ZH']).toBe(session.surveyUrl.JH);
+    const url = buildHandoffUrl(session.surveyUrl['JL-ZH'], { ...summary, cond: 'JL-ZH' } as never).url;
+    expect(new URL(url).searchParams.get('entry.1386010221')).toBe('JL');
+    expect(new URL(url).searchParams.get('entry.114413608')).toBe('P-7KQ2');
   });
   it('fills COND with JH-EN on the English joint site, so its answers stay apart from JH', () => {
     const url = buildHandoffUrl('https://docs.google.com/forms/d/e/ABC/viewform?usp=pp_url&entry.111=PID&entry.222=COND', { ...summary, psc: 1, cond: 'JH-EN' } as never).url;
