@@ -2556,6 +2556,8 @@ export class Session {
 
   /** How participants get paid: the completion code comes at the end of the survey. The participant code is not shown. */
   private payNotice(): string {
+    // The bilingual sites (JH, JL-ZH) are not paid through Prolific: no payment box, only the survey button.
+    if (!isEnglishOnly()) return '';
     // The invited friend is not paid through Prolific: they only need to finish the survey.
     if (this.pairRole() === 'G' && this.invitedFriend()) {
       return `<div class="pay-notice" data-pay-notice>
