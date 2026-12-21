@@ -23,6 +23,7 @@ var SHEETS = {
   JH: '14PQt0yxeOwioR3HTLd2UAdZVC7O1GNe_Y8yynjW1kFA',
   'JH-EN': '1kndtQHulbwhoo_oL4Oc6d_dnvz4wMkSdTQx2BE0iQxg', // English joint site, standard
   JL: '1-dcm1cAdDzmQxji5L6mA3C310f7aDOBlwMxFPHc_qO4',
+  'JL-ZH': '1133HfprifIGe3NGj6T9olQ6yjXVCmUuXyp5wAthZuT0', // joint, variant profile, bilingual site (NT$, JH survey); own direct link, not on the entry links
 };
 var DATA_TAB = '受試者資料';
 var CART_TAB = '購物車明細';

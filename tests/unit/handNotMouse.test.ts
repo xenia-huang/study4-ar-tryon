@@ -7,7 +7,7 @@ const STEP = 'Use hand gestures in front of the camera, not your mouse.';
 
 describe('hand-not-mouse start step', () => {
   it('is on for IH, IL, JH-EN and JL (JH bilingual unchanged)', () => {
-    for (const code of ['IH', 'il', 'JH-EN', 'jl']) expect(handNotMouseOn(copy.handNotMouse, [code])).toBe(true);
+    for (const code of ['IH', 'il', 'JH-EN', 'jl', 'JL-ZH']) expect(handNotMouseOn(copy.handNotMouse, [code])).toBe(true);
     for (const code of ['JH', '']) expect(handNotMouseOn(copy.handNotMouse, [code])).toBe(false);
   });
 
