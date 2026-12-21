@@ -1834,23 +1834,24 @@ async function sheetRows(page: Page): Promise<{ row: { status?: string; reason?:
   return page.evaluate(() => (window as unknown as { __rows: string[] }).__rows.map((body) => JSON.parse(body)));
 }
 
-test('the end page shows how to get paid, not the participant code', async ({ page }) => {
-  for (const cond of ['IH', 'JH'] as const) {
+test('the end page shows how to get paid on the English sites only, never the participant code', async ({ page }) => {
+  for (const cond of ['IH', 'JH', 'JL-ZH'] as const) {
     await page.goto(url({ pid: `pay-${cond}`, cond, storeMs: '2500', partner: 'scripted' }));
     await reachStore(page);
     await expect(page.locator('#cart-skip')).toBeVisible({ timeout: 15000 });
     await page.locator('#cart-skip').click();
     await expect(page.locator('#confirm-clips')).toBeVisible({ timeout: 15000 });
     await page.locator('#confirm-clips').click();
+    await expect(page.locator('.take-survey')).toBeVisible({ timeout: 15000 });
     const notice = page.locator('[data-pay-notice]');
-    await expect(notice).toContainText('Important: How to get paid');
-    await expect(notice).toContainText('If you do not paste the completion code, or paste it incorrectly, you will not be paid.');
+    if (cond === 'IH') await expect(notice).toContainText('Important: How to get paid');
+    else await expect(notice).toHaveCount(0);
     await expect(page.locator('#copy-pid')).toHaveCount(0);
     const text = await page.locator('.stage').innerText();
     expect(text).not.toContain(`pay-${cond}`);
     expect(text).not.toContain('participant code');
-    if (cond === 'JH') await expect(notice).toContainText('重要：如何獲得報酬');
-    else expect(/[㐀-鿿]/.test(text)).toBe(false);
+    if (cond === 'IH') expect(/[㐀-鿿]/.test(text)).toBe(false);
+    else expect(text).not.toContain('Prolific');
   }
 });
 
