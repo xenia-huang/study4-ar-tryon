@@ -1,4 +1,5 @@
 import type { HandNotMouseCopy } from './handNotMouse';
+import type { ClipEmailConfig } from './clips/mail';
 export type Phase =
   | 'boot'
   | 'gate'
@@ -168,6 +169,8 @@ export interface SessionConfig {
    * With none, the person sees no highlight clips and no survey, only a page asking them to return the study.
    */
   surveyNeedsTryOn?: string[];
+  /** Sites that send the ticked highlight clips to an email address instead of saving them to the computer. */
+  clipEmail?: ClipEmailConfig;
   /** Survey to open from the Take survey button when the link has no return URL. Empty: not set yet. */
   /** One survey link for all, or one per condition ({ IH, IL, JH, JL }). PID / {pid} in the link becomes the participant code. */
   surveyUrl?: string | Partial<Record<string, string>>;

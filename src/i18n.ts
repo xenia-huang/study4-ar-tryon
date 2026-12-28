@@ -267,6 +267,22 @@ export const ZH: Record<string, string> = {
   'Simulation mode: no camera': '模擬模式：無攝影機',
   'Room': '房間',
   'The study files could not be loaded.': '實驗檔案無法載入。',
+  // Highlight clips by email (bilingual two-person sites, session.clipEmail)
+  'We picked your best moments from the store: 8-second clips with your try-ons and effects. Tick the ones you want, type your email, and we will send them to you. This is optional.':
+    '我們從商店挑了你的精彩片段：每段 8 秒，有你的試戴和特效。勾選想要的片段、填寫你的 email，我們會把影片寄給你。是否寄送可自行決定。',
+  'Email your highlight clips': '把精彩片段寄給自己',
+  'Your email': '你的 email',
+  'Send to my email': '寄到我的 email',
+  'Choose this clip': '選這段',
+  'Chosen ✓': '已選 ✓',
+  Sent: '已寄出',
+  'Choose at least one clip.': '請至少勾選一段。',
+  'Check the email address.': '請確認 email 是否正確。',
+  'Sending…': '寄送中…',
+  'Sent. Check your inbox (and the spam folder).': '已寄出，請到收件匣查看（也看看垃圾郵件）。',
+  'Could not send. Try again, or press Continue.': '寄送失敗，請再試一次，或按「繼續」。',
+  "The ticked clips are sent from the research team's email. Your email address is used only to send them and is not kept with the study data.":
+    '勾選的片段會由研究團隊的信箱寄出。你的 email 只用來寄這封信，不會和研究資料一起保存。',
 };
 
 /** English-only sites: IH, IL, JL and the English joint standard site (JH-EN). Only JH keeps both languages. */

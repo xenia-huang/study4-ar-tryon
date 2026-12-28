@@ -4,6 +4,7 @@ import { pickHighlights, type Highlight, type Moment } from '../clips/highlights
 import { addOne, cartRecord, formatPrice, freshCart, priceOf, shownPrice, shownTotal, stepQty, totals, type CartTotals, type Currency } from '../cart/cart';
 import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
+import { blobToBase64, clipEmailOn, clipsPageMs, isEmail, sendClipMail } from '../clips/mail';
 import { canReturnToStore, cueActive, pauseStore, resumeStore, type StorePause } from './storePause';
 import { isLowCond, planCondition } from '../conditions';
 import { handNotMouseOn, stepsWithHandNotMouse, wantsMouseHint } from '../handNotMouse';
@@ -200,7 +201,12 @@ export class Session {
   private firstStagePerf: number | null = null;
   private markPerf: number[] = [];
   private moments: Moment[] = [];
-  private highlights: (Highlight & { saved: boolean })[] = [];
+  private highlights: (Highlight & { saved: boolean; picked?: boolean })[] = [];
+  /** Clips by email (session.clipEmail sites): idle, sending, or sent once. */
+  private mailState: 'idle' | 'sending' | 'sent' = 'idle';
+  private mailNote = '';
+  private mailPending: Promise<void> | null = null;
+  private finishingClips = false;
   private capturedToken = 0;
   private endingStore = false;
   /** End experience goes to the survey even though the status is complete. */
@@ -493,6 +499,11 @@ export class Session {
       this.joinRoomFromInput();
       return;
     }
+    if (event.key === 'Enter' && (event.target as HTMLElement | null)?.id === 'clip-email') {
+      event.preventDefault();
+      void this.sendClips();
+      return;
+    }
     // Ctrl+S (Cmd+S on a Mac) skips the tutorial video, for testing. Logged, and tutok stays 0.
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && this.phase === 'tutorial_video') {
       event.preventDefault();
@@ -586,6 +597,8 @@ export class Session {
     }
     else if (button?.dataset.discard != null) this.discardClip(Number(button.dataset.discard));
     else if (button?.dataset.save != null) this.saveClip(Number(button.dataset.save));
+    else if (button?.dataset.pick != null) this.togglePick(Number(button.dataset.pick));
+    else if (id === 'send-clips') void this.sendClips();
     else if (button?.dataset.suggestion) this.saveSuggestion(button.dataset.suggestion);
     else if (button?.dataset.restart === '1') this.restart();
     else if (this.inbound.sim && (this.phase === 'store' || this.phase === 'tutorial') && !(this.phase === 'store' && this.viewportBlocked)) {
@@ -2291,22 +2304,39 @@ export class Session {
       type: 'clips_offered', actor: 'system', n: this.highlights.length,
       clips: this.highlights.map((clip) => ({ kind: clip.kind, label: clip.label, startTMs: Math.round(clip.start - this.storeStartedPerf), durationMs: Math.round(clip.end - clip.start) })),
     });
-    const body = this.highlights.length
-      ? bi('We picked your best moments from the store: 8-second clips with your try-ons and effects. Save the ones you want to keep. Saving is optional.')
-      : bi('You did not try anything on or start an effect, so there are no highlight clips.');
-    this.shell.stage.innerHTML = this.frame(`
-      <section class="card wide">
-        <h1>${esc(this.config.copy.clipsHeading)}</h1>
-        <p>${esc(body)}</p>
-        <div class="clip-grid" data-clip-grid></div>
+    const byMail = this.clipsByEmail();
+    const body = !this.highlights.length
+      ? bi('You did not try anything on or start an effect, so there are no highlight clips.')
+      : byMail
+        ? bi('We picked your best moments from the store: 8-second clips with your try-ons and effects. Tick the ones you want, type your email, and we will send them to you. This is optional.')
+        : bi('We picked your best moments from the store: 8-second clips with your try-ons and effects. Save the ones you want to keep. Saving is optional.');
+    const confirm = `<button type="button" class="primary" id="confirm-clips">${esc(this.config.copy.confirmClips)}</button>
+          <span data-clip-timeout></span>`;
+    // Clips by email: the email box and Continue share one row, so the page fits without scrolling.
+    const foot = byMail && this.highlights.length ? `
+        <div class="clip-mail">
+          <div class="clip-mail-row">
+            <label for="clip-email">${esc(bi('Your email'))}</label>
+            <input id="clip-email" type="email" inputmode="email" autocomplete="off" spellcheck="false" maxlength="254" placeholder="name@example.com">
+            <button type="button" id="send-clips">${esc(bi('Send to my email'))}</button>
+            <span class="clip-mail-gap"></span>
+            ${confirm}
+          </div>
+          <p class="note clip-mail-msg" data-clip-mail-msg></p>
+          <p class="note clip-mail-privacy">${esc(bi('The ticked clips are sent from the research team\'s email. Your email address is used only to send them and is not kept with the study data.'))}</p>
+        </div>` : `
         <p class="note" data-clip-count></p>
         <div class="row">
-          <button type="button" class="primary" id="confirm-clips">${esc(this.config.copy.confirmClips)}</button>
-          <span data-clip-timeout></span>
-        </div>
+          ${confirm}
+        </div>`;
+    this.shell.stage.innerHTML = this.frame(`
+      <section class="card wide">
+        <h1>${esc(byMail ? bi('Email your highlight clips') : this.config.copy.clipsHeading)}</h1>
+        <p>${esc(body)}</p>
+        <div class="clip-grid" data-clip-grid></div>${foot}
       </section>`);
     this.paintClipGrid();
-    const limit = this.inbound.clipsMs ?? this.config.session.clipsPhaseMs;
+    const limit = this.inbound.clipsMs ?? clipsPageMs(this.config.session.clipEmail, this.plan.code, this.config.session.clipsPhaseMs);
     const end = performance.now() + limit;
     const tick = () => {
       if (this.phase !== 'clips') return;
@@ -2328,7 +2358,7 @@ export class Session {
       return `<article class="clip-card">
         <h3>${esc(`${clip.label}\n${clip.zh}`)}</h3>
         ${url ? `<video src="${url}" controls playsinline muted></video>` : `<p>${esc(bi('Clip preview is unavailable.'))}</p>`}
-        <button type="button" data-save="${index}" ${clip.saved ? 'disabled' : ''}>${esc(clip.saved ? this.config.copy.savedClip : this.config.copy.saveClip)}</button>
+        <div data-clip-ctl="${index}">${this.clipButton(clip, index)}</div>
       </article>`;
     }).join('');
     // The clip files carry their duration, so the player can show a frame from inside the clip.
@@ -2338,8 +2368,100 @@ export class Session {
         if (Number.isFinite(video.duration) && video.duration > 2) video.currentTime = Math.min(2, video.duration / 2);
       }, { once: true });
     });
+    this.refreshClipControls();
+  }
+
+  /** Buttons, counts and the email box of the clips page, without reloading the videos. */
+  private refreshClipControls(): void {
+    this.highlights.forEach((clip, index) => {
+      const ctl = this.q(`[data-clip-ctl="${index}"]`);
+      if (ctl) ctl.innerHTML = this.clipButton(clip, index);
+    });
     const count = this.q('[data-clip-count]');
-    if (count) setText(count, this.highlights.length ? `Saved ${this.highlightsSaved()} of ${this.highlights.length}\n已儲存 ${this.highlightsSaved()} / ${this.highlights.length}` : '');
+    if (count) {
+      const n = this.highlightsSaved();
+      const total = this.highlights.length;
+      const text = !total ? ''
+        : this.clipsByEmail()
+          ? (this.mailState === 'sent' ? `Sent ${n} of ${total}\n已寄出 ${n} / ${total}` : `Chosen ${this.highlights.filter((clip) => clip.picked).length} of ${total}\n已選 ${this.highlights.filter((clip) => clip.picked).length} / ${total}`)
+          : `Saved ${n} of ${total}\n已儲存 ${n} / ${total}`;
+      setText(count, text);
+    }
+    const msg = this.q('[data-clip-mail-msg]');
+    if (msg) setText(msg, this.mailNote);
+    const send = this.q<HTMLButtonElement>('#send-clips');
+    if (send) send.disabled = this.mailState !== 'idle';
+    const input = this.q<HTMLInputElement>('#clip-email');
+    if (input) input.disabled = this.mailState !== 'idle';
+  }
+
+  /** Clips go by email on this site (session.clipEmail lists it and the mailer URL is set). */
+  private clipsByEmail(): boolean {
+    return clipEmailOn(this.config.session.clipEmail, this.plan.code);
+  }
+
+  private clipButton(clip: Highlight & { saved: boolean; picked?: boolean }, index: number): string {
+    if (!this.clipsByEmail()) {
+      return `<button type="button" data-save="${index}" ${clip.saved ? 'disabled' : ''}>${esc(clip.saved ? this.config.copy.savedClip : this.config.copy.saveClip)}</button>`;
+    }
+    const label = clip.saved ? bi('Sent') : clip.picked ? bi('Chosen ✓') : bi('Choose this clip');
+    return `<button type="button" data-pick="${index}" aria-pressed="${clip.picked ? 'true' : 'false'}" class="${clip.picked ? 'picked' : ''}" ${this.mailState !== 'idle' ? 'disabled' : ''}>${esc(label)}</button>`;
+  }
+
+  private togglePick(index: number): void {
+    const clip = this.highlights[index];
+    if (!clip || this.mailState !== 'idle' || !this.clipsByEmail()) return;
+    clip.picked = !clip.picked;
+    this.log.push(performance.now(), { type: clip.picked ? 'clip_pick' : 'clip_unpick', actor: 'participant', index, kind: clip.kind, label: clip.label });
+    this.mailNote = '';
+    this.refreshClipControls();
+  }
+
+  /**
+   * Sends the ticked clips to the typed address through the clip mailer. On success each sent clip counts
+   * as saved (the clips field), as a download does on the other sites. The address is not logged.
+   */
+  private sendClips(): Promise<void> {
+    if (this.phase !== 'clips' || !this.clipsByEmail() || this.mailState !== 'idle') return this.mailPending ?? Promise.resolve();
+    const input = this.q<HTMLInputElement>('#clip-email');
+    const email = (input?.value ?? '').trim();
+    const picked = this.highlights.map((clip, index) => ({ clip, index })).filter((entry) => entry.clip.picked);
+    if (!picked.length) { this.mailNote = bi('Choose at least one clip.'); this.refreshClipControls(); return Promise.resolve(); }
+    if (!isEmail(email)) { this.mailNote = bi('Check the email address.'); this.refreshClipControls(); return Promise.resolve(); }
+    const endpoint = this.config.session.clipEmail?.endpoint ?? '';
+    this.mailState = 'sending';
+    this.mailNote = bi('Sending…');
+    this.refreshClipControls();
+    this.log.push(performance.now(), { type: 'clip_email_send', actor: 'participant', indexes: picked.map((entry) => entry.index), n: picked.length });
+    const run = async () => {
+      const clips = [];
+      for (const { clip, index } of picked) {
+        const blob = this.recorder.build(clip.start, clip.end);
+        if (!blob) continue;
+        clips.push({ name: `AR-Store-clip-${index + 1}.webm`, mime: (blob.type || 'video/webm').split(';')[0], data: await blobToBase64(blob) });
+      }
+      const key = new URL(window.location.href).searchParams.get('k') ?? '';
+      const answer = clips.length
+        ? await sendClipMail(endpoint, { action: 'clipmail', key, cond: this.plan.code, pid: this.pid, email, clips }, (url, init) => fetch(url, init))
+        : { ok: false as const, error: 'no clip' };
+      if (this.destroyed) return;
+      if (answer.ok) {
+        this.mailState = 'sent';
+        for (const { clip, index } of picked) {
+          clip.saved = true;
+          this.log.push(performance.now(), { type: 'clip_save', actor: 'participant', via: 'email', index, kind: clip.kind, label: clip.label, startTMs: Math.round(clip.start - this.storeStartedPerf), durationMs: Math.round(clip.end - clip.start) });
+        }
+        this.log.push(performance.now(), { type: 'clip_email_sent', actor: 'system', n: picked.length });
+        this.mailNote = bi('Sent. Check your inbox (and the spam folder).');
+      } else {
+        this.mailState = 'idle';
+        this.log.push(performance.now(), { type: 'clip_email_fail', actor: 'system', error: answer.error.slice(0, 40) });
+        this.mailNote = bi('Could not send. Try again, or press Continue.');
+      }
+      if (this.phase === 'clips') this.refreshClipControls();
+    };
+    this.mailPending = run().finally(() => { this.mailPending = null; });
+    return this.mailPending;
   }
 
   private saveClip(index: number): void {
@@ -2358,7 +2480,14 @@ export class Session {
   }
 
   private async finishClips(): Promise<void> {
-    if (this.phase !== 'clips') return;
+    if (this.phase !== 'clips' || this.finishingClips) return;
+    // A clip email still on its way: wait for its answer (at most 60 s) so the clips count is right.
+    if (this.mailPending) {
+      this.finishingClips = true;
+      await Promise.race([this.mailPending, new Promise((resolve) => setTimeout(resolve, 60000))]);
+      this.finishingClips = false;
+      if (this.phase !== 'clips') return;
+    }
     this.log.push(performance.now(), { type: 'clips_done', actor: 'participant', offered: this.highlights.length, saved: this.highlightsSaved() });
     this.recorder.clear();
     void this.handoff('complete', null);
