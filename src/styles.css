@@ -776,6 +776,18 @@ button .zh, a.link .zh, [data-effect-state] .zh, .rail-colors .zh, .swatch-row .
 .is-together .float-side.right .item span { white-space: nowrap; font-size: 12px; }
 /* Clip cards: the Chinese on the Save button sits on its own line. */
 .clip-card button .zh { display: block; margin-left: 0; }
+/* Clips by email: chosen clips stand out; the email box sits under the clips. */
+.clip-card button.picked { background: var(--ink, #222); color: white; }
+.clip-mail { display: grid; gap: 4px; }
+.clip-mail-msg:empty { display: none; }
+.clip-mail-msg { font-weight: 600; color: var(--ink); }
+.clip-mail-privacy { font-size: 12px; margin: 0; }
+.clip-mail-row label { white-space: nowrap; }
+.clip-mail-gap { flex: 1; }
+.clip-mail-row label .zh { display: block; margin-left: 0; }
+.clip-mail-row { display: flex; gap: 8px; align-items: center; }
+.clip-mail-row input { flex: 1; max-width: 360px; border-radius: 10px; border: 1px solid #bbb; padding: 10px 12px; font-size: 16px; background: white; }
+.clip-mail-row button .zh { display: block; margin-left: 0; }
 /* Consent page: the four steps as a numbered list. */
 .consent-next { margin-bottom: 0; }
 .consent-next .zh { display: inline; margin-left: 0.35em; }
