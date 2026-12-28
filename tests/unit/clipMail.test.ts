@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { blobToBase64, clipEmailOn, isEmail, sendClipMail } from '../../src/clips/mail';
+import { blobToBase64, clipEmailOn, clipsPageMs, isEmail, sendClipMail } from '../../src/clips/mail';
 
-const session = JSON.parse(readFileSync('config/session.json', 'utf8')) as { clipEmail?: { conds: string[]; endpoint: string } };
+const session = JSON.parse(readFileSync('config/session.json', 'utf8')) as { clipsPhaseMs: number; clipEmail?: { conds: string[]; endpoint: string; phaseMs?: number } };
 
 describe('clips by email', () => {
   it('is set up for the two bilingual two-person sites only', () => {
@@ -15,6 +15,12 @@ describe('clips by email', () => {
   it('stays off (download buttons) while the mailer URL is empty', () => {
     expect(clipEmailOn({ conds: ['JH'], endpoint: '' }, 'JH')).toBe(false);
     expect(clipEmailOn(undefined, 'JH')).toBe(false);
+  });
+
+  it('gives JH and JL-ZH 120 s on the clips page, the other sites keep 60 s', () => {
+    expect(session.clipsPhaseMs).toBe(60000);
+    for (const code of ['JH', 'JL-ZH']) expect(clipsPageMs(session.clipEmail, code, session.clipsPhaseMs)).toBe(120000);
+    for (const code of ['IH', 'IL', 'JH-EN', 'JL']) expect(clipsPageMs(session.clipEmail, code, session.clipsPhaseMs)).toBe(60000);
   });
 
   it('takes one plain address', () => {

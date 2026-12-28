@@ -4,7 +4,7 @@ import { pickHighlights, type Highlight, type Moment } from '../clips/highlights
 import { addOne, cartRecord, formatPrice, freshCart, priceOf, shownPrice, shownTotal, stepQty, totals, type CartTotals, type Currency } from '../cart/cart';
 import { ClipBook } from '../clips/book';
 import { ClipRecorder } from '../clips/recorder';
-import { blobToBase64, clipEmailOn, isEmail, sendClipMail } from '../clips/mail';
+import { blobToBase64, clipEmailOn, clipsPageMs, isEmail, sendClipMail } from '../clips/mail';
 import { canReturnToStore, cueActive, pauseStore, resumeStore, type StorePause } from './storePause';
 import { isLowCond, planCondition } from '../conditions';
 import { handNotMouseOn, stepsWithHandNotMouse, wantsMouseHint } from '../handNotMouse';
@@ -2336,7 +2336,7 @@ export class Session {
         <div class="clip-grid" data-clip-grid></div>${foot}
       </section>`);
     this.paintClipGrid();
-    const limit = this.inbound.clipsMs ?? this.config.session.clipsPhaseMs;
+    const limit = this.inbound.clipsMs ?? clipsPageMs(this.config.session.clipEmail, this.plan.code, this.config.session.clipsPhaseMs);
     const end = performance.now() + limit;
     const tick = () => {
       if (this.phase !== 'clips') return;

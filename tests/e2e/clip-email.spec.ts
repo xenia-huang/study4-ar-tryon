@@ -15,7 +15,7 @@ async function withMailer(page: Page, answer: string): Promise<{ bodies: string[
   await page.route('**/config/session.json', async (route) => {
     const res = await route.fetch();
     const json = await res.json();
-    json.clipEmail = { conds: ['JH', 'JL-ZH'], endpoint: MAILER };
+    json.clipEmail = { ...json.clipEmail, endpoint: MAILER };
     json.accessKeySha256 = '';
     await route.fulfill({ response: res, json });
   });
@@ -52,9 +52,10 @@ for (const cond of ['JH', 'JL-ZH']) {
     await page.setViewportSize({ width: 1366, height: 768 });
     const seen = await withMailer(page, '{"ok":true}');
     const pid = `mail-${cond}`;
-    await page.goto(url({ pid, cond, storeMs: '300000', clipsMs: '120000' }));
+    await page.goto(url({ pid, cond, storeMs: '300000' }));
     await toClips(page);
     await expect(page.locator('#clip-email')).toBeVisible();
+    await expect(page.locator('[data-clip-timeout]')).toContainText(/^(2:00|1:5\d)$/);
     await expect(page.locator('[data-save]')).toHaveCount(0);
     const picks = page.locator('[data-pick]');
     expect(await picks.count()).toBeGreaterThan(0);
@@ -108,8 +109,9 @@ test('the English sites keep the download buttons', async ({ page }) => {
   test.setTimeout(120000);
   await page.setViewportSize({ width: 1366, height: 768 });
   await withMailer(page, '{"ok":true}');
-  await page.goto(url({ pid: 'mail-JL', cond: 'JL', storeMs: '300000', clipsMs: '120000' }));
+  await page.goto(url({ pid: 'mail-JL', cond: 'JL', storeMs: '300000' }));
   await toClips(page);
+  await expect(page.locator('[data-clip-timeout]')).toContainText(/^(1:00|0:5\d)$/);
   await expect(page.locator('#clip-email')).toHaveCount(0);
   await expect(page.locator('[data-save]').first()).toBeVisible();
 });

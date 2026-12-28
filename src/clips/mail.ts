@@ -9,6 +9,14 @@ export interface ClipEmailConfig {
   conds: string[];
   /** Web app URL of the clip mailer deployment. Empty: off, the sites keep the download buttons. */
   endpoint: string;
+  /** Length of the clips page on these sites (ms), whether or not the mailer is on. Default: session.clipsPhaseMs. */
+  phaseMs?: number;
+}
+
+/** Clips page length for this site: clipEmail.phaseMs on the listed sites, else the general length. */
+export function clipsPageMs(config: ClipEmailConfig | undefined, cond: string, fallback: number): number {
+  if (!config?.phaseMs || !config.conds.some((code) => code.toUpperCase() === cond.toUpperCase())) return fallback;
+  return config.phaseMs;
 }
 
 /** True when this site sends clips by email (listed in conds and the mailer URL is set). */
